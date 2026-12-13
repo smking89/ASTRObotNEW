@@ -115,7 +115,9 @@ function restoreParked(parked, lockFile) {
   try {
     fs.linkSync(parked, lockFile);
   } catch {
-    // A newer owner already holds the path.
+    // A newer owner holds the path. Keep the parked file: the owner that was
+    // moved keeps running, and a lock file that might be live is never deleted.
+    return;
   }
   fs.rmSync(parked, { force: true });
 }
@@ -286,7 +288,14 @@ export async function deployCommands({
     .map((payload) => ({ name: payload.name, fields: changedFields(liveByName.get(payload.name), payload) }));
   const different = changes.map((change) => change.name);
   const stale = live.filter((command) => !body.some((payload) => payload.name === command.name)).map((command) => command.name);
-  const wouldDeploy = force || !hashMatches || missing.length > 0 || changes.length > 0 || stale.length > 0;
+  // Drift means Discord and the code disagree. A missing hash is not drift: a
+  // fresh checkout would otherwise fail every dry run.
+  const drifted = missing.length > 0 || changes.length > 0 || stale.length > 0;
+  const wouldDeploy = force || !hashMatches || drifted;
+
+  if (dryRun) {
+    return { dryRun: true, skipped: false, wouldDeploy: drifted, count: body.length, scope, hashMatches, missing, different, stale, changes };
+  }
 
   if (!wouldDeploy) {
     // A clean dry run still reports the empty diff, so CI can read every field.
@@ -305,7 +314,6 @@ export async function deployCommands({
         }
       : { skipped: true, count: body.length, scope };
   }
-  if (dryRun) return { dryRun: true, skipped: false, wouldDeploy, count: body.length, scope, hashMatches, missing, different, stale, changes };
 
   const release = await acquireLock(lockFile, lockWaitMs);
   if (!release) throw new Error('Another command deploy is still running. Try again in a minute.');

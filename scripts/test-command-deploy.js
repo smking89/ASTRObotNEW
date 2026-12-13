@@ -139,6 +139,17 @@ export async function testCommandDeploy() {
     is(cleanDry.missing, []);
     is(cleanDry.stale, []);
 
+    // A fresh checkout has no saved hash. Matching commands are still no drift.
+    const freshDry = await deployCommands({
+      rest,
+      payloads,
+      guildId: `fresh:${Date.now()}`,
+      lockFile,
+      dryRun: true,
+    });
+    is(freshDry.wouldDeploy, false);
+    is(freshDry.hashMatches, false);
+
     // The developer-only filter applies only to global deploys.
     is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], null).length, 1);
     is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 2);
