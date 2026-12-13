@@ -45,7 +45,7 @@ export class TelemetryRouter {
     if (event.kind === 'damage' && event.owner?.name) {
       // Null means this server has not printed its player list yet, so no
       // offline note is added. The check is for this server only.
-      const ownerOnline = this.rconManager?.playerOnlineState?.(server.id, event.owner.name) ?? null;
+      const ownerOnline = this.rconManager?.playerOnlineState?.(server.serverId, event.owner.name) ?? null;
       if (ownerOnline !== null) event.ownerOnline = ownerOnline;
     }
 
@@ -137,7 +137,7 @@ export class TelemetryRouter {
     try {
       recordKillfeedEvent({
         guildId: event.guildId,
-        serverId: server.id,
+        serverId: server.serverId,
         serverLabel: server.label,
         event,
       });
@@ -387,20 +387,20 @@ export class TelemetryRouter {
     const settings = getGuildSettings(event.guildId);
     const isJoin = event.kind === 'join';
 
-    if (isJoin) this.rconManager.markOnline(server.id, event.player?.name, true);
-    else this.rconManager.markOnline(server.id, event.player?.name, false);
+    if (isJoin) this.rconManager.markOnline(server.serverId, event.player?.name, true);
+    else this.rconManager.markOnline(server.serverId, event.player?.name, false);
 
     const gamertag = event.player?.name;
     const identity = resolveIdentity(event.guildId, gamertag);
     if (isJoin) {
-      openSession({ guildId: event.guildId, serverId: server.id, gamertag, userId: identity?.userId ?? null });
+      openSession({ guildId: event.guildId, serverId: server.serverId, gamertag, userId: identity?.userId ?? null });
     } else {
       closeSession({ guildId: event.guildId, gamertag });
     }
 
     if (isJoin ? !settings.telemetry.joins : !settings.telemetry.leaves) return;
 
-    const online = this.rconManager.onlineCount(server.id);
+    const online = this.rconManager.onlineCount(server.serverId);
     const channel = await this.resolveChannel(event.guildId, settings.channels.joins);
     if (!channel) return;
 

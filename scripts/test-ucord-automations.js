@@ -306,6 +306,7 @@ export async function testUcordAutomations() {
   is(telemetry.event?.payload?.structure, 'Stone Wall', 'telemetry dropped the printed structure');
   is(telemetry.event?.payload?.ownerOnline, false, 'telemetry dropped the owner online state');
   is(telemetry.event?.payload?.damage, 75, 'telemetry dropped the printed damage');
+  is(telemetry.event?.serverId, 'server-telemetry', 'telemetry lost the server id');
 
   // --- owner online check ------------------------------------------------
   // A list that never arrived must stay unknown, and one server's list must
@@ -327,7 +328,7 @@ export async function testUcordAutomations() {
     damage: 50,
     at: Date.now(),
   };
-  await router.handle({ id: 'owner-a', label: 'Main', guildId: 'ucord-owner-check' }, listed);
+  await router.handle({ serverId: 'owner-a', label: 'Main', guildId: 'ucord-owner-check' }, listed);
   is(listed.ownerOnline, true, 'the router lost the owner online state');
 
   // A new event object, because the router writes the state onto the event.
@@ -339,7 +340,7 @@ export async function testUcordAutomations() {
     damage: 50,
     at: Date.now() + 1,
   };
-  await router.handle({ id: 'owner-b', label: 'Alt', guildId: 'ucord-owner-check' }, unseen);
+  await router.handle({ serverId: 'owner-b', label: 'Alt', guildId: 'ucord-owner-check' }, unseen);
   ok(!('ownerOnline' in unseen), 'the router guessed an owner was offline with no list');
 
   return checks;

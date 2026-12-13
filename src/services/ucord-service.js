@@ -196,7 +196,7 @@ export function recordTelemetryEvent(server, raw, options = {}) {
 
   const normalized = normalizeUcordEvent({
     guildId: raw.guildId,
-    serverId: server?.id ?? null,
+    serverId: server?.serverId ?? server?.id ?? null,
     provider: 'rcon',
     type: mapping.type,
     source: 'rcon_line',
