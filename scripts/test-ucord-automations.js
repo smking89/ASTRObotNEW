@@ -337,6 +337,42 @@ export async function testUcordAutomations() {
   is(pickedConfig.channel, RAID_CHANNEL, 'a picked raid channel did not win over the fallback');
   is(pickedConfig.channelSource, 'rule', 'a picked raid channel is not marked as a rule channel');
 
+  // A rule that is on but cannot post is named at the top of the panel.
+  patchGuildSetting(GUILD, 'ucord.automations.serverReconnect.channelId', null, { actorId: 'admin' });
+  const warnPanel = JSON.stringify(await automationsPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } }, params: {} }));
+  ok(warnPanel.includes('Needs a channel'), 'the panel does not warn about a rule with no channel');
+  ok(warnPanel.includes('RCON reconnect alerts'), 'the warning does not name the silent rule');
+  await enable('serverReconnect', HEALTH_CHANNEL);
+
+  // --- killstreak scope ---------------------------------------------------
+  const killConfig = () => automationConfig(getGuildSettings(GUILD)).killstreak;
+  is(killConfig().layer, 'wipe', 'the killstreak rule does not count the wipe by default');
+
+  const scopePanel = JSON.stringify(
+    await automationsPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } }, params: { rule: 'killstreak' } }),
+  );
+  ok(scopePanel.includes('wipe streak'), 'the panel does not show the wipe scope');
+  ok(scopePanel.includes('automations:layer'), 'the panel has no streak scope button');
+
+  const layerResult = await automationsComponent.execute({ ...componentCtx, args: ['layer', 'killstreak'] });
+  is(getGuildSettings(GUILD).ucord.automations.killstreak.layer, 'lifetime', 'the layer button did not save');
+  ok(JSON.stringify(layerResult).includes('lifetime'), 'the layer button has no notice');
+  is(killConfig().layer, 'lifetime', 'the lifetime scope was not read back');
+
+  const lifetimePanel = JSON.stringify(
+    await automationsPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } }, params: { rule: 'killstreak' } }),
+  );
+  ok(lifetimePanel.includes('lifetime streak'), 'the panel does not show the lifetime scope');
+
+  // A fresh player posts at 5 kills while the lifetime scope is set.
+  sent.length = 0;
+  for (let count = 1; count <= 5; count += 1) {
+    clock += 1_000;
+    await runEvent(ucordEvent('player_kill', { playerName: 'Lima', targetPlayerName: 'Bravo' }));
+  }
+  is(sent.length, 1, 'a lifetime killstreak did not post at 5 kills');
+  ok(textOf(sent[0]).includes('5 kill'), 'the lifetime killstreak text is wrong');
+
   is(countAutomationRuns(GUILD) > 0, true, 'no automation run was logged');
 
   // The telemetry bridge keeps the printed structure and the inferred owner

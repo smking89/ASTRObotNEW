@@ -22,8 +22,13 @@ export default {
         : state.channelId
           ? `<#${state.channelId}>`
           : `<#${state.channel}> (default)`;
-      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}\n${rule.help}`;
+      const scope = state.layer ? ` · ${state.layer} streak` : '';
+      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}${scope}\n${rule.help}`;
     });
+
+    // A rule that is on but has no channel does nothing. Say it at the top,
+    // not only in its own line.
+    const silent = UCORD_AUTOMATION_RULES.filter((rule) => config[rule.id].enabled && !config[rule.id].channel);
 
     const raids = listRaidHistory(ctx.guildId, 3);
     const raidText = raids.length
@@ -44,6 +49,14 @@ export default {
       : 'No confirmed world events yet.';
 
     const fields = [
+      ...(silent.length
+        ? [
+            {
+              name: '⚠ Needs a channel',
+              value: `${silent.map((rule) => `**${rule.label}**`).join(', ')} ${silent.length === 1 ? 'is' : 'are'} on but cannot post. Pick a channel.`,
+            },
+          ]
+        : []),
       { name: 'Rules', value: truncate(ruleLines.join('\n\n'), 1024) },
       { name: 'Confirmed RCON sources only', value: 'Every alert needs a confirmed console line or a real connection state change. Raid alerts show damage, structure and grid only when the console prints them. "Owner offline" is an inferred risk note, not a confirmed outcome. RF alarm lines are not parsed by this build, so only damage lines trigger an alert. A rule never sends an RCON command.' },
       { name: 'Raid history', value: truncate(raidText, 1024), inline: true },
@@ -111,6 +124,16 @@ export default {
 
     const extra = selected
       ? [
+          ...(selected.layers
+            ? [
+                button({
+                  id: customId('automations', 'layer', selected.id),
+                  label:
+                    config[selected.id].layer === 'wipe' ? 'Count lifetime instead' : 'Count this wipe instead',
+                  style: ButtonStyle.Secondary,
+                }),
+              ]
+            : []),
           button({
             id: customId('automations', 'clear', selected.id),
             label: 'Use default channel',

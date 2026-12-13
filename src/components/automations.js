@@ -31,6 +31,16 @@ export default {
       return ctx.panel('automations', { rule: rule.id });
     }
 
+    if (action === 'layer') {
+      if (!rule.layers) throw new ValidationError('That rule has one streak scope.');
+      const current = automationConfig(getGuildSettings(ctx.guildId))[rule.id].layer;
+      const next = current === 'wipe' ? 'lifetime' : 'wipe';
+      patchGuildSetting(ctx.guildId, `ucord.automations.${rule.id}.layer`, next, { actorId: ctx.userId });
+      return ctx.panel('automations', {
+        notice: `${rule.label} now counts the ${next === 'wipe' ? 'current wipe' : 'lifetime'} streak.`,
+      });
+    }
+
     if (action === 'channelsave') {
       const id = String(ctx.values?.[0] ?? '');
       if (!/^\d{17,20}$/.test(id)) throw new ValidationError('Pick a channel from the dropdown.');

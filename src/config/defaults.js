@@ -372,7 +372,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   // channelId falls back to the guild channel for that kind of alert.
   ucord: {
     automations: {
-      killstreak: { enabled: false, channelId: null },
+      // The streak scope: this wipe by default, or the all-time count.
+      killstreak: { enabled: false, channelId: null, layer: 'wipe' },
       raidDamage: { enabled: true, channelId: null },
       worldEvent: { enabled: false, channelId: null },
       serverDisconnect: { enabled: false, channelId: null },

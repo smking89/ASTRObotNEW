@@ -30,7 +30,10 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     fallbackChannel: 'killfeed',
     cooldownMs: 0,
     enabled: false,
-    help: 'Posts at 5, 10 and 15 kills. One post per kill line.',
+    // The streak scope: this wipe by default, or the all-time count.
+    layer: 'wipe',
+    layers: ['wipe', 'lifetime'],
+    help: 'Posts at 5, 10 and 15 kills. One post per kill line. The streak counts this wipe by default.',
   },
   {
     id: 'raidDamage',
@@ -92,7 +95,7 @@ export function automationConfig(settings) {
     const value = stored[rule.id] ?? {};
     const chain = rule.fallbackChannels ?? [rule.fallbackChannel];
     const fallback = chain.map((key) => settings?.channels?.[key]).find(Boolean) ?? null;
-    config[rule.id] = {
+    const entry = {
       enabled: value.enabled ?? rule.enabled,
       channelId: value.channelId ?? null,
       channel: value.channelId ?? fallback,
@@ -100,6 +103,8 @@ export function automationConfig(settings) {
       // check say so, instead of showing a green rule that stays silent.
       channelSource: value.channelId ? 'rule' : fallback ? 'default' : 'none',
     };
+    if (rule.layers) entry.layer = rule.layers.includes(value.layer) ? value.layer : rule.layer;
+    config[rule.id] = entry;
   }
   return config;
 }
@@ -238,7 +243,9 @@ export async function handleUcordAutomations(event, { client = null, now = Date.
   try {
     if (event.type === 'player_kill') {
       if (event.payload?.npc === true) return null;
-      const stat = getPlayerStat(event.guildId, event.playerName, { layer: 'lifetime' });
+      // The staff panel picks the scope: this wipe, or the lifetime count.
+      const layer = automationConfig(getGuildSettings(event.guildId)).killstreak.layer;
+      const stat = getPlayerStat(event.guildId, event.playerName, { layer });
       const streak = Number(stat?.streak ?? 0);
       if (!KILLSTREAK_MILESTONES.includes(streak)) return null;
       return await runUcordAutomation({

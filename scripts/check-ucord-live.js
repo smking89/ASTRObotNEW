@@ -111,7 +111,10 @@ for (const rule of UCORD_AUTOMATION_RULES) {
     : state?.channel
       ? `${state.channel} (default)`
       : 'no channel';
-  console.log(`  ${rule.label.padEnd(28)} ${state?.enabled ? 'on ' : 'off'}  ${channel}  cooldown ${Math.round(rule.cooldownMs / 1000)}s`);
+  const scope = state?.layer ? `  ${state.layer} streak` : '';
+  console.log(
+    `  ${rule.label.padEnd(28)} ${state?.enabled ? 'on ' : 'off'}  ${channel}  cooldown ${Math.round(rule.cooldownMs / 1000)}s${scope}`,
+  );
   if (state?.enabled && !state?.channel) {
     console.log('    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.');
   }
