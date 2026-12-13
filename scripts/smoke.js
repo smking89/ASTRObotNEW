@@ -163,6 +163,7 @@ import {
   openTicketChannel,
 } from '../src/services/ticket-service.js';
 import { supportPayload } from '../src/panels/support.js';
+import { SUPPORT } from '../src/config/support.js';
 import { assertDevGuild, isDevGuild } from '../src/core/dev-guild.js';
 import { env } from '../src/config/env.js';
 import { createWipeProfile, deleteWipeProfile, getWipeProfile, listWipeProfiles } from '../src/db/repositories/wipes.js';
@@ -361,6 +362,12 @@ function makeTemplateGuild(name = 'Template Guild') {
           },
           setParent: async (id) => {
             channel.parentId = id;
+          },
+          delete: async () => {
+            channels.delete(channel.id);
+          },
+          get children() {
+            return { cache: new Map([...channels].filter(([, entry]) => entry.parentId === channel.id)) };
           },
           setName: async (next) => {
             channel.name = next;
@@ -1995,6 +2002,7 @@ async function main() {
     })(),
   );
 
+
   ok(
     'official library ships all six server-owner and creator layouts',
     ['rust-standard', 'rust-professional', 'rust-network', 'gaming-streamer', 'content-creator', 'brand-community'].every(
@@ -2434,30 +2442,25 @@ async function main() {
     if (supportCategories.length !== 1) throw new Error(`expected 1 support category, got ${supportCategories.length}`);
   });
 
-  await okAsync('the closed-ticket archive is private to bot owners and admins', async () => {
+  await okAsync('tickets live under Support and a closed ticket stays private there', async () => {
     const fake = makeTemplateGuild('Closed Archive');
     const setup = await ensureSupportStructure(fake.guild);
-    const closed = setup.categories.closed.channel;
-    // The mock keeps the raw allow/deny arrays; Discord.js turns them into a bitfield.
-    const denyBits = (value) =>
-      Array.isArray(value) ? value.reduce((sum, bit) => sum | BigInt(bit), 0n) : BigInt(value ?? 0);
-    const everyone = closed.permissionOverwrites.cache.get(fake.guild.roles.everyone.id);
-    if (!everyone || !(denyBits(everyone.deny) & PermissionFlagsBits.ViewChannel)) {
-      throw new Error('closed archive is not hidden from everyone');
-    }
-    if (!closed.permissionOverwrites.cache.get(setup.roles.botOwner.role.id)) {
-      throw new Error('closed archive lacks bot owner view');
-    }
-    if (closed.permissionOverwrites.cache.get(setup.roles.staff.role.id)) {
-      throw new Error('closed archive is visible to staff');
-    }
+    const categories = [...fake.channels.values()].filter((channel) => channel.type === ChannelType.GuildCategory);
+    if (categories.length !== 1) throw new Error(`expected 1 category, got ${categories.length}`);
     const labels = (payload) => payload.components.flatMap((row) => row.components).map((button) => button.data.label);
     if (labels(supportPayload({ audience: 'player' })).includes('Closed Tickets')) {
       throw new Error('the player panel still shows a closed-ticket button');
     }
 
     const ticket = { id: 'closed-archive-ticket', owner_id: 'ticket-creator', subject: 'Closed archive' };
-    const channel = await fake.guild.channels.create({ name: 'bug-creator', type: ChannelType.GuildText });
+    const channel = await fake.guild.channels.create({
+      name: 'bug-creator',
+      type: ChannelType.GuildText,
+      parent: setup.categories.support.channel.id,
+    });
+    // The mock keeps the raw allow/deny arrays; Discord.js turns them into a bitfield.
+    const denyBits = (value) =>
+      Array.isArray(value) ? value.reduce((sum, bit) => sum | BigInt(bit), 0n) : BigInt(value ?? 0);
     await archiveTicketChannel({
       guild: fake.guild,
       channel,
@@ -2469,13 +2472,49 @@ async function main() {
     if (creator && !(denyBits(creator.deny) & PermissionFlagsBits.ViewChannel)) {
       throw new Error('the ticket creator can still see the closed ticket');
     }
-    if (channel.permissionOverwrites.cache.get(setup.roles.staff.role.id)) {
+    // The Support category lets Staff view the channel, so only the channel
+    // deny makes the closed ticket private. Check both sides of that rule.
+    const categoryStaff = setup.categories.support.channel.permissionOverwrites.cache.get(setup.roles.staff.role.id);
+    if (!categoryStaff) throw new Error('the support category does not grant staff view');
+    const staffEntry = channel.permissionOverwrites.cache.get(setup.roles.staff.role.id);
+    if (!staffEntry || !(denyBits(staffEntry.deny) & PermissionFlagsBits.ViewChannel)) {
       throw new Error('staff can still see the closed ticket');
     }
     if (!channel.permissionOverwrites.cache.get(setup.roles.botOwner.role.id)) {
       throw new Error('a bot owner cannot see the closed ticket');
     }
     if (!channel.name.startsWith('closed-')) throw new Error(`the closed ticket was not renamed: ${channel.name}`);
+    if (channel.parentId !== setup.categories.support.channel.id) {
+      throw new Error('the closed ticket left the support category');
+    }
+  });
+
+  await okAsync('/support-setup moves the old ticket categories into Support', async () => {
+    const fake = makeTemplateGuild('Old Ticket Layout');
+    const open = await fake.guild.channels.create({ name: SUPPORT.legacyOpenCategory, type: ChannelType.GuildCategory });
+    const closed = await fake.guild.channels.create({ name: SUPPORT.legacyClosedCategory, type: ChannelType.GuildCategory });
+    const openTicket = await fake.guild.channels.create({ name: 'bug-old', type: ChannelType.GuildText, parent: open.id });
+    const closedTicket = await fake.guild.channels.create({ name: 'closed-old', type: ChannelType.GuildText, parent: closed.id });
+
+    const setup = await ensureSupportStructure(fake.guild);
+    if (setup.retiredCategories.length !== 2) throw new Error(`retired ${setup.retiredCategories.length}`);
+    if (setup.keptCategories.length !== 0) throw new Error(`kept ${setup.keptCategories.join(', ')}`);
+    if (openTicket.parentId !== setup.categories.support.channel.id) throw new Error('the open ticket did not move');
+    if (closedTicket.parentId !== setup.categories.support.channel.id) throw new Error('the closed ticket did not move');
+    if (fake.channels.has(open.id) || fake.channels.has(closed.id)) throw new Error('an old ticket category is still there');
+  });
+
+  await okAsync('/support-setup keeps an old category it cannot empty', async () => {
+    const fake = makeTemplateGuild('Stuck Ticket Layout');
+    const open = await fake.guild.channels.create({ name: SUPPORT.legacyOpenCategory, type: ChannelType.GuildCategory });
+    const child = await fake.guild.channels.create({ name: 'stuck', type: ChannelType.GuildText, parent: open.id });
+    child.setParent = async () => {
+      throw new Error('missing permissions');
+    };
+
+    const setup = await ensureSupportStructure(fake.guild);
+    if (setup.keptCategories.length !== 1) throw new Error(`kept ${setup.keptCategories.length}`);
+    if (!fake.channels.has(open.id)) throw new Error('the category was deleted while it held a channel');
   });
 
   await okAsync('player support button opens the bug ticket modal', async () => {
@@ -2492,7 +2531,7 @@ async function main() {
     if (fields.length !== 3) throw new Error(`wrong field count ${fields.length}`);
   });
 
-  await okAsync('a ticket without an open category creates a text channel, not a thread', async () => {
+  await okAsync('a ticket without a support category creates a text channel, not a thread', async () => {
     const guild = makeTemplateGuild('No Category Ticket');
     const member = { id: 'ticket-no-category-user', user: { username: 'NoCategory' } };
     const ticket = { id: 'ticket-no-category', owner_id: member.id, subject: 'No category' };
@@ -2518,7 +2557,6 @@ async function main() {
     guild.guild.roles.everyone.id = guildId;
     patchGuildSetting(guildId, 'tickets', {
       ...(getGuildSettings(guildId).tickets ?? {}),
-      openCategoryId: 'ticket-button-category',
       staffRoleId: 'ticket-button-staff',
       supportRoleIds: ['ticket-button-staff'],
     });

@@ -17,13 +17,15 @@ export const SUPPORT = Object.freeze({
   playerChannel: 'player-support',
   botOwnerChannel: 'bot-owner-support',
   category: 'Support',
-  openCategory: '𝙊𝙋𝙀𝙉 𝙏𝙄𝘾𝙆𝙀𝙏',
-  closedCategory: '𝘾𝙡𝙤𝙨𝙚𝙙 𝙏𝙞𝙘𝙠𝙚𝙩𝙨',
+  // Old layouts used two ticket categories. Setup moves their channels to
+  // Support and deletes the empty category, so the names stay for cleanup only.
+  legacyOpenCategory: '𝙊𝙋𝙀𝙉 𝙏𝙄𝘾𝙆𝙀𝙏',
+  legacyClosedCategory: '𝘾𝙡𝙤𝙨𝙚𝙙 𝙏𝙞𝙘𝙠𝙚𝙩𝙨',
   /** Footer that marks a posted support card and states who can see a ticket. */
   panelMarker: 'can see your ticket.',
   privacyFooter: 'Only you and staff can see your ticket.',
   closedNotice: 'Only bot owners and admins can see this ticket now.',
-  closedReply: 'Ticket closed and moved to the closed-ticket archive. Only bot owners and admins can see it now.',
+  closedReply: 'Ticket closed. It stays under Support as a private channel. Only bot owners and admins can see it now.',
 });
 
 /**

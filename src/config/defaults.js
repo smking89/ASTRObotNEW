@@ -371,9 +371,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   tickets: {
     enabled: true,
     categoryId: null,
+    // Every ticket lives in this category, open and closed.
     supportCategoryId: null,
-    openCategoryId: null,
-    closedCategoryId: null,
     playerChannelId: null,
     botOwnerChannelId: null,
     staffRoleId: null,

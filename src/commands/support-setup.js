@@ -30,10 +30,15 @@ export default {
             `**Support category** · ${result.categories.support.channel.name} (${state(result.categories.support)})`,
             `**Public** · <#${result.channels.player.channel.id}> · panel ${panelState(result.panels.player)}`,
             `**Private** · <#${result.channels.botOwner.channel.id}> · panel ${panelState(result.panels.botOwner)}`,
-            `**Open category** · ${result.categories.open.channel.name} (${state(result.categories.open)})`,
-            `**Closed category** · ${result.categories.closed.channel.name} (${state(result.categories.closed)})`,
+            '**Tickets** · every ticket opens under the support category, and a closed ticket stays there as a private channel.',
+            ...(result.retiredCategories.length
+              ? [`**Old ticket categories** · removed (${result.retiredCategories.join(', ')}). Their channels moved to Support.`]
+              : []),
+            ...(result.keptCategories.length
+              ? [`**Left in place** · ${result.keptCategories.join(', ')} still holds a channel. Move it by hand, then run the setup again.`]
+              : []),
             '',
-            'The setup tries to give the server owner and the setup user the **Bot Owner** role. Give it to any other verified bot owners. Give the **Staff** role to ticket staff. Staff can see the open ticket category. Only bot owners and admins can see the closed-ticket archive; the bot-owner channel stays private to Bot Owners.',
+            'The setup tries to give the server owner and the setup user the **Bot Owner** role. Give it to any other verified bot owners. Give the **Staff** role to ticket staff. Only bot owners and admins can see a closed ticket; the bot-owner channel stays private to Bot Owners.',
           ].join('\n'),
           footer: 'AstroBot · support setup',
         }),

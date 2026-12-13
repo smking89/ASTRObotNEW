@@ -12,8 +12,6 @@ import { normalizeStructureName } from './template-builder.js';
 /** Names and markers used by the AstroBot ticket layout, from the shared rules. */
 export const TICKET_LAYOUT = Object.freeze({
   supportCategory: SUPPORT.category,
-  openCategory: SUPPORT.openCategory,
-  closedCategory: SUPPORT.closedCategory,
   playerChannel: SUPPORT.playerChannel,
   botOwnerChannel: SUPPORT.botOwnerChannel,
   staffRole: SUPPORT.staffRole,
@@ -77,6 +75,40 @@ async function ensureCategory(guild, name, overwrites) {
     reason: 'AstroBot support ticket setup',
   });
   return { channel, created: true };
+}
+
+/**
+ * Old layouts had an Open Ticket category and a Closed Tickets category.
+ * Tickets now live under Support, both open and closed. Move each child channel
+ * to Support, then drop the category when nothing is left in it. A category
+ * with other channels is kept, so setup never hides something it did not make.
+ */
+async function retireLegacyCategories(guild, supportCategoryId) {
+  const retired = [];
+  const kept = [];
+  for (const name of [SUPPORT.legacyOpenCategory, SUPPORT.legacyClosedCategory]) {
+    const category = findChannel(guild, name, ChannelType.GuildCategory);
+    if (!category || category.id === supportCategoryId) continue;
+
+    for (const child of category.children?.cache?.values?.() ?? []) {
+      // A channel with its own overwrites keeps them, so a ticket stays private.
+      // A channel that was private only through the old category copies the
+      // category overwrites; without this it would become public under Support.
+      const hasOwnOverwrites = (child.permissionOverwrites?.cache?.size ?? 0) > 0;
+      await child.setParent?.(supportCategoryId, { lockPermissions: !hasOwnOverwrites }).catch(() => null);
+    }
+
+    const left = category.children?.cache?.size ?? 0;
+    if (left === 0 && typeof category.delete === 'function') {
+      await category.delete('AstroBot support setup: tickets live under Support now').catch(() => null);
+      retired.push(name);
+    } else {
+      // A channel could not be moved, or a hand-made channel uses the name.
+      // Losing it would be worse than leaving the category, so keep and report.
+      kept.push(name);
+    }
+  }
+  return { retired, kept };
 }
 
 async function ensureTextChannel(guild, name, overwrites, parentId = null) {
@@ -203,27 +235,6 @@ export async function ensureSupportStructure(guild, { actorId = null } = {}) {
 
   const assignments = await assignBotOwnerRoles(guild, botOwnerRole.role, { actorId });
 
-  const ticketOnly = [staffRole.role.id];
-  const open = await ensureCategory(
-    guild,
-    TICKET_LAYOUT.openCategory,
-    baseOverwrites(guild, {
-      everyoneDeny: HIDDEN,
-      allowRoleIds: ticketOnly,
-      allowChannel: BOT_ALLOW,
-    }),
-  );
-  // The closed archive is private to bot owners and admins. Staff do not see
-  // it. Admins pass every channel check through the Administrator permission.
-  const closed = await ensureCategory(
-    guild,
-    TICKET_LAYOUT.closedCategory,
-    baseOverwrites(guild, {
-      everyoneDeny: HIDDEN,
-      allowRoleIds: [botOwnerRole.role.id],
-      allowChannel: BOT_ALLOW,
-    }),
-  );
   const support = await ensureCategory(
     guild,
     TICKET_LAYOUT.supportCategory,
@@ -264,14 +275,17 @@ export async function ensureSupportStructure(guild, { actorId = null } = {}) {
 
   const settings = getGuildSettings(guild.id);
   const supportRoleIds = [...new Set([...(settings.tickets?.supportRoleIds ?? []), staffRole.role.id])];
+  // Tickets live under Support and stay there when they close, so the two
+  // ticket categories are done. Clear their old ids if a server still has them.
+  const legacy = await retireLegacyCategories(guild, support.channel.id);
   patchGuildSetting(
     guild.id,
     'tickets',
     {
       ...(settings.tickets ?? {}),
       supportCategoryId: support.channel.id,
-      openCategoryId: open.channel.id,
-      closedCategoryId: closed.channel.id,
+      openCategoryId: null,
+      closedCategoryId: null,
       playerChannelId: playerChannel.channel.id,
       botOwnerChannelId: botOwnerChannel.channel.id,
       staffRoleId: staffRole.role.id,
@@ -288,14 +302,22 @@ export async function ensureSupportStructure(guild, { actorId = null } = {}) {
       staff: staffRole,
       ...assignments,
     },
-    categories: { support, open, closed },
+    categories: { support },
+    retiredCategories: legacy.retired,
+    keptCategories: legacy.kept,
     channels: { botOwner: botOwnerChannel, player: playerChannel },
     panels,
   };
 }
 
+/** Every role that answers tickets: the staff role plus the configured support roles. */
+function ticketStaffRoleIds(settings) {
+  return [
+    ...new Set([settings.tickets?.staffRoleId, ...(settings.tickets?.supportRoleIds ?? [])].filter(Boolean)),
+  ];
+}
+
 function ticketOverwrites(guild, ownerId, settings) {
-  const staffRoleId = settings.tickets?.staffRoleId ?? settings.tickets?.supportRoleIds?.[0] ?? null;
   const overwrites = [
     {
       id: guild.roles.everyone.id,
@@ -306,13 +328,35 @@ function ticketOverwrites(guild, ownerId, settings) {
       allow: permissionList(SUPPORT_PERMISSIONS.ticketOwner),
     },
   ];
-  for (const roleId of [staffRoleId, ...(settings.tickets?.supportRoleIds ?? [])].filter(Boolean)) {
+  for (const roleId of ticketStaffRoleIds(settings)) {
     if (!overwrites.some((entry) => entry.id === roleId)) {
       overwrites.push({ id: roleId, allow: [...STAFF_ALLOW, PermissionFlagsBits.ManageMessages] });
     }
   }
   if (guild.members.me) overwrites.push({ id: guild.members.me.id, allow: BOT_ALLOW });
   return overwrites;
+}
+
+/**
+ * A closed ticket is an archive: bot owners and admins only.
+ *
+ * The channel stays under Support, and the Support category gives the Staff
+ * role ViewChannel. A deny for @everyone alone is not enough, because Discord
+ * applies the role allow on top of it. Staff roles are denied here by name.
+ */
+function closedTicketOverwrites(guild, settings) {
+  const botOwnerRoleId = settings.tickets?.botOwnerRoleId ?? null;
+  const knownRoles = new Set(guild.roles?.cache?.keys?.() ?? []);
+  const exists = (id) => id === guild.members?.me?.id || knownRoles.has(id);
+  const entries = [
+    { id: guild.roles.everyone.id, deny: HIDDEN },
+    ...ticketStaffRoleIds(settings).map((roleId) => ({ id: roleId, deny: HIDDEN })),
+    ...(botOwnerRoleId ? [{ id: botOwnerRoleId, allow: STAFF_ALLOW }] : []),
+    ...(guild.members.me ? [{ id: guild.members.me.id, allow: BOT_ALLOW }] : []),
+  ];
+  // One deleted role id makes Discord reject the whole write, which would leave
+  // the ticket readable. Drop ids the guild no longer has.
+  return entries.filter((entry) => exists(entry.id));
 }
 
 function ticketPayload({ ticket, meta, answers }) {
@@ -339,14 +383,15 @@ function ticketPayload({ ticket, meta, answers }) {
 
 /**
  * Opens a private ticket channel. New tickets are always normal text
- * channels, never threads. A guild without an open category gets a channel in
- * its support category, a legacy parent category, or at the top level.
+ * channels, never threads, and they open under the support category. A guild
+ * without one falls back to the channel it already uses, then the top level.
  */
 export async function openTicketChannel({ guild, member, ticket, meta, answers, settings }) {
   const staffRoleId = settings.tickets?.staffRoleId ?? settings.tickets?.supportRoleIds?.[0] ?? null;
-  const openCategoryId = settings.tickets?.openCategoryId ?? settings.tickets?.supportCategoryId ?? null;
+  // Every ticket opens under Support. The old Open Ticket category is ignored.
+  const supportCategoryId = settings.tickets?.supportCategoryId ?? null;
   const legacyParentId = settings.channels?.tickets ?? settings.tickets?.categoryId ?? null;
-  let parentId = openCategoryId;
+  let parentId = supportCategoryId;
 
   if (!parentId && legacyParentId) {
     const legacyParent = await guild.channels.fetch(legacyParentId).catch(() => null);
@@ -381,7 +426,7 @@ export async function openTicketChannel({ guild, member, ticket, meta, answers, 
   return channel;
 }
 
-/** Moves a ticket to the closed category and locks the creator's replies. */
+/** Makes a closed ticket private in place. It stays under Support. */
 export async function archiveTicketChannel({ guild, channel, ticket, closedBy, settings }) {
   if (!channel) throw new Error('That ticket channel is gone.');
 
@@ -392,22 +437,10 @@ export async function archiveTicketChannel({ guild, channel, ticket, closedBy, s
     await channel.setLocked(true).catch(() => null);
     await channel.setArchived(true).catch(() => null);
   } else {
-    const closedCategoryId = settings.tickets?.closedCategoryId ?? null;
-    if (closedCategoryId) {
-      await channel.setParent(closedCategoryId, { lockPermissions: false }).catch(() => null);
-    }
     if (!channel.name.startsWith('closed-')) {
       await channel.setName(`closed-${channel.name}`.slice(0, 100)).catch(() => null);
     }
-    // A closed ticket is an archive. Drop the creator and staff overwrites so
-    // only bot owners and admins can open it again.
-    const botOwnerRoleId = settings.tickets?.botOwnerRoleId ?? null;
-    const closedOverwrites = [
-      { id: guild.roles.everyone.id, deny: HIDDEN },
-      ...(botOwnerRoleId ? [{ id: botOwnerRoleId, allow: STAFF_ALLOW }] : []),
-      ...(guild.members.me ? [{ id: guild.members.me.id, allow: BOT_ALLOW }] : []),
-    ];
-    await channel.permissionOverwrites.set(closedOverwrites).catch(() => null);
+    await channel.permissionOverwrites.set(closedTicketOverwrites(guild, settings)).catch(() => null);
   }
 
   closeTicket(ticket.id, { closedBy });
