@@ -3,8 +3,11 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import {
   claimLoginStreakReward,
   listPendingLoginStreakRewards,
+  listStuckLoginStreakRewards,
+  markLoginStreakRewardAlerted,
   recordLoginStreakDelivery,
 } from '../db/repositories/login-streak.js';
+import { sendStaffAlert } from './staff-alerts.js';
 import { credit } from './economy-service.js';
 import { provideKit } from './kit-service.js';
 import { awardBadge } from './badge-service.js';
@@ -354,6 +357,37 @@ export async function retryLoginStreakGrants(client, { guildId = null, now = Dat
 }
 
 /**
+ * Reports grants that used every attempt. Each grant is reported once, so a
+ * quiet sweep cannot repeat the alert every five minutes.
+ */
+export async function alertStuckLoginStreakGrants(client, { now = Date.now(), limit = 20 } = {}) {
+  const rows = listStuckLoginStreakRewards(5, limit);
+  if (!rows.length) return 0;
+
+  const lines = rows
+    .slice(0, 10)
+    .map((row) => `<@${row.user_id}> · ${row.milestone} days · waiting ${parseParts(row.pending).join(', ')}`);
+  const sent = await sendStaffAlert(client, {
+    title: 'Login streak reward stuck',
+    description:
+      `${rows.length} reward(s) stopped after five tries. Check the log, then pay the missing part by hand.\n` +
+      lines.join('\n'),
+  });
+  if (!sent) return 0;
+
+  for (const row of rows) {
+    markLoginStreakRewardAlerted({
+      guildId: row.guild_id,
+      userId: row.user_id,
+      milestone: row.milestone,
+      streakStart: row.streak_start,
+      at: now,
+    });
+  }
+  return rows.length;
+}
+
+/**
  * Checks every linked player who was on a server today. A member is fetched
  * only when a milestone is reached, so a quiet sweep costs one query per guild.
  */
@@ -395,6 +429,8 @@ export function startLoginStreakLoop(client, { intervalMs = 5 * 60_000 } = {}) {
       const retried = await retryLoginStreakGrants(client);
       const fixed = retried.filter((entry) => entry.pending.length === 0).length;
       if (fixed) log.info(`Login streak: ${fixed} failed grant(s) paid on retry.`);
+      const stuck = await alertStuckLoginStreakGrants(client);
+      if (stuck) log.warn(`Login streak: ${stuck} stuck grant(s) reported to staff.`);
     } catch (error) {
       log.error('Login streak sweep failed', error);
     } finally {

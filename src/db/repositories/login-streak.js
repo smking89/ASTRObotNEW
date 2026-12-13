@@ -101,6 +101,36 @@ export function countPendingLoginStreakRewards(guildId) {
   return Number(row?.count ?? 0);
 }
 
+/**
+ * Drops grants older than the window. A retry never looks at them, and the
+ * streak window is 60 days, so an old run can never be claimed again.
+ */
+export function pruneLoginStreakRewards(before = Date.now() - 365 * 86_400_000) {
+  const info = getDb().prepare('DELETE FROM login_streak_rewards WHERE granted_at < ?').run(Number(before));
+  return Number(info.changes ?? 0);
+}
+
+/** Grants that used every attempt and were not reported to staff yet. */
+export function listStuckLoginStreakRewards(maxAttempts = MAX_ATTEMPTS, limit = 20) {
+  return getDb()
+    .prepare(
+      `SELECT * FROM login_streak_rewards
+        WHERE completed_at IS NULL AND pending != '[]' AND attempts >= ? AND alerted_at IS NULL
+        ORDER BY granted_at ASC LIMIT ?`,
+    )
+    .all(Number(maxAttempts), Math.max(1, Math.min(50, Number(limit) || 20)));
+}
+
+export function markLoginStreakRewardAlerted({ guildId, userId, milestone, streakStart, at = Date.now() }) {
+  const info = getDb()
+    .prepare(
+      `UPDATE login_streak_rewards SET alerted_at = ?
+        WHERE guild_id = ? AND user_id = ? AND milestone = ? AND streak_start = ?`,
+    )
+    .run(Number(at) || Date.now(), String(guildId), String(userId), Number(milestone), String(streakStart));
+  return Number(info.changes ?? 0) > 0;
+}
+
 /** Rows that used every attempt and still have a part to pay. */
 export function countStuckLoginStreakRewards(guildId, maxAttempts = MAX_ATTEMPTS) {
   const row = getDb()

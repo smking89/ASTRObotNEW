@@ -161,6 +161,8 @@ const parseList = (value) => {
 };
 let grants = 0;
 let pendingGrants = 0;
+let keys = 0;
+let stuckGrants = 0;
 let newestGrant = null;
 let recentGrants = [];
 try {
@@ -176,6 +178,18 @@ try {
       )
       .get(guildId)?.c ?? 0,
   );
+  stuckGrants = Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM login_streak_rewards WHERE guild_id = ? AND completed_at IS NULL AND pending != '[]' AND attempts >= 5",
+      )
+      .get(guildId)?.c ?? 0,
+  );
+  keys = Number(
+    db
+      .prepare('SELECT COUNT(*) AS c FROM reward_delivery_keys WHERE key LIKE ?')
+      .get(`login-streak:${guildId}:%`)?.c ?? 0,
+  );
   recentGrants = db
     .prepare(
       `SELECT user_id, milestone, granted_at, delivered, pending
@@ -186,6 +200,9 @@ try {
   // An older database has no retry columns yet.
 }
 console.log(`  Grants stored: ${grants}${newestGrant ? ` · newest ${age(newestGrant)}` : ''}`);
+console.log(
+  `  Payment keys: ${keys} · stuck grants: ${stuckGrants ? `${stuckGrants} (reported to staff)` : 'none'}`,
+);
 console.log(
   pendingGrants
     ? `  ⚠ ${pendingGrants} grant(s) wait for a retry. The bot retries every 5 minutes.`

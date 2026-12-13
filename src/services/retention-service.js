@@ -3,6 +3,8 @@ import { getDb } from '../db/index.js';
 import { createLogger } from '../core/logger.js';
 import { pruneHistory } from './history-service.js';
 import { pruneAnalytics } from './analytics-tracker.js';
+import { pruneLoginStreakRewards } from '../db/repositories/login-streak.js';
+import { pruneRewardDeliveryKeys } from '../db/repositories/reward-delivery.js';
 
 const log = createLogger('retention');
 
@@ -19,8 +21,15 @@ export function runRetention({ now = Date.now(), days = env.retentionDays } = {}
   // high-volume retention is switched off.
   const historyRemoved = pruneHistory({ now });
   pruneAnalytics({ now });
+  // A payment key only guards a retry, and a failed grant stops after five
+  // attempts. Thirty days is far longer than any retry can wait.
+  const keysRemoved = pruneRewardDeliveryKeys(now - 30 * 86_400_000);
+  if (keysRemoved > 0) log.info(`Retention: deleted ${keysRemoved} old reward key(s).`);
+  // A streak grant is history after a year; the streak window is 60 days.
+  const grantsRemoved = pruneLoginStreakRewards(now - 365 * 86_400_000);
+  if (grantsRemoved > 0) log.info(`Retention: deleted ${grantsRemoved} old streak grant(s).`);
   const keep = Math.max(0, Math.trunc(Number(days) || 0));
-  if (keep === 0) return { skipped: true, deleted: {}, historyRemoved };
+  if (keep === 0) return { skipped: true, deleted: {}, historyRemoved, keysRemoved, grantsRemoved };
 
   const cutoff = now - keep * 86_400_000;
   const plan = [
@@ -52,5 +61,5 @@ export function runRetention({ now = Date.now(), days = env.retentionDays } = {}
 
   const total = Object.values(deleted).reduce((sum, count) => sum + count, 0);
   if (total > 0) log.info(`Retention: deleted ${total} row(s) older than ${keep} day(s).`);
-  return { skipped: false, days: keep, deleted, historyRemoved };
+  return { skipped: false, days: keep, deleted, historyRemoved, keysRemoved, grantsRemoved };
 }

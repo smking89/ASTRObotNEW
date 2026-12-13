@@ -1,6 +1,6 @@
 import { runtime } from '../core/runtime.js';
 import { transaction } from '../db/index.js';
-import { claimRewardDeliveryKey, hasRewardDeliveryKey } from '../db/repositories/reward-delivery.js';
+import { claimRewardDeliveryKey, hasRewardDeliveryKey, releaseRewardDeliveryKey } from '../db/repositories/reward-delivery.js';
 import { addItem, consumeItem } from '../db/repositories/inventory.js';
 import { balances, credit, debit } from './economy-service.js';
 import { createLogger } from '../core/logger.js';
@@ -66,6 +66,8 @@ export async function provideKit({ guildId, userId, kit, gamertag = null, connec
       // The console rejected the gift, so return the coins and drop the copy.
       if (price > 0) credit({ guildId, userId, amount: price, kind: 'kit_refund', respectCap: false });
       consumeItem({ guildId, userId, itemKey: `kit:${kit.name}`, quantity: 1 });
+      // Nothing was delivered, so free the key and let a retry try again.
+      if (dedupeKey) releaseRewardDeliveryKey(dedupeKey);
       return { delivered: false, queued: false, refused: true, refunded: price };
     }
     return { delivered: true, queued: false, confirmed: result.status === 'confirmed' };

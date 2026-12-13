@@ -20,9 +20,16 @@ export function hasRewardDeliveryKey(key) {
   return Boolean(getDb().prepare('SELECT 1 FROM reward_delivery_keys WHERE key = ?').get(String(key)));
 }
 
-export function countRewardDeliveryKeys(guildPrefix) {
-  const row = getDb()
-    .prepare('SELECT COUNT(*) AS count FROM reward_delivery_keys WHERE key LIKE ?')
-    .get(`${String(guildPrefix)}%`);
-  return Number(row?.count ?? 0);
+/** Frees a key after the console refused the reward, so a retry may try again. */
+export function releaseRewardDeliveryKey(key) {
+  return Number(getDb().prepare('DELETE FROM reward_delivery_keys WHERE key = ?').run(String(key)).changes ?? 0) > 0;
+}
+
+/**
+ * Drops keys that can no longer guard a retry. A failed grant stops after five
+ * attempts, so a key older than the window has no further use.
+ */
+export function pruneRewardDeliveryKeys(before = Date.now() - 30 * 86_400_000) {
+  const info = getDb().prepare('DELETE FROM reward_delivery_keys WHERE created_at < ?').run(Number(before));
+  return Number(info.changes ?? 0);
 }

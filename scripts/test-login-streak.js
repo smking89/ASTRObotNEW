@@ -3,7 +3,13 @@ import { pathToFileURL } from 'node:url';
 import { initDatabase, closeDatabase, getDb } from '../src/db/index.js';
 import { getGuildSettings, saveGuildSettings } from '../src/db/repositories/guilds.js';
 import { closeSession, openSession } from '../src/db/repositories/sessions.js';
-import { countLoginStreakRewards, countPendingLoginStreakRewards } from '../src/db/repositories/login-streak.js';
+import {
+  countLoginStreakRewards,
+  countPendingLoginStreakRewards,
+  listStuckLoginStreakRewards,
+  markLoginStreakRewardAlerted,
+  pruneLoginStreakRewards,
+} from '../src/db/repositories/login-streak.js';
 import { listBadges } from '../src/services/badge-service.js';
 import {
   dayKey,
@@ -22,6 +28,11 @@ import { payloadLimitIssues } from '../src/ui/limits.js';
 import { balances } from '../src/services/economy-service.js';
 import { provideKit } from '../src/services/kit-service.js';
 import { listItems } from '../src/db/repositories/inventory.js';
+import {
+  claimRewardDeliveryKey,
+  hasRewardDeliveryKey,
+  pruneRewardDeliveryKeys,
+} from '../src/db/repositories/reward-delivery.js';
 
 /**
  * Offline checks for the login streak.
@@ -206,6 +217,40 @@ export async function testLoginStreak() {
   await provideKit({ guildId: GUILD, userId: 'kit-safe', kit: { name: 'SafeKit', price: 0 }, dedupeKey: 'test-kit-safe' });
   const safeKit = listItems(GUILD, 'kit-safe').find((item) => item.item_key === 'kit:SafeKit');
   is(safeKit?.quantity, 1, 'a repeated free kit was added twice');
+
+  // --- stuck alerts and old grants ----------------------------------------
+  getDb()
+    .prepare(
+      `INSERT INTO login_streak_rewards (guild_id, user_id, milestone, streak_start, granted_at, payload, pending, attempts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(GUILD, 'stuck-user', 7, '2026-12-07', 1, '{"days":7}', '["currency"]', 5);
+  const stuckRows = listStuckLoginStreakRewards();
+  ok(
+    stuckRows.some((row) => row.user_id === 'stuck-user'),
+    'a grant that used every attempt was not listed for staff',
+  );
+  markLoginStreakRewardAlerted({ guildId: GUILD, userId: 'stuck-user', milestone: 7, streakStart: '2026-12-07' });
+  ok(
+    !listStuckLoginStreakRewards().some((row) => row.user_id === 'stuck-user'),
+    'an alerted grant was reported a second time',
+  );
+
+  const oldGrant = getDb()
+    .prepare('SELECT 1 FROM login_streak_rewards WHERE user_id = ?')
+    .get('stuck-user');
+  ok(Boolean(oldGrant), 'the old grant row is missing before the prune');
+  ok(pruneLoginStreakRewards(Date.now() - 365 * 86_400_000) >= 1, 'old grants were not pruned');
+  ok(!getDb().prepare('SELECT 1 FROM login_streak_rewards WHERE user_id = ?').get('stuck-user'), 'an old grant survived the prune');
+  ok(countLoginStreakRewards(GUILD) > 0, 'the prune removed recent grants');
+
+  // --- payment key pruning ------------------------------------------------
+  claimRewardDeliveryKey('test-old-key', 1);
+  claimRewardDeliveryKey('test-new-key', Date.now());
+  const pruned = pruneRewardDeliveryKeys(Date.now() - 30 * 86_400_000);
+  ok(pruned >= 1, 'the old payment key was not pruned');
+  ok(!hasRewardDeliveryKey('test-old-key'), 'an old payment key survived the prune');
+  ok(hasRewardDeliveryKey('test-new-key'), 'a fresh payment key was pruned');
 
   // --- settings cleaning -------------------------------------------------
   is(
