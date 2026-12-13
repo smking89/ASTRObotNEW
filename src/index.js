@@ -14,6 +14,7 @@ import { deployCommands } from './services/command-deploy.js';
 import { deployToGuilds } from './services/startup-deploy.js';
 import { sendStaffAlert } from './services/staff-alerts.js';
 import { getGuildSettings } from './db/repositories/guilds.js';
+import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
 
 /**
  * AstroBot bootstrap.
@@ -31,6 +32,13 @@ async function main() {
     lockInstance(join(resolve(env.databasePath, '..'), 'astrobot.lock'));
   }
   initDatabase();
+
+  // A template undo cannot be running at boot. Release any claim a crash left
+  // behind, so the saved copy stays usable instead of locked for good.
+  const releasedClaims = releaseRollbackClaims();
+  if (releasedClaims > 0) {
+    logger.warn(`Released ${releasedClaims} unfinished template undo claim(s) from a previous run.`);
+  }
 
   const loaded = await loadRegistry();
   registerLoaded(loaded);

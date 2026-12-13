@@ -1,10 +1,12 @@
 import { createTemplate, deleteTemplate, findTemplateByName, getTemplate, listTemplates } from '../db/repositories/templates.js';
+import { getTemplateRollback } from '../db/repositories/template-rollbacks.js';
 import {
   applyGuildTemplate,
   captureGuildTemplate,
   decodeTemplateSections,
   encodeTemplateSections,
   templatePreflight,
+  undoState,
   undoTemplateRollback,
 } from '../services/template-service.js';
 import { getPresetTemplate } from '../config/server-templates.js';
@@ -182,7 +184,22 @@ export default {
     }
 
     if (action === 'undo') {
-      // The apply can take longer than Discord's three-second window.
+      // Never undo from the panel button: show the named confirmation page.
+      const record = getTemplateRollback(ctx.guildId, templateId);
+      const state = undoState(record);
+      if (state === 'missing') throw new ValidationError('That undo copy is gone.');
+      if (state === 'used') throw new ValidationError('This undo was already used.');
+      if (state === 'expired') throw new ValidationError('The 24-hour undo window has passed.');
+      if (state === 'running') throw new ValidationError('An undo for this copy is already running. Wait a minute and try again.');
+      return ctx.panel('templates', { undo: record.id });
+    }
+
+    if (action === 'undo-cancel') {
+      return ctx.panel('templates', { notice: 'Undo cancelled. The server was not changed.' });
+    }
+
+    if (action === 'undo-confirm') {
+      // Rebuild can take longer than Discord's three-second window.
       await ctx.deferUpdate();
       const result = await undoTemplateRollback(ctx.guild, templateId, { actorId: ctx.userId });
       const notice = [

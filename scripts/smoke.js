@@ -1,4 +1,4 @@
-import { ChannelType, Collection, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, Collection, MessageFlags, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import fs from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -116,10 +116,12 @@ import { PUBLIC_PANELS } from '../src/components/panel-open.js';
 import { createPost as createLfgPost, closePost, getPost as getLfgPost, isMember, joinPost, leavePost, listMembers, listOpenGlobal } from '../src/db/repositories/lfg.js';
 import { createTemplate, deleteTemplate, getTemplate, listTemplates } from '../src/db/repositories/templates.js';
 import {
+  claimTemplateRollback,
+  clearTemplateRollbackStart,
   getOpenTemplateRollback,
   getTemplateRollback,
   markTemplateRollbackUsed,
-  reopenTemplateRollback,
+  releaseRollbackClaims,
   saveTemplateRollback,
 } from '../src/db/repositories/template-rollbacks.js';
 import {
@@ -131,6 +133,7 @@ import {
   planGuildTemplate,
   rollbackIsOpen,
   undoTemplateRollback,
+  undoState,
   wipeGuildStructure,
 } from '../src/services/template-service.js';
 import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../src/services/panel-deploy.js';
@@ -747,12 +750,26 @@ async function main() {
   const source = makeTemplateGuild('Source Guild');
   await source.guild.roles.create({ name: 'Member', permissions: 0 });
   const sourceCategory = await source.guild.channels.create({ name: 'General', type: ChannelType.GuildCategory });
-  await source.guild.channels.create({ name: 'welcome', type: ChannelType.GuildText, parent: sourceCategory.id, topic: 'Hello' });
+  await source.guild.channels.create({
+    name: 'welcome',
+    type: ChannelType.GuildText,
+    parent: sourceCategory.id,
+    topic: 'Hello',
+    permissionOverwrites: [
+      { id: '1477153831178473544', type: OverwriteType.Member, allow: PermissionFlagsBits.ViewChannel, deny: 0n },
+    ],
+  });
   const captured = await captureGuildTemplate(source.guild);
   ok(
     'server template captures roles, categories and channels',
     captured.roles.length === 1 && captured.categories.length === 1 && captured.channels.length === 1,
     JSON.stringify({ roles: captured.roles.length, categories: captured.categories.length, channels: captured.channels.length }),
+  );
+
+  ok(
+    'server template captures member overwrites',
+    captured.channels[0]?.overwrites?.some((entry) => entry.type === 'member' && entry.userId === '1477153831178473544'),
+    JSON.stringify(captured.channels[0]?.overwrites ?? []),
   );
 
   const destination = makeTemplateGuild('Destination Guild');
@@ -761,6 +778,17 @@ async function main() {
     'server template applies missing structure',
     applied.rolesCreated === 1 && applied.categoriesCreated === 1 && applied.channelsCreated === 1 && applied.errors.length === 0,
     JSON.stringify(applied),
+  );
+
+  const appliedWelcome = [...destination.channels.values()].find(
+    (channel) => channel.name === 'welcome' && channel.type === ChannelType.GuildText,
+  );
+  const memberOverwrite = appliedWelcome?.permissionOverwrites.cache.get('1477153831178473544');
+  ok(
+    'server template applies member overwrites',
+    Boolean(memberOverwrite) &&
+      (BigInt(memberOverwrite.allow ?? 0) & PermissionFlagsBits.ViewChannel) === PermissionFlagsBits.ViewChannel,
+    JSON.stringify({ found: Boolean(memberOverwrite), allow: String(memberOverwrite?.allow ?? '') }),
   );
 
   await okAsync('template undo copy is claimed once and reopened after a failed undo', async () => {
@@ -773,11 +801,29 @@ async function main() {
     if (!rollbackIsOpen(open)) throw new Error('a new copy is not open');
     if (getOpenTemplateRollback('smoke-other-guild')) throw new Error('undo copy leaked to another guild');
 
-    if (!markTemplateRollbackUsed(guildId, saved.id)) throw new Error('first claim was refused');
-    if (markTemplateRollbackUsed(guildId, saved.id)) throw new Error('a second claim was allowed');
+    // The state owner is the only rule for what a copy may do.
+    if (undoState(getTemplateRollback(guildId, saved.id)) !== 'open') throw new Error('a fresh copy is not open');
+    if (!claimTemplateRollback(guildId, saved.id)) throw new Error('first undo claim was refused');
+    if (claimTemplateRollback(guildId, saved.id)) throw new Error('a second undo claim was allowed');
+    if (undoState(getTemplateRollback(guildId, saved.id)) !== 'running') throw new Error('a claim does not read as running');
+    if (rollbackIsOpen(getTemplateRollback(guildId, saved.id))) throw new Error('a running undo reads as open');
+    if (!getOpenTemplateRollback(guildId)) throw new Error('a running undo hides the copy');
+    getDb()
+      .prepare('UPDATE template_rollbacks SET started_at = ? WHERE id = ?')
+      .run(Date.now() - 11 * 60_000, saved.id);
+    if (undoState(getTemplateRollback(guildId, saved.id)) !== 'open') throw new Error('an old claim is not released');
+    if (!claimTemplateRollback(guildId, saved.id)) throw new Error('an interrupted claim was not retaken');
+    if (!clearTemplateRollbackStart(guildId, saved.id)) throw new Error('a failed undo claim was not cleared');
+    if (!claimTemplateRollback(guildId, saved.id)) throw new Error('a cleared claim cannot be taken');
+    if (releaseRollbackClaims() < 1) throw new Error('boot did not release the claim');
+    if (getTemplateRollback(guildId, saved.id)?.started_at !== null) throw new Error('a claim survived the boot release');
+    if (getOpenTemplateRollback(guildId)?.id !== saved.id) throw new Error('the released copy is not offered');
+
+    // A used copy reads as used, is refused, and is never offered again.
+    if (!markTemplateRollbackUsed(guildId, saved.id)) throw new Error('a copy could not be closed');
+    if (undoState(getTemplateRollback(guildId, saved.id)) !== 'used') throw new Error('a closed copy does not read as used');
+    if (markTemplateRollbackUsed(guildId, saved.id)) throw new Error('a used copy was closed twice');
     if (getOpenTemplateRollback(guildId)) throw new Error('a used copy is still offered');
-    if (!reopenTemplateRollback(guildId, saved.id)) throw new Error('reopen after a failed undo was refused');
-    if (!getOpenTemplateRollback(guildId)) throw new Error('the reopened copy is not offered');
 
     // A used copy is refused before any channel is touched.
     markTemplateRollbackUsed(guildId, saved.id);

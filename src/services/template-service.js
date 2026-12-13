@@ -10,18 +10,20 @@ import { normalizeStructureName } from './template-builder.js';
 import { deployTemplatePanels, planTemplatePanels } from './panel-deploy.js';
 import { captureRoleBackup, restoreRoleBackup } from './role-backup-service.js';
 import {
-  getOpenTemplateRollback,
+  claimTemplateRollback,
+  clearTemplateRollbackStart,
   getTemplateRollback,
   markTemplateRollbackUsed,
-  reopenTemplateRollback,
+  ROLLBACK_CLAIM_MS,
   saveTemplateRollback,
 } from '../db/repositories/template-rollbacks.js';
+import { createLogger } from '../core/logger.js';
 import { runWithIcons } from '../ui/icons.js';
 import { ensureGuildIcons } from './icon-upload.js';
 
 /**
  * Server templates are additive snapshots. Capturing records role names,
- * categories, channels, role-based permission overwrites, staff roles and kits.
+ * categories, channels, role and member permission overwrites, staff roles and kits.
  * Applying creates missing structure and reuses anything that already matches
  * after Discord's name sanitisation; it never deletes or renames server
  * structure. Roles/categories/channels duplicated inside a template are skipped.
@@ -408,12 +410,14 @@ async function applyGuildTemplateUnlocked(
     }
 
     try {
+      const resolved = resolveOverwrites(entry.overwrites, roleMap, guild.id);
       const category = await guild.channels.create({
         name: boldCategoryName(entry.name),
         type: ChannelType.GuildCategory,
-        permissionOverwrites: resolveOverwrites(entry.overwrites, roleMap, guild.id),
+        permissionOverwrites: resolved.filter((overwrite) => overwrite.type === OverwriteType.Role),
         reason,
       });
+      await applyMemberOverwrites(category, resolved, { reason, label: entry.name, errors });
       categoryMap.set(key, category.id);
       categoriesCreated += 1;
     } catch (error) {
@@ -454,10 +458,11 @@ async function applyGuildTemplateUnlocked(
     const canAnnounce = Boolean(guild.features?.has?.('NEWS'));
     const createType = entry.type === ChannelType.GuildAnnouncement && !canAnnounce ? ChannelType.GuildText : entry.type;
 
+    const resolved = resolveOverwrites(entry.overwrites, roleMap, guild.id);
     const options = {
       name: entry.name,
       type: createType,
-      permissionOverwrites: resolveOverwrites(entry.overwrites, roleMap, guild.id),
+      permissionOverwrites: resolved.filter((overwrite) => overwrite.type === OverwriteType.Role),
       reason,
     };
     if (parentId) options.parent = parentId;
@@ -472,6 +477,7 @@ async function applyGuildTemplateUnlocked(
 
     try {
       const created = await guild.channels.create(options);
+      await applyMemberOverwrites(created, resolved, { reason, label: entry.name, errors });
       channelKeys.add(structuralKey);
       if (created?.id && !channelIds.has(key)) channelIds.set(key, created.id);
       channelsCreated += 1;
@@ -598,9 +604,24 @@ async function applyGuildTemplateUnlocked(
   };
 }
 
-/** True while an undo copy exists and the 24-hour window is open. */
+const log = createLogger('template-service');
+
+/**
+ * One answer for "what may this copy do now": `open`, `running`, `used`,
+ * `expired` or `missing`. The panel, the buttons and the undo all read this,
+ * so the rules cannot drift apart.
+ */
+export function undoState(record, now = Date.now()) {
+  if (!record) return 'missing';
+  if (record.used_at) return 'used';
+  if (Number(record.expires_at) <= now) return 'expired';
+  if (record.started_at && now - Number(record.started_at) < ROLLBACK_CLAIM_MS) return 'running';
+  return 'open';
+}
+
+/** True only when the copy can start an undo right now. */
 export function rollbackIsOpen(record, now = Date.now()) {
-  return Boolean(record && !record.used_at && Number(record.expires_at) > now);
+  return undoState(record, now) === 'open';
 }
 
 /**
@@ -613,24 +634,35 @@ export async function undoTemplateRollback(guild, rollbackId, { actorId = null }
   if (!guild?.id) throw new ValidationError('This command must be used inside a server.');
   const record = getTemplateRollback(guild.id, rollbackId);
   if (!record || !record.payload) throw new ValidationError('That undo copy is gone.');
-  if (record.used_at) throw new ValidationError('This undo was already used.');
-  if (!rollbackIsOpen(record)) throw new ValidationError('The 24-hour undo window has passed.');
+  const state = undoState(record);
+  if (state === 'used') throw new ValidationError('This undo was already used.');
+  if (state === 'expired') throw new ValidationError('The 24-hour undo window has passed.');
+  if (state === 'running') throw new ValidationError('An undo for this copy is already running. Wait a minute and try again.');
 
   // Claim the copy before the apply. The update is atomic, so a double click
-  // cannot start a second rebuild of the same layout.
-  if (!markTemplateRollbackUsed(guild.id, record.id)) {
-    throw new ValidationError('This undo was already used.');
+  // cannot start a second rebuild of the same layout. The copy is only closed
+  // when the rebuild succeeds, so a crash can never use it up.
+  if (!claimTemplateRollback(guild.id, record.id)) {
+    const current = getTemplateRollback(guild.id, record.id);
+    if (!current || current.used_at) throw new ValidationError('This undo was already used.');
+    throw new ValidationError('An undo for this copy is already running. Wait a minute and try again.');
   }
 
   try {
-    return await applyGuildTemplate(guild, record.payload, {
+    const result = await applyGuildTemplate(guild, record.payload, {
       actorId,
       wipe: true,
       captureRollback: false,
     });
+    if (!markTemplateRollbackUsed(guild.id, record.id)) {
+      // The layout is back, but the copy stayed open. Never hide this: a later
+      // click would wipe and rebuild the same layout again.
+      log.warn(`Undo copy ${record.id} stayed open after a successful rebuild.`);
+    }
+    return result;
   } catch (error) {
-    // Put the copy back, so a failed undo can be tried again.
-    reopenTemplateRollback(guild.id, record.id);
+    // Release the claim, so a failed undo can be tried again.
+    clearTemplateRollbackStart(guild.id, record.id);
     throw error;
   }
 }
@@ -756,18 +788,18 @@ export function planGuildTemplate(guild, template) {
 }
 
 function serializeOverwrites(channel, roleById, guildId) {
+  const bits = (value) => String(value?.bitfield ?? value ?? 0);
   return [...channel.permissionOverwrites.cache.values()]
-    .filter((overwrite) => overwrite.type === OverwriteType.Role)
     .map((overwrite) => {
+      const allow = bits(overwrite.allow);
+      const deny = bits(overwrite.deny);
+      if (overwrite.type === OverwriteType.Member) {
+        // A member has no stable name, so the user id is the only key.
+        return { type: 'member', userId: String(overwrite.id), allow, deny };
+      }
       const role = roleById.get(overwrite.id);
       const name = overwrite.id === guildId ? '@everyone' : role?.name;
-      if (!name) return null;
-      return {
-        type: 'role',
-        name,
-        allow: overwrite.allow.bitfield.toString(),
-        deny: overwrite.deny.bitfield.toString(),
-      };
+      return name ? { type: 'role', name, allow, deny } : null;
     })
     .filter(Boolean);
 }
@@ -775,6 +807,20 @@ function serializeOverwrites(channel, roleById, guildId) {
 function resolveOverwrites(entries, roleMap, guildId) {
   const result = [];
   for (const entry of entries ?? []) {
+    if (entry?.type === 'member') {
+      if (!/^\d{17,20}$/.test(String(entry.userId ?? ''))) continue;
+      try {
+        result.push({
+          id: String(entry.userId),
+          type: OverwriteType.Member,
+          allow: BigInt(entry.allow ?? 0),
+          deny: BigInt(entry.deny ?? 0),
+        });
+      } catch {
+        // Ignore malformed permission data rather than aborting the whole apply.
+      }
+      continue;
+    }
     if (entry?.type !== 'role' || !entry.name) continue;
     const key = keyOf(entry.name);
     const id = key === keyOf('@everyone') ? guildId : roleMap.get(key);
@@ -791,4 +837,23 @@ function resolveOverwrites(entries, roleMap, guildId) {
     }
   }
   return result;
+}
+
+/**
+ * Writes member overwrites after the channel exists. A member who left the
+ * server must never stop the channel from being created.
+ */
+async function applyMemberOverwrites(channel, resolved, { reason, label, errors }) {
+  for (const overwrite of resolved.filter((entry) => entry.type === OverwriteType.Member)) {
+    await channel.permissionOverwrites
+      .edit(
+        overwrite.id,
+        {
+          ...(overwrite.allow ? { allow: overwrite.allow } : {}),
+          ...(overwrite.deny ? { deny: overwrite.deny } : {}),
+        },
+        { reason },
+      )
+      .catch((error) => errors.push(`member permissions ${label}: ${error.message}`));
+  }
 }

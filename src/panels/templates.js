@@ -1,13 +1,13 @@
 import { ButtonStyle } from 'discord.js';
 import { listTemplates } from '../db/repositories/templates.js';
-import { getOpenTemplateRollback } from '../db/repositories/template-rollbacks.js';
+import { getOpenTemplateRollback, getTemplateRollback } from '../db/repositories/template-rollbacks.js';
 import { TEMPLATE_PRESETS, getPresetTemplate, presetSummary } from '../config/server-templates.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 import { planHasFeature } from '../services/plan-service.js';
-import { rollbackIsOpen } from '../services/template-service.js';
+import { rollbackIsOpen, undoState } from '../services/template-service.js';
 
 /** Admin panel for built-in layouts and saved server templates. */
 export default {
@@ -19,6 +19,66 @@ export default {
     const selected = preset ? null : params.selected ? saved.find((entry) => entry.id === params.selected) ?? null : null;
     const chosen = preset ?? selected;
     const chosenPayload = chosen?.payload ?? null;
+
+    // Undo is a wipe and rebuild, so it always shows a named confirmation page
+    // first. A stale button on an old panel lands here too.
+    const pendingUndo = params.undo ? getTemplateRollback(ctx.guildId, String(params.undo)) : null;
+    const pendingState = params.undo ? undoState(pendingUndo) : null;
+    if (pendingState && pendingState !== 'open') {
+      // A stale confirm page must say why it cannot run, not show the panel.
+      const notice = {
+        missing: 'That undo copy is gone. Nothing changed.',
+        used: 'That undo was already used. Nothing changed.',
+        expired: 'That undo copy expired. The 24-hour window has passed.',
+        running: 'An undo is already running for this copy. Wait a minute, then try again.',
+      }[pendingState];
+      params = { ...params, undo: null, notice };
+    }
+    if (pendingUndo && pendingState === 'open') {
+      const copy = pendingUndo.payload ?? {};
+      const savedAt = Math.floor(Number(pendingUndo.created_at) / 1000);
+      return {
+        embeds: [
+          buildEmbed({
+            title: '↩️ Undo the last template apply?',
+            color: COLORS.warning,
+            description: [
+              `This puts back **${truncate(pendingUndo.name ?? 'the saved layout', 80)}**, saved <t:${savedAt}:R>.`,
+              '',
+              'Undo deletes every channel, category and role the bot can remove, then rebuilds that layout. **Channel messages are lost.**',
+              '@everyone, bot roles and roles above AstroBot are kept.',
+              'Nothing has run yet. Press **Confirm undo** to start.',
+            ].join('\n'),
+            fields: [
+              { name: 'Copy', value: `\`${pendingUndo.id}\``, inline: true },
+              { name: 'Saved', value: `<t:${savedAt}:f>`, inline: true },
+              {
+                name: 'Layout',
+                value: `${copy.channels?.length ?? 0} channels · ${copy.categories?.length ?? 0} categories · ${copy.roles?.length ?? 0} roles`,
+                inline: true,
+              },
+            ],
+            footer: 'Undo expires 24 hours after the apply',
+          }),
+        ],
+        components: [
+          row(
+            button({
+              id: customId('templates', 'undo-confirm', pendingUndo.id),
+              label: 'Confirm undo',
+              emoji: '↩️',
+              style: ButtonStyle.Danger,
+            }),
+            button({
+              id: customId('templates', 'undo-cancel', pendingUndo.id),
+              label: 'Keep current layout',
+              style: ButtonStyle.Secondary,
+            }),
+          ),
+        ],
+        files: [],
+      };
+    }
 
     const presetText =
       TEMPLATE_PRESETS.map((entry) => `**${truncate(entry.name, 60)}** · ${presetSummary(entry)}`).join('\n') ||
