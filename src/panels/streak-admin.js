@@ -80,6 +80,7 @@ export default {
             default: entry === day,
           })),
         }),
+        button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: '📅' }),
       ),
       row(
         button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: '🪙' }),

@@ -16,6 +16,7 @@ import { refreshLeaderboards } from './leaderboard-feed.js';
 import { runLeaderboardPayouts } from './leaderboard-payouts.js';
 import { startGlobalKillfeedLoop } from './global-killfeed-service.js';
 import { startCrashLoop } from './crash-loop.js';
+import { startLoginStreakLoop } from './login-streak-service.js';
 import { latestStatus, recordStatus } from '../db/repositories/status.js';
 import { handleServerStatusAutomation } from './ucord-automations.js';
 import { getDb } from '../db/index.js';
@@ -391,6 +392,10 @@ export function startJobs(client) {
   }, 5 * 60_000);
   firstRetention.unref?.();
 
+  // Login streak: a day counts from real session time, so a short sweep is
+  // enough. It only fetches a member when a milestone is reached.
+  const stopLoginStreak = startLoginStreakLoop(client);
+
   const statusLoop = setInterval(() => {
     for (const connection of rconManager.connections.values()) {
       if (!connection.connected) continue;
@@ -424,6 +429,7 @@ export function startJobs(client) {
     scheduler,
     stop: async () => {
       stopping = true;
+      stopLoginStreak();
       clearInterval(challengeSweeper);
       clearInterval(pollSweeper);
       clearTimeout(firstPollSweep);

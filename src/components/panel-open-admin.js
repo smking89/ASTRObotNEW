@@ -19,6 +19,7 @@ export const STAFF_PANELS = new Set([
   'analytics',
   'automations',
   'streak-admin',
+  'login-streak',
   'market-admin',
   'onboarding',
   'polls',

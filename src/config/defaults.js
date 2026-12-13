@@ -73,6 +73,18 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     minLevel: 0,
     graceHours: 48,
     badgeId: null,
+    // Login streak from real time on the server. A day counts when the player
+    // spends this many minutes on a connected server. Each milestone pays a
+    // currency amount, a kit, a role and a badge, as the owner sets them.
+    login: {
+      enabled: false,
+      minutesPerDay: 30,
+      milestones: [
+        { days: 7, currency: null, amount: 500, kit: null, roleId: null, badgeId: null },
+        { days: 14, currency: null, amount: 1_000, kit: null, roleId: null, badgeId: null },
+        { days: 30, currency: null, amount: 2_500, kit: null, roleId: null, badgeId: null },
+      ],
+    },
     rewards: [
       { day: 1, coins: 100, kit: null, roleId: null, label: 'Coins drop' },
       { day: 2, coins: 125, kit: null, roleId: null, label: 'Bonus coins' },

@@ -9,6 +9,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { formatCoins, relativeTimestamp, truncate } from '../utils/format.js';
 import { CRATE_ITEMS, VOUCHER_ITEMS, hasVoucher } from '../services/voucher-service.js';
 import { CLAIM_MILESTONES, STREAK_REWARDS } from '../services/economy-service.js';
+import { loginStreakConfig, loginStreakState } from '../services/login-streak-service.js';
 
 const DAY_MS = 86_400_000;
 
@@ -73,6 +74,9 @@ export default {
     const vouchers = items.filter((item) => item.item_key.startsWith('streak_') || item.item_key.startsWith('milestone_'));
     const crates = vouchers.filter((item) => CRATE_ITEMS.includes(item.item_key));
 
+    const loginConfig = loginStreakConfig(settings);
+    const login = loginConfig.enabled ? loginStreakState(ctx.guildId, ctx.userId, { config: loginConfig }) : null;
+
     const lifetime = countDailyClaims(ctx.guildId, ctx.userId);
     const milestoneTrack = CLAIM_MILESTONES.map((entry) => `${lifetime >= entry.at ? '✅' : '◻️'} ${Math.min(lifetime, entry.at)}/${entry.at}`).join(' · ');
     const milestoneIcons = CLAIM_MILESTONES.map((entry) => (lifetime >= entry.at ? '✅' : '◻️')).join(' ━ ');
@@ -122,6 +126,17 @@ export default {
         { name: 'Battle pass', value: `Tier ${pass.tier}${pass.premium ? ' · premium' : ''}`, inline: true },
         { name: 'Unclaimed tiers', value: `${Math.max(0, Number(pass.tier) - JSON.parse(pass.claimed || '[]').length)}`, inline: true },
         { name: 'Streak', value: `${streak} day${streak === 1 ? '' : 's'}`, inline: true },
+        ...(login
+          ? [
+              {
+                name: 'Login streak',
+                value: `${login.streak} day${login.streak === 1 ? '' : 's'} · today ${login.todayMinutes}/${login.minutesPerDay} min${
+                  login.nextMilestone ? ` · next reward at ${login.nextMilestone.days} days` : ' · every milestone reached'
+                }`,
+                inline: true,
+              },
+            ]
+          : []),
         {
           name: `Streak vouchers (${vouchers.length})`,
           value: truncate(
