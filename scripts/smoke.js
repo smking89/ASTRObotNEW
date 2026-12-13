@@ -5036,6 +5036,76 @@ async function main() {
     brokenIssues.join(' | '),
   );
 
+  // One rename per channel: a second request for the same name is dropped.
+  const { queueChannelRename } = await import('../src/services/channel-edit-queue.js');
+  let renameCount = 0;
+  const queuedChannel = {
+    id: 'queue-test',
+    name: 'old',
+    setName: async (next) => {
+      renameCount += 1;
+      queuedChannel.name = next;
+    },
+  };
+  await queueChannelRename(queuedChannel, 'new');
+  await queueChannelRename(queuedChannel, 'new');
+  ok('the channel rename queue drops a duplicate request', renameCount === 1, `renames=${renameCount}`);
+
+  // Staff channel picker: review first, then mod log, then a named staff
+  // channel, and nothing when none exists.
+  const { pickStaffChannel } = await import('../src/services/staff-alerts.js');
+  const pickChannel = (id, name) => ({ id, name, isTextBased: () => true });
+  const pickerGuild = {
+    id: 'picker-guild',
+    channels: {
+      cache: new Collection([
+        ['review', pickChannel('review', 'staff-review')],
+        ['modlog', pickChannel('modlog', 'mod-log')],
+        ['named', pickChannel('named', 'staff-chat')],
+        ['general', pickChannel('general', 'general')],
+      ]),
+    },
+  };
+  ok(
+    'staff picker prefers the review channel',
+    pickStaffChannel(pickerGuild, { staff: { reviewChannelId: 'review' }, channels: { modLog: 'modlog' } })?.id === 'review',
+  );
+  ok(
+    'staff picker falls back to the mod log',
+    pickStaffChannel(pickerGuild, { staff: { reviewChannelId: null }, channels: { modLog: 'modlog' } })?.id === 'modlog',
+  );
+  const namedOnlyGuild = {
+    id: 'named-only',
+    channels: {
+      cache: new Collection([
+        ['general', pickChannel('general', 'general')],
+        ['named', pickChannel('named', 'staff-chat')],
+      ]),
+    },
+  };
+  ok(
+    'staff picker falls back to a named staff channel',
+    pickStaffChannel(namedOnlyGuild, { staff: {}, channels: {} })?.id === 'named',
+  );
+  const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
+  ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
+
+  const { templatePreflight } = await import('../src/services/template-service.js');
+  const preflightGuild = (canManage) => ({
+    id: 'g',
+    roles: { cache: new Collection() },
+    channels: { cache: new Collection() },
+    members: { me: { permissions: { has: (name) => canManage || !['ManageRoles', 'ManageChannels'].includes(name) } } },
+  });
+  const noPermission = templatePreflight(preflightGuild(false), { roles: [], channels: [] });
+  ok(
+    'template preflight names the missing permission',
+    noPermission.ok === false && noPermission.blockers.some((line) => line.includes('Manage Roles')),
+    JSON.stringify(noPermission.blockers),
+  );
+  const allowed = templatePreflight(preflightGuild(true), { roles: [], channels: [] });
+  ok('template preflight passes when the bot can manage roles and channels', allowed.ok === true && allowed.blockers.length === 0);
+
   const { panelIsCurrent } = await import('../src/commands/deploy-panels.js');
   ok(
     'panel refresh rewrites healthy cards only when asked',

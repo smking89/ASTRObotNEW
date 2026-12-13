@@ -1,3 +1,4 @@
+import { Events } from 'discord.js';
 import { env, assertRuntimeEnv } from './config/env.js';
 import { COLORS } from './config/constants.js';
 import { logger } from './core/logger.js';
@@ -11,6 +12,7 @@ import { startJobs } from './services/jobs.js';
 import { runtime } from './core/runtime.js';
 import { deployCommands } from './services/command-deploy.js';
 import { sendStaffAlert } from './services/staff-alerts.js';
+import { getGuildSettings } from './db/repositories/guilds.js';
 
 /**
  * AstroBot bootstrap.
@@ -42,6 +44,11 @@ async function main() {
   const shutdown = async (signal) => {
     logger.info(`Received ${signal}; shutting down.`);
     try {
+      await sendStaffAlert(client, {
+        title: 'AstroBot shutting down',
+        description: `The bot received ${signal}. Commands stay registered. A restart will post a new notice.`,
+        color: COLORS.warning,
+      });
       await jobs.stop();
       await client.destroy();
       closeDatabase();
@@ -63,6 +70,11 @@ async function main() {
   });
 
   await client.login(env.discord.token);
+  // Guild names and channels can still be filling in right after login. Wait for
+  // ready once, so deploy labels and staff alerts never fall back to an id.
+  if (!client.isReady()) {
+    await new Promise((resolve) => client.once(Events.ClientReady, resolve));
+  }
   logger.info(`AstroBot online in ${env.nodeEnv} mode.`);
 
   // Push the command tree to every guild the bot is in when it changed. A
@@ -74,11 +86,12 @@ async function main() {
   const deployFailures = [];
 
   for (const guildId of targets) {
+    const label = guildId ? client.guilds.cache.get(guildId)?.name ?? 'this server' : 'global';
     try {
       const result = await deployCommands({ client, payloads: loaded.payloads, guildId });
       if (result.skipped) {
         logger.info(`Commands unchanged: ${result.count} already live (${result.scope}).`);
-        deployLines.push(`${result.scope}: unchanged, ${result.count} live.`);
+        deployLines.push(`${label}: unchanged, ${result.count} live.`);
       } else {
         const why = [
           result.missing.length ? `missing: ${cap(result.missing)}` : '',
@@ -88,7 +101,7 @@ async function main() {
         ].filter(Boolean);
         logger.info(`Commands deployed on start: ${result.count} (${result.scope}) — ${why.join('; ')}.`);
         deployLines.push(
-          `${result.scope}: deployed ${result.count}${[
+          `${label}: deployed ${result.count}${[
             result.missing.length ? `, ${result.missing.length} missing` : '',
             result.changes.length ? `, ${result.changes.length} changed` : '',
             result.stale.length ? `, ${result.stale.length} stale` : '',
@@ -97,7 +110,7 @@ async function main() {
       }
     } catch (error) {
       logger.error(`Command auto-deploy failed for ${guildId ?? 'global'}; bot stays online`, error);
-      deployFailures.push(`${guildId ?? 'global'}: ${error.message}`);
+      deployFailures.push(`${label}: ${error.message}`);
     }
   }
 
@@ -110,11 +123,24 @@ async function main() {
         fields: [{ name: 'Fix', value: 'Run `npm run deploy` and check the log.', inline: false }],
       });
     } else {
-      await sendStaffAlert(client, {
-        title: 'AstroBot restarted',
-        description: deployLines.slice(0, 10).join('\n'),
-        color: COLORS.success,
-      });
+      // A quiet server can turn the restart notice off. Deploy failures above
+      // always post.
+      const noticeGuild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first();
+      let restartNotice = true;
+      if (noticeGuild) {
+        try {
+          restartNotice = getGuildSettings(noticeGuild.id)?.notifications?.restartNotice !== false;
+        } catch {
+          // No settings row yet: keep the notice on.
+        }
+      }
+      if (restartNotice) {
+        await sendStaffAlert(client, {
+          title: 'AstroBot restarted',
+          description: deployLines.slice(0, 10).join('\n'),
+          color: COLORS.success,
+        });
+      }
     }
   } catch (error) {
     logger.warn(`Restart notice failed: ${error.message}`);

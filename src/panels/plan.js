@@ -32,7 +32,7 @@ export default {
           .map((seat) => {
             const label = PLAN_CATALOG[normalizePlanId(seat.plan)]?.label ?? seat.plan;
             const here = String(seat.id) === String(ctx.guildId) ? ' · this server' : '';
-            return `• **${seat.name || 'Unnamed server'}** (\`${seat.id}\`) · ${label}${here}`;
+            return `• **${seat.name || 'Unnamed server'}** · ${label}${here}`;
           })
           .join('\n')
       : 'No servers attached yet.';

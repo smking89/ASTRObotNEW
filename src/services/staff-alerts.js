@@ -6,21 +6,28 @@ import { createLogger } from '../core/logger.js';
 
 const log = createLogger('staff-alerts');
 
-/** Staff channel for bot notices: review, mod log, broadcasts, then a named staff channel. */
-function findStaffChannel(guild) {
-  let settings = null;
-  try {
-    settings = getGuildSettings(guild.id);
-  } catch {
-    // A guild without settings falls back to its channel names.
+/**
+ * Staff channel for bot notices: review, mod log, broadcasts, then a named
+ * staff channel. Settings are injectable so the smoke test can try each case.
+ */
+export function pickStaffChannel(guild, settingsOverride = undefined) {
+  let settings = settingsOverride;
+  if (settings === undefined) {
+    try {
+      settings = getGuildSettings(guild.id);
+    } catch {
+      // A guild without settings falls back to its channel names.
+    }
   }
   const configured = settings?.staff?.reviewChannelId ?? settings?.channels?.modLog ?? settings?.channels?.broadcasts;
   if (configured) {
     const channel = guild.channels.cache.get(configured);
     if (channel?.isTextBased?.()) return channel;
   }
-  return [...guild.channels.cache.values()].find(
-    (channel) => channel?.isTextBased?.() && /staff[- ]?(hub|review|chat|operations|log)/i.test(String(channel.name ?? '')),
+  return (
+    [...guild.channels.cache.values()].find(
+      (channel) => channel?.isTextBased?.() && /staff[- ]?(hub|review|chat|operations|log)/i.test(String(channel.name ?? '')),
+    ) ?? null
   );
 }
 
@@ -35,7 +42,7 @@ export async function sendStaffAlert(client, { title, description, color = COLOR
   if (!client?.isReady?.()) return false;
   const guild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first() ?? null;
 
-  let channel = guild ? findStaffChannel(guild) : null;
+  let channel = guild ? pickStaffChannel(guild) : null;
   if (!channel && env.discord.developerLogChannelId) {
     channel = await client.channels.fetch(env.discord.developerLogChannelId).catch(() => null);
   }

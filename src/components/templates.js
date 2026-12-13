@@ -1,5 +1,11 @@
 import { createTemplate, deleteTemplate, findTemplateByName, getTemplate, listTemplates } from '../db/repositories/templates.js';
-import { applyGuildTemplate, captureGuildTemplate, decodeTemplateSections, encodeTemplateSections } from '../services/template-service.js';
+import {
+  applyGuildTemplate,
+  captureGuildTemplate,
+  decodeTemplateSections,
+  encodeTemplateSections,
+  templatePreflight,
+} from '../services/template-service.js';
 import { getPresetTemplate } from '../config/server-templates.js';
 import { loadTemplateDraft, resetTemplateDraft } from '../services/template-builder.js';
 import { modal, customId } from '../ui/components.js';
@@ -102,6 +108,11 @@ export default {
       if (!template) throw new ValidationError('That template no longer exists.');
 
       const sections = decodeTemplateSections(ctx.args?.[2]);
+
+      // The preview hides the confirm button when this fails, but a stale
+      // button must not bypass the same check.
+      const preflight = templatePreflight(ctx.guild, template.payload ?? {});
+      if (!preflight.ok) throw new ValidationError(preflight.blockers.join(' '));
 
       // Deleting a layout and recreating it can take longer than Discord's
       // three-second window.

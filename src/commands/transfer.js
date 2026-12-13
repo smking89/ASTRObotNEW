@@ -27,7 +27,7 @@ export default {
     if (!/^\d{15,22}$/.test(fromGuildId)) throw new ValidationError('Enter a valid source server ID.');
 
     const result = transferGuildSeat({ guildId: ctx.guildId, userId: ctx.userId, fromGuildId });
-    const sourceName = result.source.name || `server \`${result.source.id}\``;
+    const sourceName = result.source.name || 'your other server';
 
     await ctx.reply({
       embeds: [

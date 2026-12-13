@@ -7,6 +7,7 @@ import { runtime } from '../../core/runtime.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 import { DELIVERY_STATUSES, deliveryCounts, recentDeliveries, unresolvedCount } from '../../services/delivery-log.js';
+import { getPreviewHealthRun } from '../../db/repositories/preview-health.js';
 
 /**
  * One screen for the questions an operator asks first: is the process up, is
@@ -44,6 +45,11 @@ export default {
     const guilds = db.prepare('SELECT COUNT(*) AS n FROM guilds').get().n;
     const pending = unresolvedTotal;
 
+    const previewRun = getPreviewHealthRun(ctx.guildId);
+    const previewLine = previewRun
+      ? `${previewRun.issue_count === 0 ? '✅ OK' : `⚠️ ${previewRun.issue_count} issue(s)`} · <t:${Math.floor(previewRun.checked_at / 1000)}:R>${previewRun.auto_fixed ? ' · index rebuilt' : ''}`
+      : 'not checked yet';
+
     const backupsDir = join(dirname(env.databasePath), 'backups');
     const backups = existsSync(backupsDir)
       ? readdirSync(backupsDir).filter((file) => file.endsWith('.db')).sort()
@@ -59,6 +65,7 @@ export default {
             { name: 'Guilds', value: String(guilds), inline: true },
             { name: 'Migrations', value: String(migrations), inline: true },
             { name: 'RCON', value: rconLines.join('\n').slice(0, 1000) },
+            { name: 'Preview health', value: previewLine },
             { name: 'Deliveries (7 days)', value: deliveryLine },
             { name: 'Needs a check (any age)', value: unresolvedValue.slice(0, 1000) },
             { name: 'Last backup', value: backups.length ? backups.at(-1) : 'none yet' },

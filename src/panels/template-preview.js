@@ -1,7 +1,14 @@
 import { ButtonStyle } from 'discord.js';
 import { getPresetTemplate } from '../config/server-templates.js';
 import { getTemplate } from '../db/repositories/templates.js';
-import { filterTemplateParts, planGuildTemplate, TEMPLATE_SECTIONS, decodeTemplateSections, encodeTemplateSections } from '../services/template-service.js';
+import {
+  filterTemplateParts,
+  planGuildTemplate,
+  templatePreflight,
+  TEMPLATE_SECTIONS,
+  decodeTemplateSections,
+  encodeTemplateSections,
+} from '../services/template-service.js';
 import { planTemplatePanels } from '../services/panel-deploy.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -40,6 +47,7 @@ export default {
     const sections = params.sections ? decodeTemplateSections(params.sections) : TEMPLATE_SECTIONS.map((entry) => entry.id);
     const payload = filterTemplateParts(template.payload ?? {}, sections);
     const plan = planGuildTemplate(ctx.guild, payload);
+    const preflight = templatePreflight(ctx.guild, payload);
     const panels = planTemplatePanels(payload);
     const kits = payload.kits ?? [];
 
@@ -79,6 +87,14 @@ export default {
           name: 'Will create',
           value: `${plan.roles.length} role(s) · ${plan.categories.length} category(s) · ${plan.channels.length} channel(s) · ${panels.length} panel(s) · ${kits.length} kit(s)`,
         },
+        {
+          name: 'Preflight',
+          value: truncate(
+            [...preflight.blockers.map((line) => `⛔ ${line}`), ...preflight.warnings.map((line) => `⚠️ ${line}`)].join('\n') ||
+              '✅ The bot can create this layout.',
+            1024,
+          ),
+        },
         { name: 'Choose sections', value: truncate(sectionText, 1024) },
         { name: `Roles · ${plan.roles.length}`, value: truncate(roles, 1024) },
         { name: `Categories · ${plan.categories.length}`, value: truncate(categoryNames, 1024) },
@@ -112,12 +128,16 @@ export default {
           }),
         ),
         row(
-          button({
-            id: customId('templates', 'confirm', selected, encoded),
-            label: 'Confirm & replace server',
-            emoji: '⚠️',
-            style: ButtonStyle.Danger,
-          }),
+          ...(preflight.ok
+            ? [
+                button({
+                  id: customId('templates', 'confirm', selected, encoded),
+                  label: 'Confirm & replace server',
+                  emoji: '⚠️',
+                  style: ButtonStyle.Danger,
+                }),
+              ]
+            : []),
           button({ id: customId('templates', 'open'), label: 'Cancel', emoji: '✖️' }),
         ),
         navRow({ backPanel: 'templates', showClose: false }),

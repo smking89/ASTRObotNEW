@@ -18,7 +18,8 @@ const DEV_ONLY = new Set(['dev']);
 const DEFAULT_TIMEOUT_MS = 15_000;
 const LOCK_WAIT_MS = 30_000;
 const LOCK_STALE_MS = 2 * 60_000;
-const MAX_RETRY_WAIT_MS = 60_000;
+// Discord's wait can be longer than ten minutes for a busy channel. Honour it.
+const MAX_RETRY_WAIT_MS = 15 * 60_000;
 export const defaultLockFile = path.join(path.dirname(env.databasePath), 'command-deploy.lock');
 
 const sleep = (ms) => new Promise((resolve) => {

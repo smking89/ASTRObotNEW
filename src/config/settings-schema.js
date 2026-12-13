@@ -353,6 +353,7 @@ export const CONFIG_SECTIONS = Object.freeze({
     command: 'staff',
     fields: [
       boolean('staff.applicationsOpen', 'Applications open'),
+      boolean('notifications.restartNotice', 'Post a restart notice', 'One staff message when the bot starts. Deploy failures always post.'),
       channel('staff.panelChannelId', 'Application panel channel'),
       channel('staff.reviewChannelId', 'Review channel'),
       channel('channels.broadcasts', 'Broadcast channel'),

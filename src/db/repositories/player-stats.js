@@ -34,6 +34,10 @@ export function getStatsRenameAt(channelId) {
   );
 }
 
+export function deleteStatsRenameAt(channelId) {
+  getDb().prepare('DELETE FROM stats_channel_renames WHERE channel_id = ?').run(String(channelId));
+}
+
 export function saveStatsRenameAt(channelId, at = Date.now()) {
   getDb()
     .prepare(

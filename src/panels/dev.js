@@ -47,7 +47,7 @@ export default {
           value:
             truncate(
               pending
-                .map((guild) => `\`${guild.id}\` · ${guild.name ?? 'unknown'}`)
+                .map((guild) => guild.name ?? 'unknown')
                 .join('\n'),
               1024,
             ) || 'None',

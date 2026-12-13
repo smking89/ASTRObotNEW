@@ -1,6 +1,7 @@
 import { createLogger } from '../core/logger.js';
 import { LIVE_STATS_STALE_MS, liveTotals, syncLiveStats } from './server-live-service.js';
 import { clearStatsChannelState, getStatsChannelState, getStatsRenameAt, saveStatsRenameAt } from '../db/repositories/player-stats.js';
+import { queueChannelRename } from './channel-edit-queue.js';
 
 const log = createLogger('stats');
 
@@ -128,7 +129,7 @@ async function writeName(channel, text, { guildId, scope }) {
   if (Date.now() - last < RENAME_MIN_MS) return;
 
   try {
-    await channel.setName(text);
+    await queueChannelRename(channel, text);
     log.info(`Stats channel ${scope} name -> ${text}`);
   } catch (error) {
     log.warn(`Stats channel rename failed for ${channel.id}: ${error.message}`);

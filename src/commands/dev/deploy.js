@@ -28,7 +28,7 @@ export default {
             title: 'Commands deployed',
             color: COLORS.success,
             description: `${result.count} commands are live.${detail}`,
-            footer: `Scope ${result.scope}`,
+            footer: `Deployed to ${ctx.guild?.name ?? 'this server'}`,
           }),
         ],
       });

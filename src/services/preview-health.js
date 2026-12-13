@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { COLORS } from '../config/constants.js';
-import { PREVIEW_PANELS, INDEX_MARKER } from './preview-service.js';
+import { PREVIEW_PANELS, INDEX_MARKER, rebuildPreviewIndex } from './preview-service.js';
 import { sendStaffAlert } from './staff-alerts.js';
+import { getPreviewHealthAlert, savePreviewHealthAlert, savePreviewHealthRun } from '../db/repositories/preview-health.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('preview-health');
+const DAY_MS = 24 * 3_600_000;
 
 function footerOf(message) {
   return String(message?.embeds?.[0]?.footer?.text ?? '');
@@ -12,6 +15,9 @@ function footerOf(message) {
 function hasImage(message) {
   return Boolean(message?.embeds?.[0]?.image?.url) || Number(message?.attachments?.size ?? 0) > 0;
 }
+
+const isIndexIssue = (issue) =>
+  issue.includes('preview index') || issue.endsWith('not linked in the index.') || issue.endsWith('not pinned.');
 
 /**
  * Problems in the preview channel, as plain strings.
@@ -46,10 +52,16 @@ export function previewHealthIssues(messages, { guildId, channelId }) {
   return issues;
 }
 
-/** Checks every guild's preview channel and tells staff about problems. */
-export async function checkPreviewHealth({ client }) {
-  if (!client?.guilds?.cache) return 0;
-  let alerts = 0;
+/**
+ * Checks every guild's preview channel.
+ *
+ * Index problems are repaired on the spot: rebuilding the index only writes
+ * links to existing posts. A lost post or a missing image still needs staff.
+ * Staff get at most one alert per day for the same issue set.
+ */
+export async function checkPreviewHealth({ client, notify = true } = {}) {
+  if (!client?.guilds?.cache) return [];
+  const report = [];
 
   for (const guild of client.guilds.cache.values()) {
     try {
@@ -59,24 +71,59 @@ export async function checkPreviewHealth({ client }) {
       if (!channel) continue;
 
       const collected = await channel.messages.fetch({ limit: 50 }).catch(() => null);
-      const messages = collected ? [...collected.values()] : [];
-      const issues = previewHealthIssues(messages, { guildId: guild.id, channelId: channel.id });
-      if (issues.length === 0) {
-        log.info(`Preview health OK in ${guild.name ?? guild.id}.`);
-        continue;
+      let messages = collected ? [...collected.values()] : [];
+      let issues = previewHealthIssues(messages, { guildId: guild.id, channelId: channel.id });
+      let autoFixed = 0;
+
+      // Rebuilding the index is safe and always leaves a valid list of links.
+      const hasPost = messages.some((message) => footerOf(message).startsWith('AstroBot preview · '));
+      if (hasPost && issues.some(isIndexIssue)) {
+        try {
+          await rebuildPreviewIndex(channel, guild.id);
+          issues = issues.filter((issue) => !isIndexIssue(issue));
+          autoFixed = 1;
+          log.info(`Preview index rebuilt in ${guild.name ?? guild.id}.`);
+        } catch (error) {
+          log.warn(`Preview index rebuild failed in ${guild.id}: ${error.message}`);
+        }
       }
 
-      log.warn(`Preview health: ${issues.length} issue(s) in ${guild.name ?? guild.id}.`);
-      const sent = await sendStaffAlert(client, {
-        title: 'Preview check found problems',
-        description: issues.slice(0, 10).map((issue) => `• ${issue}`).join('\n'),
-        color: COLORS.warning,
-        fields: [{ name: 'Channel', value: `<#${channel.id}>`, inline: true }],
+      savePreviewHealthRun({ guildId: guild.id, issues, autoFixed });
+
+      let alerted = false;
+      if (notify && issues.length > 0) {
+        const hash = createHash('sha1').update(issues.join('\n')).digest('hex');
+        const previous = getPreviewHealthAlert(guild.id);
+        const sameIssue = previous?.issue_hash === hash;
+        const quiet = previous && sameIssue && Date.now() - Number(previous.last_sent_at) < DAY_MS;
+        if (!quiet) {
+          alerted = await sendStaffAlert(client, {
+            title: 'Preview check found problems',
+            description: issues.slice(0, 10).map((issue) => `• ${issue}`).join('\n'),
+            color: COLORS.warning,
+            fields: [{ name: 'Channel', value: `<#${channel.id}>`, inline: true }],
+          });
+          if (alerted) savePreviewHealthAlert(guild.id, hash);
+        }
+      }
+
+      if (issues.length === 0) {
+        log.info(`Preview health OK in ${guild.name ?? guild.id}.${autoFixed ? ' Index rebuilt.' : ''}`);
+      } else {
+        log.warn(`Preview health: ${issues.length} issue(s) in ${guild.name ?? guild.id}.`);
+      }
+
+      report.push({
+        guildId: guild.id,
+        guildName: guild.name ?? guild.id,
+        channelId: channel.id,
+        issues,
+        autoFixed,
+        alerted,
       });
-      if (sent) alerts += 1;
     } catch (error) {
       log.warn(`Preview health check failed for ${guild.id}: ${error.message}`);
     }
   }
-  return alerts;
+  return report;
 }

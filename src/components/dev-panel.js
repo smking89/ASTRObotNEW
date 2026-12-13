@@ -26,7 +26,7 @@ export default {
             title: 'Pending guild approvals',
             color: COLORS.warning,
             description:
-              truncate(pending.map((guild) => `\`${guild.id}\` · ${guild.name ?? 'unknown'}`).join('\n'), 4000) ||
+              truncate(pending.map((guild) => guild.name ?? 'unknown').join('\n'), 4000) ||
               'No guilds waiting for approval.',
           }),
         ],

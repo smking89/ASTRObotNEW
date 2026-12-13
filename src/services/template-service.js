@@ -568,6 +568,53 @@ async function applyGuildTemplateUnlocked(guild, template, { actorId = null, par
 }
 
 /**
+ * Checks the bot can act before an install starts.
+ *
+ * Fatal blockers stop the confirm button. Warnings list roles the bot cannot
+ * edit because they sit at or above its highest role; the install keeps those
+ * roles and reports them, so they must not block the whole layout.
+ */
+export function templatePreflight(guild, template) {
+  const blockers = [];
+  const warnings = [];
+  const me = guild?.members?.me ?? null;
+
+  if (!me) {
+    blockers.push('The bot is not in this server.');
+  } else {
+    const permissions = me.permissions;
+    const missing = [];
+    if (!permissions?.has?.('ManageRoles')) missing.push('Manage Roles');
+    if (!permissions?.has?.('ManageChannels')) missing.push('Manage Channels');
+    if (missing.length) blockers.push(`The bot is missing: ${missing.join(', ')}.`);
+  }
+
+  const roleCount = guild?.roles?.cache?.size ?? 0;
+  if (roleCount + (template.roles?.length ?? 0) > 250) {
+    blockers.push(`The server would have more than 250 roles (${roleCount} now). Remove some roles first.`);
+  }
+  const channelCount = guild?.channels?.cache?.size ?? 0;
+  if (channelCount + (template.channels?.length ?? 0) > 500) {
+    blockers.push(`The server would have more than 500 channels (${channelCount} now). Remove some channels first.`);
+  }
+
+  if (me) {
+    const highest = me.roles?.highest?.position ?? -1;
+    const wanted = new Set((template.roles ?? []).map((entry) => keyOf(entry.name)));
+    const blocked = [...(guild.roles?.cache?.values?.() ?? [])]
+      .filter((role) => !role.managed && wanted.has(keyOf(role.name)) && role.position >= highest)
+      .map((role) => role.name);
+    if (blocked.length) {
+      warnings.push(
+        `The bot cannot edit ${blocked.length} role(s) above its own role: ${blocked.slice(0, 5).join(', ')}${blocked.length > 5 ? ` +${blocked.length - 5} more` : ''}. Move the bot role higher, or the install will keep these roles as they are.`,
+      );
+    }
+  }
+
+  return { blockers, warnings, ok: blockers.length === 0 };
+}
+
+/**
  * Non-destructive preview: what the template would add to this guild, and what
  * already exists by name/type/parent and will therefore be reused.
  */

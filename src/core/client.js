@@ -5,6 +5,7 @@ import { setEmbedChannelLookup } from '../ui/embeds.js';
 import { logger } from './logger.js';
 import { attachRouter } from './router.js';
 import { registerEvents } from '../events/index.js';
+import { clearStatsChannelState, deleteStatsRenameAt } from '../db/repositories/player-stats.js';
 
 /**
  * Gateway intents:
@@ -50,6 +51,15 @@ export function createClient() {
 
   client.on(Events.Error, (error) => logger.error('Gateway error', error));
   client.on(Events.Warn, (message) => logger.warn(`Gateway warning: ${message}`));
+  // A deleted stats channel must not leave its message id or rename time behind.
+  client.on(Events.ChannelDelete, (channel) => {
+    try {
+      clearStatsChannelState(channel.id);
+      deleteStatsRenameAt(channel.id);
+    } catch {
+      // The database can be closed during shutdown.
+    }
+  });
 
   return client;
 }

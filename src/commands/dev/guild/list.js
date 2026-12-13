@@ -23,7 +23,7 @@ export default {
           description:
             truncate(
               guilds
-                .map((guild) => `\`${guild.id}\` · ${guild.name ?? 'unknown'} · plan ${guild.plan}`)
+                .map((guild) => `${guild.name ?? 'unknown'} · plan ${guild.plan}`)
                 .join('\n'),
               4000,
             ) || 'Nothing here.',

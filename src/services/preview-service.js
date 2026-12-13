@@ -72,7 +72,8 @@ export async function upsertPreview({ guild, type, image, caption = null, channe
     color: COLORS.brand,
     description: String(caption ?? entry.description ?? 'Press **Open live** to try this panel.').slice(0, 2000),
     image: `attachment://${fileName}`,
-    footer: `${marker(type)}${actorId ? ` · added by ${actorId}` : ''}`,
+    // No actor id in the footer: customer-facing embeds show names, not Discord ids.
+    footer: marker(type),
   });
   const components = [row(button({ id: customId('openpanel', entry.panel), label: 'Open live', emoji: '▶️' }))];
 

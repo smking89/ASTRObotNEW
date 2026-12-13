@@ -329,6 +329,11 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     staleHours: 24,
   },
 
+  notifications: {
+    // One staff message when the bot starts. Servers that want quiet can turn it off.
+    restartNotice: true,
+  },
+
   staff: {
     applicationsOpen: false,
     panelChannelId: null,
