@@ -47,7 +47,7 @@ export function featuresPayload() {
           { name: '💰 Economy & marketplace', value: 'Wallets, banks, shops, kits, auctions, player trading, marketplace fees and Astro Pro pricing tiers.', inline: false },
           { name: '📊 Poll intelligence', value: 'Basic totals and advanced voter profiles: Xbox Gamertag / PSN ID, Astro Score rival rating, clan tag, team tag and clan rank.', inline: false },
           { name: '🎮 Games & progression', value: 'Solo casino games, 1v1 duels, jackpots, battle pass, daily streaks, badges, bounties, leaderboards and referrals.', inline: false },
-          { name: '🛡️ Teams & rivals', value: 'Clans, team tags, member ranks, rival wins, team wars, ORP zones and shared clan identity.', inline: false },
+          { name: '🛡️ Teams & wars', value: 'Clans, team tags, member ranks, rival wins, team wars, ORP zones and shared clan identity.', inline: false },
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
@@ -82,7 +82,7 @@ export function wikiPayload() {
           { name: '🎫 Support', value: 'Use the buttons in #player-support to open a private ticket. Only you and staff see it. Closed tickets move to a private archive that only bot owners and admins can see.', inline: false },
           { name: '💰 Coins, shop and market', value: 'Use `/shop` for kits and packs. Use `/claim` for your daily streak. Use `/market` to trade with players. Use `/leaderboards` to see the top players.', inline: false },
           { name: '🎮 Games', value: 'Use `/play` for solo casino games and 1v1 duels. Every wager uses coins from your wallet.', inline: false },
-          { name: '🛡️ Teams, rivals and events', value: 'Use `/team` to create a clan and set an ORP zone. Use `/challenge` for a 1v1 wager. Use `/bounty` to place a bounty. Use `/battle-pass` and `/progression` to see your rewards.', inline: false },
+          { name: '🛡️ Teams, wars and events', value: 'Use `/team` to create a clan and set an ORP zone. Use `/challenge` for a 1v1 wager. Use `/bounty` to place a bounty. Use `/battle-pass` and `/progression` to see your rewards.', inline: false },
           { name: '👋 Community', value: 'Use `/freeroles` to pick roles. Use `/poll` to start a vote. Use `/lfg` to find teammates. Use `/referral` to invite friends.', inline: false },
           { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools.', inline: false },
           { name: '❓ Still stuck?', value: 'Open a ticket from #player-support. Give your server name or ID, your gamertag and a short description of the problem.', inline: false },
@@ -229,6 +229,35 @@ export const PANEL_DEFINITIONS = Object.freeze({
       components: [row(open('team', 'Open teams', '🛡️'))],
     }),
   },
+  referral: {
+    marker: 'AstroBot panel · referrals',
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '🎟️ Referrals',
+          color: COLORS.brand,
+          description: 'Create your code, redeem a friend’s code and climb the referral board. Press **Open referrals**.',
+          footer: 'AstroBot panel · referrals',
+        }),
+      ],
+      components: [row(open('referral', 'Open referrals', '🎟️'))],
+    }),
+  },
+  challenges: {
+    marker: 'AstroBot panel · challenges',
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '📈 Challenges',
+          color: COLORS.brand,
+          description:
+            'Start a 1v1 challenge, or check your badges and milestones. Press **Open challenges**.',
+          footer: 'AstroBot panel · challenges',
+        }),
+      ],
+      components: [row(open('progression', 'Open challenges', '📈'))],
+    }),
+  },
   rewards: {
     marker: 'AstroBot panel · rewards',
     payload: () => ({
@@ -317,8 +346,10 @@ const RULES = Object.freeze([
   { type: 'shop', pattern: /\bshop\b|\bstore\b/i },
   { type: 'lfg', pattern: /\blfg\b|looking.for.group/i },
   { type: 'games', pattern: /\bgames?\b|\bcasino\b|\barcade\b/i },
-  { type: 'teams', pattern: /\bclans?\b|\bteams\b|\bfind-a-team\b/i },
+  { type: 'teams', pattern: /\bclans?\b|\bteams\b|\bfind-a-team\b|\bwars?\b/i },
   { type: 'rewards', pattern: /reward|claim|daily|streak/i },
+  { type: 'referral', pattern: /\breferral|invite.?code|invite.?friends\b/i },
+  { type: 'challenges', pattern: /\bchallenge/i },
   { type: 'kits', pattern: /\bkit/i },
   { type: 'battlepass', pattern: /battle.?pass/i },
   { type: 'leaderboards', pattern: /leaderboard|ranking|rankings/i },

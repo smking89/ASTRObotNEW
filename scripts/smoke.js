@@ -2398,6 +2398,23 @@ async function main() {
     })(),
   );
 
+  ok(
+    'panel deploy fills referral, challenge and war channels',
+    (() => {
+      const plan = planTemplatePanels({
+        channels: [{ name: 'referrals' }, { name: 'challenges' }, { name: 'wars' }],
+      });
+      const byType = new Map(plan.map((entry) => [entry.type, entry.channelName]));
+      return (
+        Boolean(PANEL_DEFINITIONS.referral) &&
+        Boolean(PANEL_DEFINITIONS.challenges) &&
+        byType.get('referral') === 'referrals' &&
+        byType.get('challenges') === 'challenges' &&
+        byType.get('teams') === 'wars'
+      );
+    })(),
+  );
+
   ok('closed ticket list filters by owner before the limit', () => {
     const guildId = `${GUILD}8`;
     for (let index = 0; index < 20; index += 1) {
