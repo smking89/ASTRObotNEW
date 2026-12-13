@@ -6,15 +6,13 @@ import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
 import { fetchOnlinePlayers, findOnlinePlayer } from '../services/link-service.js';
 import { parsePosition, parseRotationYaw } from '../services/rcon/parser.js';
-import { truncate } from '../utils/format.js';
+import { trimRaw } from '../utils/format.js';
 
 const log = createLogger('selftest');
 
-/** The raw reply, safe inside an embed code block. */
+/** A short copy of the raw reply, safe inside an embed code block. */
 function raw(reply) {
-  const text = String(reply ?? '').trim();
-  if (!text) return '(no reply)';
-  return truncate(text.replaceAll('`', "'"), 1000);
+  return trimRaw(String(reply ?? '').replaceAll('`', "'"), 600);
 }
 
 /**
@@ -71,7 +69,7 @@ export default {
         buildEmbed({
           title: `Self-test · ${name}`,
           color: COLORS.info,
-          description: 'Raw server replies. Nothing is guessed; the teleport moves the player 0.1 m up to their own point.',
+          description: 'Short server replies. Nothing is guessed; the teleport moves the player 0.1 m up to their own point.',
           fields: results.map((entry) => ({
             name: `${entry.label} · ${entry.parsed == null ? 'no value' : 'ok'}`,
             value: `\`\`\`\n${raw(entry.reply)}\n\`\`\``,

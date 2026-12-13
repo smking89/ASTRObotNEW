@@ -11,7 +11,7 @@ import {
   TextInputStyle,
   ChannelType,
 } from 'discord.js';
-import { COMPONENT_PREFIX } from '../config/constants.js';
+import { COMPONENT_PREFIX, DISCORD_LIMITS } from '../config/constants.js';
 import { iconEmoji } from './icons.js';
 
 // Discord rejects symbols such as `↺` that are not emoji at all. Validate
@@ -25,7 +25,7 @@ function assertEmoji(emoji) {
 /** Component ids are `ab:<handler>:<args...>`; handlers are loaded from src/components. */
 export function customId(handler, ...args) {
   const id = [COMPONENT_PREFIX, handler, ...args.map((arg) => String(arg).replaceAll(':', '-'))].join(':');
-  if (id.length > 100) throw new Error(`customId too long (${id.length}): ${id}`);
+  if (id.length > DISCORD_LIMITS.customIdMax) throw new Error(`customId too long (${id.length}): ${id}`);
   return id;
 }
 
@@ -46,8 +46,15 @@ export function button({ id, label, style = ButtonStyle.Secondary, emoji = null,
     assertEmoji(nextEmoji);
     builder.setEmoji(nextEmoji);
   }
-  if (url) builder.setURL(url);
-  else builder.setCustomId(id);
+  if (url) {
+    builder.setURL(url);
+  } else {
+    const value = String(id ?? '');
+    if (value.length === 0 || value.length > DISCORD_LIMITS.customIdMax) {
+      throw new Error(`Invalid custom id: must be 1-${DISCORD_LIMITS.customIdMax} characters.`);
+    }
+    builder.setCustomId(value);
+  }
   return builder;
 }
 

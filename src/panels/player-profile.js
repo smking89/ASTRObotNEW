@@ -23,7 +23,7 @@ export default {
       fields: [
         {
           name: 'What you get',
-          value: 'Gamertag, server, playtime, level, coins, kits ready and last seen.',
+          value: 'Gamertag, server, playtime, level, coins, kits ready, last seen, kills and deaths.',
         },
         {
           name: 'Not linked yet?',

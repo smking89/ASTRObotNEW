@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Routes } from 'discord.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import { env } from '../config/env.js';
 import { getDeployState, saveDeployState } from '../db/repositories/command-deploy-state.js';
 import { saveDeployHistory } from '../db/repositories/command-deploy-history.js';
 import { sendStaffAlert } from './staff-alerts.js';
+import { acquireLock, defaultLockFile, sleep } from './deploy-lock.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('command-deploy');
@@ -22,17 +21,10 @@ const log = createLogger('command-deploy');
 const DEV_ONLY = new Set(['dev']);
 const DEFAULT_TIMEOUT_MS = 15_000;
 const LOCK_WAIT_MS = 30_000;
-const LOCK_STALE_MS = 2 * 60_000;
 // Discord's wait can be longer than ten minutes for a busy channel. Honour it.
 const MAX_RETRY_WAIT_MS = 15 * 60_000;
 // A long wait is invisible in a quiet log, so staff get one alert.
 const LONG_WAIT_ALERT_MS = 60_000;
-export const defaultLockFile = path.join(path.dirname(env.databasePath), 'command-deploy.lock');
-
-const sleep = (ms) => new Promise((resolve) => {
-  const timer = setTimeout(resolve, ms);
-  timer.unref?.();
-});
 
 function hashPayloads(payloads) {
   return createHash('sha256').update(JSON.stringify(payloads)).digest('hex');
@@ -88,109 +80,6 @@ async function apiCall(work, { timeoutMs, label, notifyWait = null }) {
     if (notifyWait) Promise.resolve(notifyWait({ waitMs: wait, label })).catch(() => {});
     await sleep(wait);
     return timeoutAfter(work(), timeoutMs, label);
-  }
-}
-
-function readLock(lockFile) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-    return { pid: Number(raw.pid), token: String(raw.token ?? '') };
-  } catch {
-    return null;
-  }
-}
-
-/** A lock whose process is gone can be taken. A live pid keeps its lock. */
-function processAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
-}
-
-function restoreParked(parked, lockFile) {
-  try {
-    fs.linkSync(parked, lockFile);
-  } catch {
-    // A newer owner holds the path. Keep the parked file: the owner that was
-    // moved keeps running, and a lock file that might be live is never deleted.
-    return;
-  }
-  fs.rmSync(parked, { force: true });
-}
-
-/**
- * Takes a lock away only when its owner is gone.
- *
- * The rename is atomic, so two processes that both see the dead owner cannot
- * both take the lock. A lock that turned out to be live goes back.
- */
-function stealLock(lockFile, seenToken) {
-  const parked = `${lockFile}.stale-${process.pid}-${Date.now()}`;
-  try {
-    fs.renameSync(lockFile, parked);
-  } catch {
-    return false; // Another process moved it first.
-  }
-
-  const owner = readLock(parked);
-  if (owner && processAlive(owner.pid)) {
-    restoreParked(parked, lockFile);
-    return false;
-  }
-  if (seenToken && owner?.token && owner.token !== seenToken) {
-    // A different lock replaced the one we checked between read and rename.
-    restoreParked(parked, lockFile);
-    return false;
-  }
-
-  fs.rmSync(parked, { force: true });
-  return true;
-}
-
-function releaseLock(lockFile, token) {
-  const owner = readLock(lockFile);
-  // Only the owner removes the file, so a late release cannot free a newer lock.
-  if (owner && owner.token !== token) return;
-  fs.rmSync(lockFile, { force: true });
-}
-
-/** Waits for the deploy lock. Returns a release function, or null when busy too long. */
-async function acquireLock(lockFile, waitMs) {
-  const token = `${process.pid}:${randomUUID()}`;
-  const start = Date.now();
-  while (true) {
-    try {
-      const fd = fs.openSync(lockFile, 'wx');
-      fs.writeSync(fd, JSON.stringify({ pid: process.pid, token, at: Date.now() }));
-      fs.closeSync(fd);
-      return () => releaseLock(lockFile, token);
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const owner = readLock(lockFile);
-      if (owner && !processAlive(owner.pid)) {
-        stealLock(lockFile, owner.token);
-        continue;
-      }
-      if (!owner) {
-        // A lock from an older build or a damaged file: age is the only signal.
-        let age;
-        try {
-          age = Date.now() - fs.statSync(lockFile).mtimeMs;
-        } catch {
-          continue; // The lock was released between open and stat.
-        }
-        if (age > LOCK_STALE_MS) {
-          stealLock(lockFile, null);
-          continue;
-        }
-      }
-      if (Date.now() - start > waitMs) return null;
-      await sleep(200);
-    }
   }
 }
 
@@ -297,23 +186,7 @@ export async function deployCommands({
     return { dryRun: true, skipped: false, wouldDeploy: drifted, count: body.length, scope, hashMatches, missing, different, stale, changes };
   }
 
-  if (!wouldDeploy) {
-    // A clean dry run still reports the empty diff, so CI can read every field.
-    return dryRun
-      ? {
-          dryRun: true,
-          skipped: false,
-          wouldDeploy: false,
-          count: body.length,
-          scope,
-          hashMatches,
-          missing: [],
-          different: [],
-          stale: [],
-          changes: [],
-        }
-      : { skipped: true, count: body.length, scope };
-  }
+  if (!wouldDeploy) return { skipped: true, count: body.length, scope };
 
   const release = await acquireLock(lockFile, lockWaitMs);
   if (!release) throw new Error('Another command deploy is still running. Try again in a minute.');

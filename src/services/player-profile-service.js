@@ -6,6 +6,7 @@ import { listItems } from '../db/repositories/inventory.js';
 import { casesForTarget } from '../db/repositories/moderation.js';
 import { openTicketsFor } from '../db/repositories/tickets.js';
 import { listWipeProfiles } from '../db/repositories/wipes.js';
+import { playerActivity } from './ucord-service.js';
 
 /**
  * Read-only player profile data. Nothing here writes to the database, so the
@@ -66,6 +67,8 @@ export function playerProfile(guildId, userId, { now = Date.now() } = {}) {
     playtimeWeekSeconds: playtime(guildId, gamertag, now - WEEK_MS, now),
     playtimeTotalSeconds: Number(account?.playtime_seconds ?? 0),
     lastSeen: lastSeen(guildId, gamertag, account),
+    // Verified console events for this gamertag, or null when none exist.
+    activity: gamertag ? playerActivity(guildId, gamertag, { now }) : null,
   };
 }
 

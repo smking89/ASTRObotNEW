@@ -1,8 +1,9 @@
 import { EmbedBuilder } from 'discord.js';
-import { COLORS } from '../config/constants.js';
+import { COLORS, DISCORD_LIMITS } from '../config/constants.js';
 import { brandFooter, getBrandColor, getBrandLogoUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
 import { applyIcons } from './icons.js';
+import { embedCharacterCount } from './limits.js';
 
 /** Single source of truth for embed styling across panes, feeds and alerts. */
 
@@ -56,29 +57,72 @@ export function formatEmbedText(text) {
   });
 }
 
+/**
+ * Adds fields in order and keeps the whole embed inside Discord's 6000
+ * character budget. The longest values are shortened evenly, so every field
+ * keeps its name; a field is dropped only when its name alone cannot fit.
+ */
+function addBudgetedFields(embed, fields, fixedChars) {
+  const budget = Math.max(0, DISCORD_LIMITS.embedTotalMax - fixedChars);
+  let prepared = fields.slice(0, DISCORD_LIMITS.embedFieldsMax).map((field) => ({
+    name: truncate(formatEmbedText(field.name), DISCORD_LIMITS.embedTitleMax),
+    value: truncate(formatEmbedText(field.value ?? '—'), DISCORD_LIMITS.embedFieldValueMax),
+    inline: field.inline ?? false,
+  }));
+
+  const total = () => prepared.reduce((sum, field) => sum + field.name.length + field.value.length, 0);
+  const nameTotal = (list) => list.reduce((sum, field) => sum + field.name.length, 0);
+
+  // Drop trailing fields while the names alone leave no room for a value.
+  while (prepared.length > 0 && nameTotal(prepared) + prepared.length > budget) prepared.pop();
+
+  // Shorten the longest values until the message fits, one cut at a time.
+  let used = total();
+  while (used > budget && prepared.length > 0) {
+    let longest = 0;
+    for (let index = 1; index < prepared.length; index += 1) {
+      if (prepared[index].value.length > prepared[longest].value.length) longest = index;
+    }
+    const value = prepared[longest].value;
+    if (value.length <= 1) break;
+    const cut = Math.min(value.length - 1, used - budget);
+    prepared[longest].value = truncate(value, value.length - cut);
+    used -= cut;
+  }
+
+  // A set of very long names can still overflow; drop from the end until it fits.
+  while (prepared.length > 0 && total() > budget) prepared.pop();
+
+  if (prepared.length > 0) embed.addFields(prepared);
+}
+
 export function buildEmbed({ title = null, description = null, color = COLORS.brand, fields = [], footer = null, thumbnail = null, image = null, author = null, timestamp = true } = {}) {
   const embed = new EmbedBuilder();
   const resolvedColor = color === COLORS.brand ? getBrandColor() : color;
-  if (title) embed.setTitle(truncate(formatEmbedText(title), 256));
-  if (description) embed.setDescription(truncate(formatEmbedText(description), 4096));
+  const embedTitle = title ? truncate(formatEmbedText(title), DISCORD_LIMITS.embedTitleMax) : null;
+  const embedDescription = description ? truncate(formatEmbedText(description), DISCORD_LIMITS.embedDescriptionMax) : null;
+  if (embedTitle) embed.setTitle(embedTitle);
+  if (embedDescription) embed.setDescription(embedDescription);
   if (resolvedColor !== null) embed.setColor(resolvedColor);
-
-  if (fields.length > 0) {
-    embed.addFields(
-      fields.slice(0, 25).map((field) => ({
-        name: truncate(formatEmbedText(field.name), 256),
-        value: truncate(formatEmbedText(field.value ?? '—'), 1024),
-        inline: field.inline ?? false,
-      })),
-    );
-  }
 
   // Every footer carries the copyright, and the icon is the configured logo
   // (or the bot avatar, which is set once the client is ready).
   const footerText = footer === false ? null : brandFooter(footer);
+
+  const fixedChars = embedCharacterCount({
+    title: embedTitle,
+    description: embedDescription,
+    footer: { text: footerText },
+    author,
+  });
+  if (fields.length > 0) addBudgetedFields(embed, fields, fixedChars);
   const iconURL = getBrandLogoUrl();
   if (footerText) {
-    embed.setFooter(iconURL ? { text: truncate(footerText, 2048), iconURL } : { text: truncate(footerText, 2048) });
+    embed.setFooter(
+      iconURL
+        ? { text: truncate(footerText, DISCORD_LIMITS.embedFooterMax), iconURL }
+        : { text: truncate(footerText, DISCORD_LIMITS.embedFooterMax) },
+    );
   }
 
   // The footer is the one place the brand logo belongs. Some older panels pass

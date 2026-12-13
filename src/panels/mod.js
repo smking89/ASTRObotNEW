@@ -82,7 +82,7 @@ export default {
             id: customId('mod', 'case'),
             placeholder: 'Inspect a case',
             options: cases.slice(0, 25).map((entry) => ({
-              label: `${entry.action} · ${entry.target_id}`,
+              label: `Case ${entry.id} · ${entry.action}`,
               value: entry.id,
               description: truncate(entry.reason ?? 'no reason', 100),
             })),

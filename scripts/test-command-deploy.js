@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { initDatabase } from '../src/db/index.js';
 import { listDeployHistory } from '../src/db/repositories/command-deploy-history.js';
 import { commandPayloads, deployCommands } from '../src/services/command-deploy.js';
+import { acquireLock } from '../src/services/deploy-lock.js';
 import { deployToGuilds } from '../src/services/startup-deploy.js';
 
 const checks = { n: 0 };
@@ -212,6 +213,17 @@ export async function testCommandDeploy() {
     is(stolen.skipped, false);
     is(fs.existsSync(deadLock), false);
 
+    // A late release keeps a newer owner's lock, and a damaged lock stays put.
+    const raceLock = path.join(os.tmpdir(), `astrobot-lock-race-${Date.now()}.lock`);
+    const releaseA = await acquireLock(raceLock, 50);
+    fs.writeFileSync(raceLock, JSON.stringify({ pid: process.pid, token: 'newer-owner' }));
+    releaseA();
+    is(fs.existsSync(raceLock), true);
+    fs.writeFileSync(raceLock, 'not json');
+    releaseA();
+    is(fs.existsSync(raceLock), true);
+    fs.rmSync(raceLock, { force: true });
+
     // A one-time 429 waits and retries, and a long wait raises one alert.
     let attempts = 0;
     let waitAlerts = 0;
@@ -265,6 +277,33 @@ export async function testCommandDeploy() {
     });
     is(both.skipped, false);
     is(bothAlerts, 1);
+
+    // The alert threshold is exact: below it is silent, at it there is one alert.
+    const alertsAt = async (threshold) => {
+      let alertCount = 0;
+      let calls = 0;
+      const rest = {
+        get: async () => [],
+        put: async () => {
+          calls += 1;
+          if (calls === 1) throw rateLimited(0.05);
+        },
+      };
+      await deployCommands({
+        rest,
+        payloads,
+        guildId: `alert:${threshold}:${Date.now()}`,
+        lockFile,
+        force: true,
+        longWaitAlertMs: threshold,
+        onLongWait: () => {
+          alertCount += 1;
+        },
+      });
+      return alertCount;
+    };
+    is(await alertsAt(301), 0);
+    is(await alertsAt(300), 1);
 
     // A slow Discord call hits the timeout instead of hanging the deploy.
     let slowFailed = false;

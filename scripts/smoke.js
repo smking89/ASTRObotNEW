@@ -77,10 +77,51 @@ import {
   colorClashView,
 } from '../src/ui/game-views.js';
 import { button, customId } from '../src/ui/components.js';
+import { payloadLimitIssues } from '../src/ui/limits.js';
+
+/** Raw Discord snowflakes in visible embed text. Mentions and URLs are fine. */
+function rawIdLeaks(payload) {
+  const json = (value) => (typeof value?.toJSON === 'function' ? value.toJSON() : value);
+  const componentText = (payload.components ?? [])
+    .map(json)
+    .flatMap((row) => row.components ?? [])
+    .flatMap((component) => [
+      component.label,
+      component.placeholder,
+      ...(component.options ?? []).flatMap((option) => [option.label, option.description]),
+    ])
+    .join('\n');
+  const text = (payload.embeds ?? [])
+    .map(json)
+    .map((embed) =>
+      [
+        embed.title,
+        embed.description,
+        embed.footer?.text,
+        embed.author?.name,
+        ...(embed.fields ?? []).flatMap((field) => [field.name, field.value]),
+      ].join('\n'),
+    )
+    .join('\n')
+    .concat('\n', componentText)
+    .replaceAll(/https?:\/\/\S+/g, ' ')
+    .replaceAll(/<@[!&]?\d+>/g, ' ')
+    .replaceAll(/<#\d+>/g, ' ')
+    // Custom emoji carry an id too, but Discord renders the image, not a number.
+    .replaceAll(/<a?:\w+:\d+>/g, ' ');
+  return text.match(/\b\d{17,20}\b/g) ?? [];
+}
 import { EMOJI_TO_ICON, ICON_ART } from '../src/ui/icon-art.js';
 import { PUBLIC_PANELS } from '../src/components/panel-open.js';
 import { createPost as createLfgPost, closePost, getPost as getLfgPost, isMember, joinPost, leavePost, listMembers, listOpenGlobal } from '../src/db/repositories/lfg.js';
 import { createTemplate, deleteTemplate, getTemplate, listTemplates } from '../src/db/repositories/templates.js';
+import {
+  getOpenTemplateRollback,
+  getTemplateRollback,
+  markTemplateRollbackUsed,
+  reopenTemplateRollback,
+  saveTemplateRollback,
+} from '../src/db/repositories/template-rollbacks.js';
 import {
   applyGuildTemplate,
   captureGuildTemplate,
@@ -88,6 +129,8 @@ import {
   encodeTemplateSections,
   filterTemplateParts,
   planGuildTemplate,
+  rollbackIsOpen,
+  undoTemplateRollback,
   wipeGuildStructure,
 } from '../src/services/template-service.js';
 import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../src/services/panel-deploy.js';
@@ -719,6 +762,55 @@ async function main() {
     applied.rolesCreated === 1 && applied.categoriesCreated === 1 && applied.channelsCreated === 1 && applied.errors.length === 0,
     JSON.stringify(applied),
   );
+
+  await okAsync('template undo copy is claimed once and reopened after a failed undo', async () => {
+    const guildId = 'smoke-rollback-guild';
+    const saved = saveTemplateRollback({ guildId, payload: captured, createdBy: 'smoke-admin' });
+    if (!saved?.id) throw new Error('no undo copy was saved');
+
+    const open = getOpenTemplateRollback(guildId);
+    if (open?.id !== saved.id) throw new Error('the open copy is not the newest one');
+    if (!rollbackIsOpen(open)) throw new Error('a new copy is not open');
+    if (getOpenTemplateRollback('smoke-other-guild')) throw new Error('undo copy leaked to another guild');
+
+    if (!markTemplateRollbackUsed(guildId, saved.id)) throw new Error('first claim was refused');
+    if (markTemplateRollbackUsed(guildId, saved.id)) throw new Error('a second claim was allowed');
+    if (getOpenTemplateRollback(guildId)) throw new Error('a used copy is still offered');
+    if (!reopenTemplateRollback(guildId, saved.id)) throw new Error('reopen after a failed undo was refused');
+    if (!getOpenTemplateRollback(guildId)) throw new Error('the reopened copy is not offered');
+
+    // A used copy is refused before any channel is touched.
+    markTemplateRollbackUsed(guildId, saved.id);
+    let usedMessage = '';
+    try {
+      await undoTemplateRollback({ id: guildId }, saved.id);
+    } catch (error) {
+      usedMessage = error.message;
+    }
+    if (!/already used/.test(usedMessage)) throw new Error(`used copy: ${usedMessage || 'was accepted'}`);
+
+    // An expired copy is refused too, even by an old button.
+    const expired = saveTemplateRollback({ guildId, payload: captured });
+    getDb().prepare('UPDATE template_rollbacks SET expires_at = ? WHERE id = ?').run(Date.now() - 1, expired.id);
+    if (rollbackIsOpen(getTemplateRollback(guildId, expired.id))) throw new Error('expired copy still reads as open');
+    if (getOpenTemplateRollback(guildId)) throw new Error('expired copy is still offered');
+    let expiredMessage = '';
+    try {
+      await undoTemplateRollback({ id: guildId }, expired.id);
+    } catch (error) {
+      expiredMessage = error.message;
+    }
+    if (!/24-hour/.test(expiredMessage)) throw new Error(`expired copy: ${expiredMessage || 'was accepted'}`);
+
+    // An unknown id is refused, with no guild lookup.
+    let missingMessage = '';
+    try {
+      await undoTemplateRollback({ id: guildId }, 'rbk-missing');
+    } catch (error) {
+      missingMessage = error.message;
+    }
+    if (!/gone/.test(missingMessage)) throw new Error(`missing copy: ${missingMessage || 'was accepted'}`);
+  });
 
   await okAsync('a fresh official template creates the support area and both panels', async () => {
     const fresh = makeTemplateGuild('Fresh Official');
@@ -2926,6 +3018,10 @@ async function main() {
       if (!payload || !Array.isArray(payload.embeds) || payload.embeds.length === 0) {
         throw new Error('no embed returned');
       }
+      const issues = payloadLimitIssues(payload, `panel ${id}`);
+      if (issues.length > 0) throw new Error(issues.join('; '));
+      const leaks = rawIdLeaks(payload);
+      if (leaks.length > 0) throw new Error(`raw Discord id(s) in panel ${id}: ${leaks.join(', ')}`);
     });
   }
 

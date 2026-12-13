@@ -6,6 +6,7 @@ import { loadRegistry } from '../src/core/loader.js';
 import { logger } from '../src/core/logger.js';
 import { featureCatalogueIssues } from '../src/services/panel-deploy.js';
 import { testCommandDeploy } from './test-command-deploy.js';
+import { testPanelLimits } from './test-panel-limits.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -138,6 +139,13 @@ async function main() {
     logger.info('Command deploy hash test passed.');
   } catch (error) {
     errors.push(`Command deploy test: ${error.message}`);
+  }
+
+  try {
+    await testPanelLimits();
+    logger.info('Panel limit test passed.');
+  } catch (error) {
+    errors.push(`Panel limit test: ${error.message}`);
   }
 
   for (const [id, panel] of panels) {

@@ -78,37 +78,25 @@ export default {
     if (action === 'diagnostics') {
       const memory = process.memoryUsage();
       const connections = runtime.rconManager ? [...runtime.rconManager.connections.values()] : [];
+      const offline = connections.filter((connection) => !connection.connected).map((connection) => connection.label);
+      // Short lines only. A full JSON dump is hard to read and can pass the
+      // embed limit, so the panel shows the counts and the offline names.
+      const lines = [
+        `uptime    ${formatDuration(Date.now() - registry.startedAt)}`,
+        `guilds    ${ctx.client.guilds.cache.size}`,
+        `registry  ${registry.commands.size} commands · ${registry.components.size} components · ${registry.panels.size} panels`,
+        `sessions  ${registry.sessions.size}`,
+        `rcon      ${connections.length - offline.length}/${connections.length} connected${offline.length ? ` · offline: ${offline.slice(0, 5).join(', ')}` : ''}`,
+        `memory    ${Math.round(memory.rss / 1024 / 1024)} MB rss · ${Math.round(memory.heapUsed / 1024 / 1024)} MB heap`,
+        `node      ${process.version}`,
+      ];
 
       return ctx.reply({
         embeds: [
           buildEmbed({
             title: 'Diagnostics',
             color: COLORS.info,
-            description: codeBlock(
-              JSON.stringify(
-                {
-                  uptime: formatDuration(Date.now() - registry.startedAt),
-                  guilds: ctx.client.guilds.cache.size,
-                  commands: registry.commands.size,
-                  components: registry.components.size,
-                  panels: registry.panels.size,
-                  sessions: registry.sessions.size,
-                  rcon: connections.map((connection) => ({
-                    label: connection.label,
-                    connected: connection.connected,
-                    attempts: connection.attempts,
-                  })),
-                  memoryMb: {
-                    rss: Math.round(memory.rss / 1024 / 1024),
-                    heap: Math.round(memory.heapUsed / 1024 / 1024),
-                  },
-                  node: process.version,
-                },
-                null,
-                2,
-              ),
-              'json',
-            ),
+            description: codeBlock(lines.join('\n'), 'yaml'),
           }),
         ],
         flags: MessageFlags.Ephemeral,

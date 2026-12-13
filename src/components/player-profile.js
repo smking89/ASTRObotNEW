@@ -19,7 +19,7 @@ function playtime(seconds) {
   return seconds >= 60 ? formatDuration(seconds * 1000) : 'Under a minute';
 }
 
-function profileEmbed(profile, { guild = null, staff = false } = {}) {
+function profileEmbed(profile, { guild = null, staff = false, extraFields = [] } = {}) {
   const fields = [
     { name: 'Gamertag', value: profile.linked ? `**${profile.gamertag}** · ${profile.platform ?? 'unknown'}` : unlinked, inline: true },
     { name: 'Server', value: guild?.name ?? 'This server', inline: true },
@@ -29,6 +29,19 @@ function profileEmbed(profile, { guild = null, staff = false } = {}) {
     { name: 'Inventory', value: `${profile.inventory} item${profile.inventory === 1 ? '' : 's'} saved`, inline: true },
     { name: 'Last seen', value: stamp(profile.lastSeen), inline: true },
   ];
+
+  if (profile.activity) {
+    const activity = profile.activity;
+    const recent = activity.lastAt && activity.lastAt >= Date.now() - activity.windowMs;
+    fields.push({
+      name: 'Server activity (7 days)',
+      value: [
+        `${activity.kills} PvP kill${activity.kills === 1 ? '' : 's'} · ${activity.deaths} death${activity.deaths === 1 ? '' : 's'}`,
+        `${activity.joins} session${activity.joins === 1 ? '' : 's'} · ${recent ? `last event ${stamp(activity.lastAt)}` : 'no event this week'}`,
+      ].join('\n'),
+      inline: true,
+    });
+  }
 
   if (staff) {
     fields.push(
@@ -49,7 +62,7 @@ function profileEmbed(profile, { guild = null, staff = false } = {}) {
     title: `${staff ? 'Staff view' : 'Your profile'}: ${profile.gamertag ?? 'unlinked'}`,
     color: COLORS.brand,
     description: profile.linked ? null : unlinked,
-    fields,
+    fields: [...fields, ...extraFields],
     footer: staff ? 'Staff only · do not share' : 'Only you can see this reply',
   });
 }
@@ -187,8 +200,11 @@ export default {
         });
       }
 
-      const embed = profileEmbed(profile, { guild: ctx.guild, staff: true });
-      embed.addFields({ name: 'Discord', value: `<@${profile.userId}>` });
+      const embed = profileEmbed(profile, {
+        guild: ctx.guild,
+        staff: true,
+        extraFields: [{ name: 'Discord', value: `<@${profile.userId}>` }],
+      });
       return ctx.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 

@@ -12,10 +12,18 @@ export const DISCORD_LIMITS = Object.freeze({
   subcommandsPerParent: 25,
   subcommandGroupsPerParent: 25,
   optionsPerCommand: 25,
+  embedTitleMax: 256,
   embedFieldValueMax: 1024,
   embedDescriptionMax: 4096,
-  buttonLabelMax: 80,
+  embedFooterMax: 2048,
+  embedFieldsMax: 25,
+  embedTotalMax: 6000,
+  embedsPerMessage: 10,
+  actionRowsMax: 5,
+  buttonsPerRowMax: 5,
   selectOptionsMax: 25,
+  buttonLabelMax: 80,
+  customIdMax: 100,
 });
 
 export const COLORS = Object.freeze({

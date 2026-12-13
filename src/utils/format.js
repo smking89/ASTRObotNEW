@@ -38,7 +38,30 @@ export function relativeTimestamp(date, style = 'R') {
 
 export function truncate(text, max = 1024) {
   const value = String(text ?? '');
-  return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 1))}…`;
+  if (value.length <= max) return value;
+  let cut = value.slice(0, Math.max(0, max - 1));
+  // Never leave half a Discord tag behind: a broken mention or emoji would show
+  // raw digits. Only a `<` that starts a tag is dropped; "HP < 50" stays.
+  const open = cut.lastIndexOf('<');
+  if (open !== -1 && cut.indexOf('>', open) === -1) {
+    const tail = cut.slice(open);
+    const isTag = ['<@', '<#', '</', '<:', '<a:', '<t:'].some((start) => tail.startsWith(start));
+    if (isTag) cut = cut.slice(0, open);
+  }
+  return `${cut}…`;
+}
+
+/**
+ * Short, safe copy of a server or console reply. Control characters are
+ * removed, blank lines are collapsed and the text is cut to `max`.
+ */
+export function trimRaw(text, max = 600) {
+  const clean = String(text ?? '')
+    .replaceAll(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replaceAll(/\r\n?/g, '\n')
+    .replaceAll(/\n{3,}/g, '\n\n')
+    .trim();
+  return truncate(clean || '(no reply)', max);
 }
 
 export function codeBlock(text, language = '') {

@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { initDatabase } from '../src/db/index.js';
-import { UCORD_PROVIDERS } from '../src/config/ucord.js';
-import { normalizeUcordEvent, recordTelemetryEvent, recordUcordEvent, ucordSummary } from '../src/services/ucord-service.js';
+import { UCORD_PROVIDERS, capabilityLines, providerGapLine } from '../src/config/ucord.js';
+import {
+  normalizeUcordEvent,
+  playerActivity,
+  recordTelemetryEvent,
+  recordUcordEvent,
+  ucordSummary,
+} from '../src/services/ucord-service.js';
 
 /** Offline test for UCORD validation, dedupe, isolation and capability truth. */
 export async function testUcord() {
@@ -96,6 +102,54 @@ export async function testUcord() {
   assert.match(future.reason, /future/);
   checks += 1;
 
+  // Player activity links verified events to one gamertag inside one guild.
+  const join = recordTelemetryEvent(
+    { id: 'server-1' },
+    { kind: 'join', guildId: 'guild-a', at: now, player: { name: 'Carol' } },
+  );
+  is(join.stored, true);
+  is(join.event.type, 'player_connected');
+
+  const alice = playerActivity('guild-a', 'ALICE', { now });
+  is(alice.kills, 1);
+  is(alice.deaths, 0);
+  is(alice.events, 1);
+  is(alice.lastType, 'player_kill');
+  is(playerActivity('guild-a', 'Carol', { now }).joins, 1);
+
+  // Another guild keeps its own copy, and an unknown name has no activity.
+  is(playerActivity('guild-b', 'Alice', { now }).kills, 1);
+  is(playerActivity('guild-a', 'Nobody', { now }), null);
+
+  // A short window hides the counts, but the last event time stays.
+  const old = playerActivity('guild-a', 'Alice', { now, windowMs: 1 });
+  is(old.events, 0);
+  is(old.lastAt > 0, true);
+
+  // A kill where this gamertag is the victim is a PvP death.
+  recordTelemetryEvent(
+    { id: 'server-1' },
+    { kind: 'kill', guildId: 'guild-a', at: now - 100, killer: { name: 'Dana' }, victim: { name: 'Alice' } },
+  );
+  // An NPC kill does not add a PvP kill.
+  recordTelemetryEvent(
+    { id: 'server-1' },
+    {
+      kind: 'kill',
+      guildId: 'guild-a',
+      at: now - 200,
+      npc: true,
+      killer: { name: 'Alice' },
+      victim: { name: 'Scientist' },
+    },
+  );
+
+  const pvp = playerActivity('guild-a', 'Alice', { now });
+  is(pvp.kills, 1);
+  is(pvp.deaths, 1);
+  is(pvp.lastType, 'player_death');
+  is(playerActivity('guild-b', 'Alice', { now }).deaths, 0);
+
   // Capabilities tell the truth: no GPORTAL or NITRADO adapter, no events.
   const gportal = UCORD_PROVIDERS.find((provider) => provider.id === 'gportal');
   const nitrado = UCORD_PROVIDERS.find((provider) => provider.id === 'nitrado');
@@ -103,6 +157,11 @@ export async function testUcord() {
   is(gportal.events, []);
   is(nitrado.status, 'unavailable');
   is(UCORD_PROVIDERS.find((provider) => provider.id === 'rcon').status, 'verified');
+
+  // Staff panels show only the source that works, plus one short gap line.
+  is(capabilityLines().length, 1);
+  assert.match(providerGapLine(), /GPORTAL and NITRADO/);
+  checks += 1;
 
   return checks;
 }

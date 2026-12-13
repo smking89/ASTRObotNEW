@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { RCON_EVENT_MAP, UCORD_EVENT_TYPES } from '../config/ucord.js';
-import { countUcordEvents, insertUcordEvent, latestUcordEvent, listUcordEvents } from '../db/repositories/ucord-events.js';
+import {
+  countUcordEvents,
+  insertUcordEvent,
+  latestUcordEvent,
+  latestUcordEventForPlayer,
+  listUcordEvents,
+  ucordActivityForPlayer,
+  ucordDeathsForPlayer,
+} from '../db/repositories/ucord-events.js';
 
 /**
  * UCORD normalization and storage.
@@ -121,6 +129,7 @@ export function recordTelemetryEvent(server, raw) {
   if (raw.damage != null && Number.isFinite(Number(raw.damage))) payload.damage = Number(raw.damage);
   if (raw.distance != null && Number.isFinite(Number(raw.distance))) payload.distance = Number(raw.distance);
   if (raw.coordinates?.grid) payload.grid = String(raw.coordinates.grid).slice(0, 40);
+  if (raw.npc) payload.npc = true;
   if (raw.raw) payload.raw = String(raw.raw).slice(0, 2000);
 
   const normalized = normalizeUcordEvent({
@@ -149,5 +158,45 @@ export function ucordSummary(guildId, { now = Date.now() } = {}) {
     lastType: latest?.event_type ?? null,
     lastServerId: latest?.server_id ?? null,
     recent: listUcordEvents(guildId, 5),
+  };
+}
+
+/**
+ * Verified console activity for one linked gamertag.
+ *
+ * The name match is case-insensitive and inside one guild. A player with no
+ * stored event returns null, so a profile shows "no verified events" instead
+ * of a zero that looks like a real count.
+ */
+export function playerActivity(guildId, gamertag, { now = Date.now(), windowMs = 7 * DAY_MS } = {}) {
+  const name = String(gamertag ?? '').trim();
+  if (!name) return null;
+
+  const since = now - windowMs;
+  const rows = ucordActivityForPlayer(guildId, name, since);
+  const latest = latestUcordEventForPlayer(guildId, name);
+  if (rows.length === 0 && !latest) return null;
+
+  const counts = { kills: 0, deaths: 0, joins: 0 };
+  let events = 0;
+  for (const row of rows) {
+    const count = Number(row.count ?? 0);
+    events += count;
+    if (row.event_type === 'player_kill') counts.kills += count;
+    else if (row.event_type === 'player_death') counts.deaths += count;
+    else if (row.event_type === 'player_connected') counts.joins += count;
+  }
+
+  // A PvP death is a kill event where this player is the victim.
+  const pvpDeaths = ucordDeathsForPlayer(guildId, name, since);
+  counts.deaths += pvpDeaths;
+  events += pvpDeaths;
+
+  return {
+    ...counts,
+    events,
+    windowMs,
+    lastAt: latest ? Number(latest.occurred_at) : null,
+    lastType: latest?.event_type ?? null,
   };
 }

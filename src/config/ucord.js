@@ -45,14 +45,14 @@ export const UCORD_PROVIDERS = Object.freeze([
     label: 'GPORTAL',
     status: 'unavailable',
     events: [],
-    note: 'No GPORTAL API adapter in this build. Add the provider API token and an adapter before enabling its events.',
+    note: 'No API key is available for GPORTAL, so no adapter is built. RCON console lines stay the only source.',
   },
   {
     id: 'nitrado',
     label: 'NITRADO',
     status: 'unavailable',
     events: [],
-    note: 'No NITRADO API adapter in this build. Add the provider API token and an adapter before enabling its events.',
+    note: 'No API key is available for NITRADO, so no adapter is built. RCON console lines stay the only source.',
   },
 ]);
 
@@ -60,10 +60,16 @@ export function providerCapabilities(providerId) {
   return UCORD_PROVIDERS.find((provider) => provider.id === providerId) ?? null;
 }
 
-/** One line per provider for staff panels. Never says an event works when it does not. */
+/** One line per connected provider for staff panels. */
 export function capabilityLines() {
-  return UCORD_PROVIDERS.map((provider) => {
-    const state = provider.status === 'verified' ? 'verified' : 'not connected';
-    return `**${provider.label}** · ${state}${provider.events.length ? ` · ${provider.events.length} event type(s)` : ''}`;
-  });
+  return UCORD_PROVIDERS.filter((provider) => provider.status === 'verified').map(
+    (provider) => `**${provider.label}** · verified · ${provider.events.length} event type(s)`,
+  );
+}
+
+/** One short line for providers that cannot be used, or null when all work. */
+export function providerGapLine() {
+  const missing = UCORD_PROVIDERS.filter((provider) => provider.status !== 'verified');
+  if (missing.length === 0) return null;
+  return `${missing.map((provider) => provider.label).join(' and ')}: no API keys, so not connected.`;
 }

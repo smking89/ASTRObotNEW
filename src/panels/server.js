@@ -7,7 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatDuration, truncate } from '../utils/format.js';
 import { ucordSummary } from '../services/ucord-service.js';
-import { capabilityLines } from '../config/ucord.js';
+import { capabilityLines, providerGapLine } from '../config/ucord.js';
 
 /**
  * /server fallback panel. Subcommands cover manage/backup/template; this panel
@@ -25,7 +25,10 @@ export default {
         ? `${ucord.total} event(s) stored · ${ucord.lastDay} in the last day · last ${ucord.lastType?.replaceAll('_', ' ')} <t:${Math.floor(ucord.lastAt / 1000)}:R>`
         : 'No verified events stored yet.',
       ...capabilityLines(),
-    ].join('\n');
+      providerGapLine(),
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const connectionRows = servers.map((server) => {
       const connection = manager?.connections?.get?.(server.id);
