@@ -1223,7 +1223,7 @@ async function main() {
     },
     rconManager: {},
   });
-  await placeholderRouter.handleKill({ id: 'placeholder-server', label: 'Placeholder' }, feedKill);
+  await placeholderRouter.handleKill({ serverId: 'placeholder-server', label: 'Placeholder' }, feedKill);
   ok(
     'telemetry fills placeholders after recording the kill',
     placeholderFeed[0]?.content?.includes('FeedKiller') &&
@@ -1241,7 +1241,7 @@ async function main() {
     rconManager: {},
   });
   await telemetry.handleKill(
-    { id: 'telemetry-smoke', label: 'Telemetry' },
+    { serverId: 'telemetry-smoke', label: 'Telemetry' },
     {
       ...kill,
       killer: { name: 'TelemetryKiller' },
