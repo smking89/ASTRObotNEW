@@ -26,6 +26,7 @@ jobs:
       - run: npm run smoke
       - run: npm run test:deploy
       - run: npm run test:backup
+      - run: npm run test:ucord
       # Real drift check: needs a token. Skip when the repo has no secret.
       - name: Check command drift
         if: env.HAS_TOKEN == 'true'

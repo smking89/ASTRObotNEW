@@ -17,6 +17,7 @@ import { completeLinkFromChat } from '../link-challenge-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
 import { handleBoothEntry, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
+import { recordTelemetryEvent } from '../ucord-service.js';
 
 const log = createLogger('telemetry');
 
@@ -37,6 +38,17 @@ export class TelemetryRouter {
 
   async handle(server, event) {
     if (!event?.guildId) return;
+
+    // UCORD keeps one normalized copy of every verified console event. It must
+    // never break the live telemetry path, so a storage fault is logged only.
+    try {
+      const saved = recordTelemetryEvent(server, event);
+      if (!saved.stored && saved.reason && event.kind !== 'chat') {
+        log.debug(`UCORD did not store ${event.kind}: ${saved.reason}`);
+      }
+    } catch (error) {
+      log.warn(`UCORD event store failed for ${event.kind}`, error);
+    }
 
     try {
       switch (event.kind) {

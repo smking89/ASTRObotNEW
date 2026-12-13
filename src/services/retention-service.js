@@ -28,6 +28,7 @@ export function runRetention({ now = Date.now(), days = env.retentionDays } = {}
     ['killfeed_events', "DELETE FROM killfeed_events WHERE created_at < ? AND status NOT IN ('pending', 'processing')"],
     ['player_sessions', 'DELETE FROM player_sessions WHERE started_at < ? AND ended_at IS NOT NULL'],
     ['telemetry_events', 'DELETE FROM telemetry_events WHERE created_at < ?'],
+    ['ucord_events', 'DELETE FROM ucord_events WHERE received_at < ?'],
     // Unresolved delivery rows stay until a person looks at them.
     ['delivery_log', "DELETE FROM delivery_log WHERE created_at < ? AND status NOT IN ('sending', 'unconfirmed', 'error')"],
   ];

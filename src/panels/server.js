@@ -6,6 +6,8 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatDuration, truncate } from '../utils/format.js';
+import { ucordSummary } from '../services/ucord-service.js';
+import { capabilityLines } from '../config/ucord.js';
 
 /**
  * /server fallback panel. Subcommands cover manage/backup/template; this panel
@@ -17,6 +19,13 @@ export default {
     const servers = listServers(ctx.guildId);
     const tasks = listTasks(ctx.guildId);
     const manager = runtime.rconManager;
+    const ucord = ucordSummary(ctx.guildId);
+    const ucordText = [
+      ucord.lastAt
+        ? `${ucord.total} event(s) stored · ${ucord.lastDay} in the last day · last ${ucord.lastType?.replaceAll('_', ' ')} <t:${Math.floor(ucord.lastAt / 1000)}:R>`
+        : 'No verified events stored yet.',
+      ...capabilityLines(),
+    ].join('\n');
 
     const connectionRows = servers.map((server) => {
       const connection = manager?.connections?.get?.(server.id);
@@ -35,6 +44,10 @@ export default {
         {
           name: `Connected servers (${servers.length})`,
           value: truncate(servers.map((server, index) => `**${server.label}**\n${connectionRows[index]}`).join('\n\n'), 1024) || '—',
+        },
+        {
+          name: 'UCORD intelligence',
+          value: truncate(ucordText, 1024),
         },
         {
           name: `Scheduled tasks (${tasks.length})`,
