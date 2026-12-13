@@ -1,6 +1,7 @@
 import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { listRaidHistory, worldEventCounts } from '../db/repositories/ucord-intel.js';
+import { automationSentCounts } from '../db/repositories/ucord-automations.js';
 import { automationConfig, automationRule, UCORD_AUTOMATION_RULES } from '../services/ucord-automations.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -15,20 +16,41 @@ export default {
     const config = automationConfig(settings);
     const selected = params.rule ? automationRule(params.rule) : null;
 
+    const sent = automationSentCounts(ctx.guildId);
+
+    // Last resort: a channel with a known name. The guild may have no channel
+    // id in its settings, and a rule must still find a real channel.
+    const nameChannel = (rule) => {
+      const cache = ctx.guild?.channels?.cache;
+      if (!cache?.find) return null;
+      for (const pattern of rule.channelNames ?? []) {
+        const found = cache.find((channel) => channel?.isTextBased?.() && pattern.test(String(channel.name ?? '')));
+        if (found) return found;
+      }
+      return null;
+    };
+
     const ruleLines = UCORD_AUTOMATION_RULES.map((rule) => {
       const state = config[rule.id];
-      const channel = !state.channel
-        ? '⚠ no channel, so it stays silent'
-        : state.channelId
+      const auto = state.channel ? null : nameChannel(rule);
+      const channel = state.channel
+        ? state.channelId
           ? `<#${state.channelId}>`
-          : `<#${state.channel}> (default)`;
+          : `<#${state.channel}> (default)`
+        : auto
+          ? `<#${auto.id}> (by name)`
+          : '⚠ no channel, so it stays silent';
       const scope = state.layer ? ` · ${state.layer} streak` : '';
-      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}${scope}\n${rule.help}`;
+      const milestones = state.milestones ? ` · ${state.milestones.join('/')}` : '';
+      const count = sent[rule.id]?.sent ? ` · sent ${formatNumber(sent[rule.id].sent)}` : '';
+      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}${scope}${milestones}${count}\n${rule.help}`;
     });
 
     // A rule that is on but has no channel does nothing. Say it at the top,
     // not only in its own line.
-    const silent = UCORD_AUTOMATION_RULES.filter((rule) => config[rule.id].enabled && !config[rule.id].channel);
+    const silent = UCORD_AUTOMATION_RULES.filter(
+      (rule) => config[rule.id].enabled && !config[rule.id].channel && !nameChannel(rule),
+    );
 
     const raids = listRaidHistory(ctx.guildId, 3);
     const raidText = raids.length
@@ -130,6 +152,15 @@ export default {
                   id: customId('automations', 'layer', selected.id),
                   label:
                     config[selected.id].layer === 'wipe' ? 'Count lifetime instead' : 'Count this wipe instead',
+                  style: ButtonStyle.Secondary,
+                }),
+              ]
+            : []),
+          ...(selected.milestones
+            ? [
+                button({
+                  id: customId('automations', 'milestones', selected.id),
+                  label: 'Milestones',
                   style: ButtonStyle.Secondary,
                 }),
               ]

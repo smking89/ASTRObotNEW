@@ -37,6 +37,29 @@ export function claimAutomationCooldown({ guildId, ruleId, scope = '', now = Dat
   return true;
 }
 
+/** Bumps the sent counter after one real alert reached a channel. */
+export function recordAutomationSend({ guildId, ruleId, at = Date.now() }) {
+  getDb()
+    .prepare(
+      `INSERT INTO ucord_automation_stats (guild_id, rule_id, sent, last_sent_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT (guild_id, rule_id) DO UPDATE SET sent = sent + 1, last_sent_at = excluded.last_sent_at`,
+    )
+    .run(String(guildId), String(ruleId), Number(at) || Date.now());
+}
+
+/** Sent counts per rule for one guild: `{ ruleId: { sent, lastAt } }`. */
+export function automationSentCounts(guildId) {
+  const rows = getDb()
+    .prepare('SELECT rule_id, sent, last_sent_at FROM ucord_automation_stats WHERE guild_id = ?')
+    .all(String(guildId));
+  const counts = {};
+  for (const row of rows) {
+    counts[row.rule_id] = { sent: Number(row.sent ?? 0), lastAt: row.last_sent_at == null ? null : Number(row.last_sent_at) };
+  }
+  return counts;
+}
+
 export function countAutomationRuns(guildId, ruleId = null) {
   const row = ruleId
     ? getDb()

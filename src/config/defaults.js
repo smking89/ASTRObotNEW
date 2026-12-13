@@ -373,7 +373,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   ucord: {
     automations: {
       // The streak scope: this wipe by default, or the all-time count.
-      killstreak: { enabled: false, channelId: null, layer: 'wipe' },
+      // Milestones are the kill counts that post, in order.
+      killstreak: { enabled: false, channelId: null, layer: 'wipe', milestones: [5, 10, 15] },
       raidDamage: { enabled: true, channelId: null },
       worldEvent: { enabled: false, channelId: null },
       serverDisconnect: { enabled: false, channelId: null },

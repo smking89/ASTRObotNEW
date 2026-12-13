@@ -1,5 +1,12 @@
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
-import { automationConfig, automationRule, automationTestEmbed } from '../services/ucord-automations.js';
+import {
+  automationConfig,
+  automationRule,
+  automationTestEmbed,
+  normalizeMilestones,
+  resolveAutomationChannel,
+} from '../services/ucord-automations.js';
+import { customId, modal } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
 
 /** Staff panel controls for one automation rule. */
@@ -31,6 +38,33 @@ export default {
       return ctx.panel('automations', { rule: rule.id });
     }
 
+    if (action === 'milestones') {
+      if (!rule.milestones) throw new ValidationError('That rule has fixed milestones.');
+      const current = automationConfig(getGuildSettings(ctx.guildId))[rule.id].milestones;
+
+      if (!ctx.isModal) {
+        return ctx.modal(
+          modal({
+            id: customId('automations', 'milestones', rule.id),
+            title: 'Killstreak milestones',
+            fields: [
+              {
+                id: 'list',
+                label: 'Kill counts, comma separated (1-100)',
+                value: current.join(', '),
+                required: true,
+                maxLength: 60,
+              },
+            ],
+          }),
+        );
+      }
+
+      const list = normalizeMilestones(String(ctx.option('list') ?? '').split(/[,\s]+/));
+      patchGuildSetting(ctx.guildId, `ucord.automations.${rule.id}.milestones`, list, { actorId: ctx.userId });
+      return ctx.panel('automations', { notice: `${rule.label} now posts at ${list.join(', ')} kills.` });
+    }
+
     if (action === 'layer') {
       if (!rule.layers) throw new ValidationError('That rule has one streak scope.');
       const current = automationConfig(getGuildSettings(ctx.guildId))[rule.id].layer;
@@ -57,17 +91,15 @@ export default {
     }
 
     if (action === 'test') {
-      const config = automationConfig(getGuildSettings(ctx.guildId))[rule.id];
-      if (!config?.channel) {
+      const resolved = await resolveAutomationChannel({ client: ctx.client, guildId: ctx.guildId, ruleId: rule.id });
+      if (!resolved.channel) {
         throw new ValidationError(`Pick a channel for ${rule.label} first. A rule with no channel cannot post.`);
       }
-      const channel = await ctx.client?.channels?.fetch?.(String(config.channel)).catch(() => null);
-      if (!channel?.send) throw new ValidationError('I cannot post in that channel. Pick another one.');
 
       // A test sends one embed and writes nothing: no event row, no dedupe
-      // row and no cooldown stamp. A later real event still fires once.
-      await channel.send({ embeds: [automationTestEmbed(rule.id)], allowedMentions: { parse: [] } });
-      return ctx.panel('automations', { notice: `Test alert sent to <#${config.channel}>.` });
+      // row, no cooldown stamp and no sent count. A real event still fires once.
+      await resolved.channel.send({ embeds: [automationTestEmbed(rule.id)], allowedMentions: { parse: [] } });
+      return ctx.panel('automations', { notice: `Test alert sent to <#${resolved.id}>.` });
     }
 
     return ctx.panel('automations');

@@ -1,7 +1,7 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getPlayerStat } from '../db/repositories/ucord-stats.js';
 import { worldEventCounts } from '../db/repositories/ucord-intel.js';
-import { claimAutomationCooldown, claimAutomationRun } from '../db/repositories/ucord-automations.js';
+import { claimAutomationCooldown, claimAutomationRun, recordAutomationSend } from '../db/repositories/ucord-automations.js';
 import { createLogger } from '../core/logger.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
@@ -28,12 +28,16 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     short: 'Killstreak',
     trigger: 'player_kill',
     fallbackChannel: 'killfeed',
+    // A guild often has no channel id in its settings. These names are the
+    // last resort, so a rule can still find a real channel.
+    channelNames: [/killfeed/i, /pvp.?feed/i],
     cooldownMs: 0,
     enabled: false,
     // The streak scope: this wipe by default, or the all-time count.
     layer: 'wipe',
     layers: ['wipe', 'lifetime'],
-    help: 'Posts at 5, 10 and 15 kills. One post per kill line. The streak counts this wipe by default.',
+    milestones: [5, 10, 15],
+    help: 'Posts at the kill milestones (5, 10 and 15 by default). One post per kill line. The streak counts this wipe by default.',
   },
   {
     id: 'raidDamage',
@@ -44,6 +48,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     // Raid alerts are on by default. An enabled rule with no channel is
     // silent, so it also uses the killfeed channel until staff pick one.
     fallbackChannels: ['raids', 'killfeed'],
+    channelNames: [/raid.?alerts?/i, /^raids?$/i, /killfeed/i],
     cooldownMs: 5 * 60_000,
     enabled: true,
     help: 'One alert per server every 5 minutes. Uses #raids, then the killfeed channel, until you pick one. Damage and grid show only when the console prints them.',
@@ -54,6 +59,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     short: 'World',
     trigger: 'world_event',
     fallbackChannel: 'telemetry',
+    channelNames: [/telemetry/i, /server.?status/i, /pvp.?feed/i],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Chinook, Cargo, Patrol Helicopter, Bradley and other PvE lines the console prints.',
@@ -64,6 +70,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     short: 'Disconnect',
     trigger: 'server_disconnect',
     fallbackChannel: 'modLog',
+    channelNames: [/mod.?log/i, /^logs?$/i, /server.?status/i],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Posts when a server loses its RCON connection.',
@@ -74,6 +81,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     short: 'Reconnect',
     trigger: 'server_reconnect',
     fallbackChannel: 'modLog',
+    channelNames: [/mod.?log/i, /^logs?$/i, /server.?status/i],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Posts when a server answers again after a drop. No uptime is assumed.',
@@ -104,9 +112,60 @@ export function automationConfig(settings) {
       channelSource: value.channelId ? 'rule' : fallback ? 'default' : 'none',
     };
     if (rule.layers) entry.layer = rule.layers.includes(value.layer) ? value.layer : rule.layer;
+    if (rule.milestones) entry.milestones = normalizeMilestones(value.milestones ?? rule.milestones);
     config[rule.id] = entry;
   }
   return config;
+}
+
+/**
+ * Kill milestones as a short sorted list. Bad input falls back to the default,
+ * so a corrupt settings row can never stop the rule.
+ */
+export function normalizeMilestones(list) {
+  const values = (Array.isArray(list) ? list : [])
+    .map((value) => Math.trunc(Number(value)))
+    .filter((value) => Number.isFinite(value) && value >= 1 && value <= 100);
+  const unique = [...new Set(values)].sort((a, b) => a - b).slice(0, 10);
+  return unique.length ? unique : [...KILLSTREAK_MILESTONES];
+}
+
+/**
+ * The channel a rule posts in, in order: the picked channel, the guild
+ * channel for that kind of alert, then a channel found by name.
+ *
+ * Returns `{ channel, id, source }`. `source` is `rule`, `default`, `name` or
+ * `none`, so a panel can say where the alert will go.
+ */
+export async function resolveAutomationChannel({ client = null, guildId, ruleId, config = null }) {
+  const rule = automationRule(ruleId);
+  if (!rule || !guildId) return { channel: null, id: null, source: 'none' };
+
+  const state = config ?? automationConfig(getGuildSettings(guildId))[rule.id];
+  if (state?.channel) {
+    const channel = await Promise.resolve(client?.channels?.fetch?.(String(state.channel))).catch(() => null);
+    return channel?.send ? { channel, id: String(state.channel), source: state.channelSource } : { channel: null, id: null, source: 'none' };
+  }
+
+  // No id anywhere: look for a channel with a known name in this guild.
+  const guild = await Promise.resolve(client?.guilds?.fetch?.(String(guildId))).catch(() => null);
+  const byName = (channels) => {
+    if (!channels?.find) return null;
+    for (const pattern of rule.channelNames ?? []) {
+      const found = channels.find((channel) => channel?.isTextBased?.() && pattern.test(String(channel.name ?? '')));
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const cached = byName(guild?.channels?.cache);
+  if (cached) return { channel: cached, id: String(cached.id), source: 'name' };
+
+  // A cold cache has no channels yet. Ask once, then look again.
+  const fetched = await Promise.resolve(guild?.channels?.fetch?.()).catch(() => null);
+  const found = byName(fetched);
+  if (found) return { channel: found, id: String(found.id), source: 'name' };
+  return { channel: null, id: null, source: 'none' };
 }
 
 /** One sample embed for the panel's test button. It stores nothing. */
@@ -215,7 +274,8 @@ export async function runUcordAutomation({
 
   const config = automationConfig(settings)[rule.id];
   if (!config?.enabled) return 'disabled';
-  if (!config.channel) return 'no channel';
+  // The channel is resolved below: a picked id, a guild default, or a channel
+  // found by name. A guild with no channel ids can still get its alerts.
 
   if (!claimAutomationRun({ guildId, ruleId: rule.id, eventId, now })) return 'duplicate';
   if (rule.cooldownMs > 0 && !claimAutomationCooldown({ guildId, ruleId: rule.id, scope, now, cooldownMs: rule.cooldownMs })) {
@@ -223,12 +283,17 @@ export async function runUcordAutomation({
   }
 
   if (!client?.channels?.fetch) return 'no client';
-  const channel = await client.channels.fetch(String(config.channel)).catch(() => null);
-  if (!channel?.send) return 'missing channel';
+  const resolved = await resolveAutomationChannel({ client, guildId, ruleId: rule.id, config });
+  if (!resolved.channel) return 'missing channel';
 
-  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch((error) => {
+  try {
+    await resolved.channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+  } catch (error) {
     log.warn(`automation ${rule.id} send failed in ${guildId}: ${error.message}`);
-  });
+    return 'error';
+  }
+  // Only a real send counts. A test alert never reaches this line.
+  recordAutomationSend({ guildId, ruleId: rule.id, at: now });
   return 'sent';
 }
 
@@ -243,11 +308,11 @@ export async function handleUcordAutomations(event, { client = null, now = Date.
   try {
     if (event.type === 'player_kill') {
       if (event.payload?.npc === true) return null;
-      // The staff panel picks the scope: this wipe, or the lifetime count.
-      const layer = automationConfig(getGuildSettings(event.guildId)).killstreak.layer;
-      const stat = getPlayerStat(event.guildId, event.playerName, { layer });
+      // The staff panel picks the scope and the milestones.
+      const config = automationConfig(getGuildSettings(event.guildId)).killstreak;
+      const stat = getPlayerStat(event.guildId, event.playerName, { layer: config.layer });
       const streak = Number(stat?.streak ?? 0);
-      if (!KILLSTREAK_MILESTONES.includes(streak)) return null;
+      if (!config.milestones.includes(streak)) return null;
       return await runUcordAutomation({
         guildId: event.guildId,
         ruleId: 'killstreak',

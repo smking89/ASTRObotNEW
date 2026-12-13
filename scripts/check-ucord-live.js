@@ -104,6 +104,14 @@ console.log(
 console.log('\nAutomation rules (as the /server → Automations panel shows them)');
 const settings = mergedSettings(guildId);
 const config = automationConfig(settings);
+let sentCounts = {};
+try {
+  for (const row of db.prepare('SELECT rule_id, sent FROM ucord_automation_stats WHERE guild_id = ?').all(guildId)) {
+    sentCounts[row.rule_id] = Number(row.sent ?? 0);
+  }
+} catch {
+  // An older database has no stats table yet.
+}
 for (const rule of UCORD_AUTOMATION_RULES) {
   const state = config[rule.id];
   const channel = state?.channelId
@@ -112,11 +120,17 @@ for (const rule of UCORD_AUTOMATION_RULES) {
       ? `${state.channel} (default)`
       : 'no channel';
   const scope = state?.layer ? `  ${state.layer} streak` : '';
+  const milestones = state?.milestones ? `  at ${state.milestones.join('/')}` : '';
+  const sent = sentCounts[rule.id] ? `  sent ${sentCounts[rule.id]}` : '';
   console.log(
-    `  ${rule.label.padEnd(28)} ${state?.enabled ? 'on ' : 'off'}  ${channel}  cooldown ${Math.round(rule.cooldownMs / 1000)}s${scope}`,
+    `  ${rule.label.padEnd(28)} ${state?.enabled ? 'on ' : 'off'}  ${channel}  cooldown ${Math.round(rule.cooldownMs / 1000)}s${scope}${milestones}${sent}`,
   );
   if (state?.enabled && !state?.channel) {
-    console.log('    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.');
+    console.log(
+      rule.channelNames?.length
+        ? '    ⚠ No channel id. The bot looks for a channel by name, such as raid-alerts or killfeed.'
+        : '    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.',
+    );
   }
 }
 

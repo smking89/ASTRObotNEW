@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { initDatabase, closeDatabase } from '../src/db/index.js';
 import { getGuildSettings, patchGuildSetting } from '../src/db/repositories/guilds.js';
-import { countAutomationRuns } from '../src/db/repositories/ucord-automations.js';
+import { automationSentCounts, countAutomationRuns } from '../src/db/repositories/ucord-automations.js';
 import { listRaidHistory, worldEventCounts } from '../src/db/repositories/ucord-intel.js';
 import { processUcordEvent, recordTelemetryEvent } from '../src/services/ucord-service.js';
 import {
@@ -64,12 +64,24 @@ export async function testUcordAutomations() {
   initDatabase({ path: ':memory:' });
 
   const sent = [];
+  // A guild channel found by name, used when no channel id is configured.
+  const namedChannels = [
+    {
+      id: '400000000000000901',
+      name: 'raid-alerts',
+      isTextBased: () => true,
+      send: async (payload) => sent.push({ channelId: '400000000000000901', payload }),
+    },
+  ];
   const client = {
     channels: {
       fetch: async (id) => ({
         id,
         send: async (payload) => sent.push({ channelId: String(id), payload }),
       }),
+    },
+    guilds: {
+      fetch: async () => ({ channels: { cache: { find: (fn) => namedChannels.find(fn) } } }),
     },
   };
 
@@ -271,6 +283,7 @@ export async function testUcordAutomations() {
     },
     args: [],
     panel: async (id, params) => ({ id, params }),
+    modal: async (builder) => ({ modal: builder }),
   };
 
   const toggled = await automationsComponent.execute({ ...componentCtx, args: ['toggle', 'worldEvent'] });
@@ -311,6 +324,7 @@ export async function testUcordAutomations() {
   const runsBefore = countAutomationRuns(GUILD);
   const raidsBefore = listRaidHistory(GUILD, 50).length;
   const worldBefore = worldEventCounts(GUILD).total;
+  const sentCountsBefore = JSON.stringify(automationSentCounts(GUILD));
 
   const testResult = await automationsComponent.execute({ ...componentCtx, args: ['test', 'worldEvent'] });
   is(sent.length, 1, 'the test alert did not send once');
@@ -319,6 +333,7 @@ export async function testUcordAutomations() {
   ok(textOf(sent[0]).includes('nothing was stored'), 'the test alert does not say that nothing was stored');
   ok(JSON.stringify(testResult).includes('Test alert sent'), 'the test alert has no notice');
   is(countAutomationRuns(GUILD), runsBefore, 'the test alert wrote an automation run');
+  is(JSON.stringify(automationSentCounts(GUILD)), sentCountsBefore, 'the test alert bumped the sent count');
   is(listRaidHistory(GUILD, 50).length, raidsBefore, 'the test alert wrote raid history');
   is(worldEventCounts(GUILD).total, worldBefore, 'the test alert wrote a world event');
 
@@ -372,6 +387,46 @@ export async function testUcordAutomations() {
   }
   is(sent.length, 1, 'a lifetime killstreak did not post at 5 kills');
   ok(textOf(sent[0]).includes('5 kill'), 'the lifetime killstreak text is wrong');
+  ok((automationSentCounts(GUILD).killstreak?.sent ?? 0) >= 1, 'a real alert did not bump the sent count');
+
+  // --- configurable milestones -------------------------------------------
+  is(killConfig().milestones.join(','), '5,10,15', 'the default milestones are wrong');
+
+  const opened = await automationsComponent.execute({ ...componentCtx, args: ['milestones', 'killstreak'] });
+  ok(Boolean(opened?.modal), 'the milestones button did not open a form');
+
+  const savedMilestones = await automationsComponent.execute({
+    ...componentCtx,
+    args: ['milestones', 'killstreak'],
+    isModal: true,
+    option: () => '3, 7',
+  });
+  is(getGuildSettings(GUILD).ucord.automations.killstreak.milestones.join(','), '3,7', 'the milestones were not saved');
+  ok(JSON.stringify(savedMilestones).includes('3, 7'), 'the milestones notice is wrong');
+
+  sent.length = 0;
+  for (let count = 1; count <= 3; count += 1) {
+    clock += 1_000;
+    await runEvent(ucordEvent('player_kill', { playerName: 'Mike', targetPlayerName: 'Bravo' }));
+  }
+  is(sent.length, 1, 'a custom milestone did not post at 3 kills');
+
+  for (let count = 4; count <= 5; count += 1) {
+    clock += 1_000;
+    await runEvent(ucordEvent('player_kill', { playerName: 'Mike', targetPlayerName: 'Bravo' }));
+  }
+  is(sent.length, 1, 'a removed milestone still posted at 5 kills');
+
+  // --- channel found by name ---------------------------------------------
+  // No raid channel id anywhere: the rule uses #raid-alerts by name.
+  patchGuildSetting(GUILD, 'ucord.automations.raidDamage.channelId', null, { actorId: 'admin' });
+  patchGuildSetting(GUILD, 'channels.killfeed', null, { actorId: 'admin' });
+  clock += 301_000;
+  sent.length = 0;
+  await runEvent(ucordEvent('raid_damage', { targetPlayerName: 'Bravo', payload: { damage: 120 } }));
+  is(sent.length, 1, 'the raid rule did not use a channel found by name');
+  is(sent[0].channelId, '400000000000000901', 'the raid rule used the wrong named channel');
+  ok((automationSentCounts(GUILD).raidDamage?.sent ?? 0) >= 1, 'the named-channel send was not counted');
 
   is(countAutomationRuns(GUILD) > 0, true, 'no automation run was logged');
 

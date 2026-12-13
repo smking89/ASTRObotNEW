@@ -5,6 +5,7 @@ import { listTasks } from '../db/repositories/tasks.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { formatDuration, truncate } from '../utils/format.js';
 import { ucordSummary } from '../services/ucord-service.js';
 import { listRaidHistory, worldEventCounts } from '../db/repositories/ucord-intel.js';
@@ -99,15 +100,15 @@ ${raids
 
     controls.push(
       row(
-        button({ id: customId('srv', 'add'), label: 'Add server', emoji: '➕', style: ButtonStyle.Success }),
-        button({ id: customId('srv', 'test'), label: 'Test connection', emoji: '📡' }),
-        button({ id: customId('srv', 'tasks'), label: 'Scheduled tasks', emoji: '⏱️' }),
-        button({ id: customId('openpanel-admin', 'automations'), label: 'Automations', emoji: '🔔' }),
-        button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: '📣' }),
+        button({ id: customId('srv', 'add'), label: 'Add server', emoji: icon('server'), style: ButtonStyle.Success }),
+        button({ id: customId('srv', 'test'), label: 'Test connection', emoji: icon('rcon') }),
+        button({ id: customId('srv', 'tasks'), label: 'Scheduled tasks', emoji: icon('clock') }),
+        button({ id: customId('openpanel-admin', 'automations'), label: 'Automations', emoji: icon('bell') }),
+        button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: icon('mail') }),
       ),
       row(
-        button({ id: customId('templates', 'open'), label: 'Templates', emoji: '🧱' }),
-        button({ id: customId('wipe', 'open'), label: 'Wipes', emoji: '🧨' }),
+        button({ id: customId('templates', 'open'), label: 'Templates', emoji: icon('templates') }),
+        button({ id: customId('wipe', 'open'), label: 'Wipes', emoji: icon('fire') }),
       ),
       navRow({ backPanel: 'server' }),
     );
