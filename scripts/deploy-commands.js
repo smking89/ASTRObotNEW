@@ -6,17 +6,32 @@ import { logger } from '../src/core/logger.js';
 import { deployCommands } from '../src/services/command-deploy.js';
 
 /**
- * Registers the command tree. Uses DISCORD_DEV_GUILD_ID for instant updates when
- * present, otherwise registers globally. `/dev` stays in the developer guild.
+ * Registers the command tree for the developer guild, or globally when no
+ * developer guild is set. `--dry-run` prints the diff and sends no PUT.
  */
 async function main() {
   assertRuntimeEnv();
   initDatabase();
 
+  const dryRun = process.argv.includes('--dry-run');
   const { payloads } = await loadRegistry();
   const rest = new REST({ version: '10' }).setToken(env.discord.token);
 
-  const result = await deployCommands({ rest, payloads, force: true });
+  const result = await deployCommands({ rest, payloads, force: true, dryRun });
+
+  if (dryRun) {
+    const lines = [
+      ...result.missing.map((name) => `missing: /${name}`),
+      ...result.changes.map((change) => `changed: /${change.name} (${change.fields.join(', ')})`),
+      ...result.stale.map((name) => `stale: /${name}`),
+    ];
+    logger.info(`Dry run: ${result.wouldDeploy ? `${lines.length} difference(s)` : 'no differences'}. No PUT sent.`);
+    for (const line of lines.slice(0, 20)) logger.info(line);
+    if (lines.length > 20) logger.info(`…and ${lines.length - 20} more`);
+    closeDatabase();
+    return;
+  }
+
   if (env.discord.devGuildId) {
     logger.info(`Registered ${result.count} commands to guild ${env.discord.devGuildId}.`);
     logger.info('Guild commands are live now. Global commands are separate; a guild sees both copies if both exist.');

@@ -1,6 +1,6 @@
 import { createLogger } from '../core/logger.js';
 import { LIVE_STATS_STALE_MS, liveTotals, syncLiveStats } from './server-live-service.js';
-import { clearStatsChannelState, getStatsChannelState } from '../db/repositories/player-stats.js';
+import { clearStatsChannelState, getStatsChannelState, getStatsRenameAt, saveStatsRenameAt } from '../db/repositories/player-stats.js';
 
 const log = createLogger('stats');
 
@@ -122,7 +122,9 @@ async function writeName(channel, text, { guildId, scope }) {
   }
   if (!text || channel.name === text) return;
 
-  const last = lastRename.get(channel.id) ?? 0;
+  // The cap must survive a restart: without the stored time, a quick restart
+  // could rename twice inside the ten-minute window.
+  const last = Math.max(lastRename.get(channel.id) ?? 0, getStatsRenameAt(channel.id));
   if (Date.now() - last < RENAME_MIN_MS) return;
 
   try {
@@ -134,6 +136,11 @@ async function writeName(channel, text, { guildId, scope }) {
     // Record the attempt on failure too, so a rate limit or a missing
     // permission does not retry on every tick.
     lastRename.set(channel.id, Date.now());
+    try {
+      saveStatsRenameAt(channel.id);
+    } catch {
+      // The memory gate still protects this process.
+    }
   }
 }
 
@@ -146,7 +153,7 @@ async function writeName(channel, text, { guildId, scope }) {
  */
 export function startStatsChannelsLoop(
   client,
-  { rconManager = null, intervalMs = 5000, staleMs = LIVE_STATS_STALE_MS } = {},
+  { rconManager = null, intervalMs = 60_000, staleMs = LIVE_STATS_STALE_MS } = {},
 ) {
   if (!client) return () => {};
 
@@ -198,7 +205,9 @@ export function startStatsChannelsLoop(
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();
   tick().catch(() => null);
-  log.info(`Live player counts updating channel names every ${Math.round(intervalMs / 1000)}s.`);
+  log.info(
+    `Live stats checked every ${Math.round(intervalMs / 1000)}s; names change at most once per ${RENAME_MIN_MS / 60_000} min per channel.`,
+  );
 
   return () => clearInterval(timer);
 }

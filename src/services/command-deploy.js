@@ -3,36 +3,31 @@ import { Routes } from 'discord.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../config/env.js';
+import { getDeployState, saveDeployState } from '../db/repositories/command-deploy-state.js';
 
 /**
- * One command deploy path for startup and `npm run deploy`.
+ * One command deploy path for startup, `npm run deploy` and `/dev deploy`.
  *
- * The last deployed payload set is hashed on disk. A restart with the same
- * commands skips the PUT, so it never races or repeats a manual deploy. A
- * failed deploy throws; startup catches it and keeps the bot online.
+ * - A hash in the database skips the PUT when nothing changed.
+ * - Discord's live list is checked every time, so a hand-deleted command returns.
+ * - A lock file stops startup and a manual deploy from running together.
+ * - Each API call has a timeout and one retry on 429.
  */
 
 const DEV_ONLY = new Set(['dev']);
-export const defaultStateFile = path.join(path.dirname(env.databasePath), 'commands-deployed.json');
+const DEFAULT_TIMEOUT_MS = 15_000;
+const LOCK_WAIT_MS = 30_000;
+const LOCK_STALE_MS = 2 * 60_000;
+const MAX_RETRY_WAIT_MS = 60_000;
+export const defaultLockFile = path.join(path.dirname(env.databasePath), 'command-deploy.lock');
+
+const sleep = (ms) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms);
+  timer.unref?.();
+});
 
 function hashPayloads(payloads) {
   return createHash('sha256').update(JSON.stringify(payloads)).digest('hex');
-}
-
-function readState(stateFile) {
-  try {
-    return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-function writeState(stateFile, state) {
-  try {
-    fs.writeFileSync(stateFile, JSON.stringify(state));
-  } catch {
-    // A read-only data folder must not stop a working deploy.
-  }
 }
 
 export function commandPayloads(payloads, guildId) {
@@ -41,6 +36,58 @@ export function commandPayloads(payloads, guildId) {
 
 function commandRoute(guildId) {
   return guildId ? Routes.applicationGuildCommands(env.discord.clientId, guildId) : Routes.applicationCommands(env.discord.clientId);
+}
+
+function timeoutAfter(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} took longer than ${Math.round(ms / 1000)}s.`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function retryWaitMs(error) {
+  if (error?.status !== 429 && error?.httpStatus !== 429) return null;
+  const value = Number(error?.rawError?.retry_after ?? error?.retryAfter ?? error?.rawError?.retryAfter);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.min(value * 1000 + 250, MAX_RETRY_WAIT_MS);
+}
+
+/** Runs an API call with a timeout and one retry after a 429 wait. */
+async function apiCall(work, { timeoutMs, label }) {
+  try {
+    return await timeoutAfter(work(), timeoutMs, label);
+  } catch (error) {
+    const wait = retryWaitMs(error);
+    if (wait === null) throw error;
+    await sleep(wait);
+    return timeoutAfter(work(), timeoutMs, label);
+  }
+}
+
+/** Waits for the deploy lock. Returns a release function, or null when busy too long. */
+async function acquireLock(lockFile, waitMs) {
+  const start = Date.now();
+  while (true) {
+    try {
+      const fd = fs.openSync(lockFile, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      return () => fs.rmSync(lockFile, { force: true });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      // A process killed mid-deploy leaves the file behind. Two minutes is far
+      // longer than a normal deploy.
+      const age = Date.now() - (fs.statSync(lockFile).mtimeMs || 0);
+      if (age > LOCK_STALE_MS) {
+        fs.rmSync(lockFile, { force: true });
+        continue;
+      }
+      if (Date.now() - start > waitMs) return null;
+      await sleep(200);
+    }
+  }
 }
 
 /** The parts of a command that must match Discord. */
@@ -62,7 +109,7 @@ function normalizeOption(option) {
 }
 
 function normalizeCommand(command) {
-  return JSON.stringify({
+  return {
     name: command.name,
     description: command.description ?? '',
     options: (command.options ?? []).map(normalizeOption),
@@ -72,45 +119,93 @@ function normalizeCommand(command) {
     // the real scope, so it is not compared.
     contexts: command.contexts ?? [0, 1, 2],
     integration_types: command.integration_types ?? [0],
-  });
+  };
+}
+
+/** Field names that differ between the live command and the local payload. */
+function changedFields(current, payload) {
+  const live = normalizeCommand(current);
+  const local = normalizeCommand(payload);
+  return Object.keys(local).filter((key) => JSON.stringify(live[key]) !== JSON.stringify(local[key]));
 }
 
 /** Commands Discord currently has, for missing and changed checks. */
-async function liveCommands({ client, rest, guildId }) {
+async function liveCommands({ client, rest, guildId, timeoutMs }) {
   const api = rest ?? client?.rest;
   if (!api) throw new Error('A client or REST instance is required.');
-  return (await api.get(commandRoute(guildId))) ?? [];
+  return (await apiCall(() => api.get(commandRoute(guildId)), { timeoutMs, label: 'Live command list' })) ?? [];
 }
 
-/** Registers commands for one guild, or globally when no guild is set. */
-export async function deployCommands({ client = null, rest = null, payloads, guildId = env.discord.devGuildId, force = false, stateFile = defaultStateFile }) {
+/**
+ * Registers commands for one guild, or globally when no guild is set.
+ *
+ * `dryRun` reads and compares but sends no PUT.
+ */
+export async function deployCommands({
+  client = null,
+  rest = null,
+  payloads,
+  guildId = env.discord.devGuildId,
+  force = false,
+  dryRun = false,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  lockFile = defaultLockFile,
+}) {
   const body = commandPayloads(payloads, guildId);
   const scope = guildId ? `guild:${guildId}` : 'global';
   const hash = hashPayloads(body);
-  const state = readState(stateFile);
+  const state = getDeployState(scope);
+  const hashMatches = Boolean(state && state.hash === hash);
 
   // The hash shortcuts the normal restart, but Discord is checked every time:
   // a command deleted by hand is restored even when the code did not change.
-  const hashMatches = state?.scope === scope && state?.hash === hash;
-  const live = await liveCommands({ client, rest, guildId });
+  const live = await liveCommands({ client, rest, guildId, timeoutMs });
   const liveByName = new Map(live.map((command) => [command.name, command]));
   const missing = body.filter((payload) => !liveByName.has(payload.name)).map((payload) => payload.name);
-  const different = body
+  const changes = body
     .filter((payload) => {
       const current = liveByName.get(payload.name);
-      return current && normalizeCommand(current) !== normalizeCommand(payload);
+      return current && JSON.stringify(normalizeCommand(current)) !== JSON.stringify(normalizeCommand(payload));
     })
-    .map((payload) => payload.name);
+    .map((payload) => ({ name: payload.name, fields: changedFields(liveByName.get(payload.name), payload) }));
+  const different = changes.map((change) => change.name);
   const stale = live.filter((command) => !body.some((payload) => payload.name === command.name)).map((command) => command.name);
+  const wouldDeploy = force || !hashMatches || missing.length > 0 || changes.length > 0 || stale.length > 0;
 
-  if (!force && hashMatches && !missing.length && !different.length && !stale.length) {
-    return { skipped: true, count: body.length, scope };
+  if (!wouldDeploy) return { skipped: true, count: body.length, scope };
+  if (dryRun) return { dryRun: true, skipped: false, wouldDeploy, count: body.length, scope, hashMatches, missing, different, stale, changes };
+
+  const release = await acquireLock(lockFile, LOCK_WAIT_MS);
+  if (!release) throw new Error('Another command deploy is still running. Try again in a minute.');
+
+  try {
+    // The lock is taken after a slow read, so check Discord again: the other
+    // deploy may have finished while this one waited.
+    const latest = await liveCommands({ client, rest, guildId, timeoutMs });
+    const latestNames = new Map(latest.map((command) => [command.name, command]));
+    const stillMissing = body.filter((payload) => !latestNames.has(payload.name)).map((payload) => payload.name);
+    const stillDifferent = body
+      .filter((payload) => {
+        const current = latestNames.get(payload.name);
+        return current && JSON.stringify(normalizeCommand(current)) !== JSON.stringify(normalizeCommand(payload));
+      })
+      .map((payload) => payload.name);
+    const stillStale = latest
+      .filter((command) => !body.some((payload) => payload.name === command.name))
+      .map((command) => command.name);
+    const latestHashMatches = Boolean(getDeployState(scope) && getDeployState(scope).hash === hash);
+
+    if (!force && latestHashMatches && stillMissing.length === 0 && stillDifferent.length === 0 && stillStale.length === 0) {
+      return { skipped: true, count: body.length, scope };
+    }
+
+    const api = rest ?? client?.rest;
+    if (!api) throw new Error('A client or REST instance is required.');
+    await apiCall(() => api.put(commandRoute(guildId), { body }), { timeoutMs, label: 'Command deploy' });
+    saveDeployState({ scope, hash, count: body.length });
+
+    return { skipped: false, count: body.length, scope, hashMatches, missing, different, stale, changes };
+  } finally {
+    release();
   }
-
-  const api = rest ?? client?.rest;
-  if (!api) throw new Error('A client or REST instance is required.');
-  await api.put(commandRoute(guildId), { body });
-
-  writeState(stateFile, { scope, hash, count: body.length, at: Date.now() });
-  return { skipped: false, count: body.length, scope, hashMatches, missing, different, stale };
 }

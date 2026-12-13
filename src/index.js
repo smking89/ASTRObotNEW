@@ -1,4 +1,5 @@
 import { env, assertRuntimeEnv } from './config/env.js';
+import { COLORS } from './config/constants.js';
 import { logger } from './core/logger.js';
 import { lockInstance } from './core/instance-lock.js';
 import { join, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import { createClient } from './core/client.js';
 import { startJobs } from './services/jobs.js';
 import { runtime } from './core/runtime.js';
 import { deployCommands } from './services/command-deploy.js';
+import { sendStaffAlert } from './services/staff-alerts.js';
 
 /**
  * AstroBot bootstrap.
@@ -63,24 +65,59 @@ async function main() {
   await client.login(env.discord.token);
   logger.info(`AstroBot online in ${env.nodeEnv} mode.`);
 
-  // Push the command tree when it changed. A failure here never blocks login.
+  // Push the command tree to every guild the bot is in when it changed. A
+  // failure here never blocks login. Cap name lists: a deleted tree can be 70
+  // names long.
+  const cap = (names) => (names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} +${names.length - 5} more`);
+  const targets = client.guilds.cache.size > 0 ? [...client.guilds.cache.keys()] : [null];
+  const deployLines = [];
+  const deployFailures = [];
+
+  for (const guildId of targets) {
+    try {
+      const result = await deployCommands({ client, payloads: loaded.payloads, guildId });
+      if (result.skipped) {
+        logger.info(`Commands unchanged: ${result.count} already live (${result.scope}).`);
+        deployLines.push(`${result.scope}: unchanged, ${result.count} live.`);
+      } else {
+        const why = [
+          result.missing.length ? `missing: ${cap(result.missing)}` : '',
+          result.changes.length ? `changed: ${cap(result.changes.map((change) => change.name))}` : '',
+          result.stale.length ? `stale: ${cap(result.stale)}` : '',
+          result.hashMatches ? '' : 'hash changed',
+        ].filter(Boolean);
+        logger.info(`Commands deployed on start: ${result.count} (${result.scope}) — ${why.join('; ')}.`);
+        deployLines.push(
+          `${result.scope}: deployed ${result.count}${[
+            result.missing.length ? `, ${result.missing.length} missing` : '',
+            result.changes.length ? `, ${result.changes.length} changed` : '',
+            result.stale.length ? `, ${result.stale.length} stale` : '',
+          ].join('')}.`,
+        );
+      }
+    } catch (error) {
+      logger.error(`Command auto-deploy failed for ${guildId ?? 'global'}; bot stays online`, error);
+      deployFailures.push(`${guildId ?? 'global'}: ${error.message}`);
+    }
+  }
+
+  // One restart notice for staff. A deploy failure gets its own message.
   try {
-    const result = await deployCommands({ client, payloads: loaded.payloads });
-    if (result.skipped) {
-      logger.info(`Commands unchanged: ${result.count} already live (${result.scope}).`);
+    if (deployFailures.length > 0) {
+      await sendStaffAlert(client, {
+        title: 'Command deploy failed',
+        description: `The bot is online, but some commands did not deploy:\n${deployFailures.slice(0, 5).map((line) => `• ${line}`).join('\n')}`,
+        fields: [{ name: 'Fix', value: 'Run `npm run deploy` and check the log.', inline: false }],
+      });
     } else {
-      // Cap each name list: a deleted command tree can be 70 names long.
-      const cap = (names) => (names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} +${names.length - 5} more`);
-      const why = [
-        result.missing.length ? `missing: ${cap(result.missing)}` : '',
-        result.different.length ? `changed: ${cap(result.different)}` : '',
-        result.stale.length ? `stale: ${cap(result.stale)}` : '',
-        result.hashMatches ? '' : 'hash changed',
-      ].filter(Boolean);
-      logger.info(`Commands deployed on start: ${result.count} (${result.scope}) — ${why.join('; ')}.`);
+      await sendStaffAlert(client, {
+        title: 'AstroBot restarted',
+        description: deployLines.slice(0, 10).join('\n'),
+        color: COLORS.success,
+      });
     }
   } catch (error) {
-    logger.error('Command auto-deploy failed; bot stays online', error);
+    logger.warn(`Restart notice failed: ${error.message}`);
   }
 }
 

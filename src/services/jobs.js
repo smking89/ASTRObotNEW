@@ -4,6 +4,7 @@ import { RconManager } from './rcon/manager.js';
 import { startScheduler } from './scheduler-service.js';
 import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
+import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
 import { startQueueWatchdog } from './queue-watchdog.js';
 import { startTip4ServWebhook } from './tip4serv-service.js';
@@ -341,6 +342,17 @@ export function startJobs(client) {
   const firstSignSweep = setTimeout(expireSigns, 10_000);
   firstSignSweep.unref?.();
 
+  // Preview health: one check a day, plus one soon after boot. It only reads
+  // the preview channel and tells staff when a card, image or link is missing.
+  const previewHealthLoop = setInterval(() => {
+    checkPreviewHealth({ client }).catch((error) => log.warn('Preview health check failed', error));
+  }, 24 * 3_600_000);
+  previewHealthLoop.unref?.();
+  const firstPreviewHealth = setTimeout(() => {
+    checkPreviewHealth({ client }).catch((error) => log.warn('Preview health check failed', error));
+  }, 90_000);
+  firstPreviewHealth.unref?.();
+
   // Retention: drop history rows older than RETENTION_DAYS once a day.
   const retentionLoop = setInterval(() => {
     runRetention();
@@ -410,6 +422,8 @@ export function startJobs(client) {
       clearInterval(partnerRoleLoop);
       clearTimeout(firstPartnerRoles);
       clearInterval(iconCardLoop);
+      clearInterval(previewHealthLoop);
+      clearTimeout(firstPreviewHealth);
       clearTimeout(firstIconRefresh);
       flushAnalytics();
       clearInterval(giftLoop);

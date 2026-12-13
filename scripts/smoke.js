@@ -4994,6 +4994,48 @@ async function main() {
   );
   fs.rmSync(deployFolder, { recursive: true, force: true });
 
+  // Preview health: every panel needs a post with an image and a link in the
+  // pinned index. Pure check, so no Discord call is needed.
+  const { previewHealthIssues } = await import('../src/services/preview-health.js');
+  const previewGuild = '100000000000000009';
+  const previewChannel = '400000000000000009';
+  const previewTypes = ['hub', 'support', 'player-profile', 'shop', 'player-panel', 'leaderboards'];
+  const previewPost = (type, index) => ({
+    id: `9000000000000000${index}`,
+    pinned: true,
+    embeds: [{ footer: { text: `AstroBot preview · ${type}` }, image: { url: 'attachment://preview.webp' } }],
+  });
+  const previewMessages = previewTypes.map(previewPost);
+  previewMessages.push({
+    id: '900000000000000099',
+    pinned: true,
+    embeds: [
+      {
+        footer: { text: 'AstroBot previews · index' },
+        description: previewTypes
+          .map((type, index) => `• [${type}](https://discord.com/channels/${previewGuild}/${previewChannel}/9000000000000000${index})`)
+          .join('\n'),
+      },
+    ],
+  });
+
+  ok(
+    'a complete preview channel passes the health check',
+    previewHealthIssues(previewMessages, { guildId: previewGuild, channelId: previewChannel }).length === 0,
+    previewHealthIssues(previewMessages, { guildId: previewGuild, channelId: previewChannel }).join(' | '),
+  );
+
+  const brokenPreviews = previewMessages.map((message) => structuredClone(message));
+  brokenPreviews.find((message) => message.embeds[0].footer.text === 'AstroBot preview · shop').embeds[0].image = null;
+  brokenPreviews.find((message) => message.embeds[0].footer.text === 'AstroBot preview · hub').id = '900000000000000098';
+  const brokenIssues = previewHealthIssues(brokenPreviews, { guildId: previewGuild, channelId: previewChannel });
+  ok(
+    'the preview check reports a missing image and a missing index link',
+    brokenIssues.some((issue) => issue.includes('Shop and kits: no image.')) &&
+      brokenIssues.some((issue) => issue.includes('Control panel: not linked in the index.')),
+    brokenIssues.join(' | '),
+  );
+
   const { panelIsCurrent } = await import('../src/commands/deploy-panels.js');
   ok(
     'panel refresh rewrites healthy cards only when asked',

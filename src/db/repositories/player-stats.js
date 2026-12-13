@@ -25,3 +25,20 @@ export function saveStatsChannelState({ channelId, guildId, scope, messageId, li
 export function clearStatsChannelState(channelId) {
   getDb().prepare('DELETE FROM stats_channel_messages WHERE channel_id = ?').run(String(channelId));
 }
+
+/** Last rename time for a stats channel, kept across restarts. */
+export function getStatsRenameAt(channelId) {
+  return Number(
+    getDb().prepare('SELECT renamed_at FROM stats_channel_renames WHERE channel_id = ?').get(String(channelId))
+      ?.renamed_at ?? 0,
+  );
+}
+
+export function saveStatsRenameAt(channelId, at = Date.now()) {
+  getDb()
+    .prepare(
+      `INSERT INTO stats_channel_renames (channel_id, renamed_at) VALUES (?, ?)
+       ON CONFLICT(channel_id) DO UPDATE SET renamed_at = excluded.renamed_at`,
+    )
+    .run(String(channelId), at);
+}
