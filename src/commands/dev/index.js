@@ -6,9 +6,9 @@ export default {
   label: 'Developer Administration',
   description: 'Developer administration: guild approvals, memberships, licenses and ads.',
   access: 'developer',
-  // /dev is platform tooling. It only runs in the developer server, even if a
+  // /dev is platform tooling. It only runs in a developer server, even if a
   // stale global or guild copy is still registered somewhere else.
-  guildIds: env.discord.devGuildId ? [env.discord.devGuildId] : [],
+  guildIds: [...env.discord.devGuildIds],
   panel: { id: 'dev' },
   // Staff must not see /dev in the command list. Discord cannot target user IDs,
   // so the gate is the permission the DEVELOPER role holds and staff roles do

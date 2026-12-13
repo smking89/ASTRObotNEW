@@ -98,6 +98,7 @@ the current database as `pre-restore-<stamp>.db`, and writes a clean copy. Start
 | `DISCORD_TOKEN` | yes | Bot token |
 | `DISCORD_CLIENT_ID` | yes | Application ID used for command registration |
 | `DISCORD_DEV_GUILD_ID` | no | Developer server. Commands register here for fast updates, and `/dev` is available here only. |
+| `DISCORD_DEV_GUILD_IDS` | no | More developer servers, comma separated. `/dev` works in each of them. |
 | `DEVELOPER_IDS` | recommended | Comma-separated user IDs with the `developer` tier (`/dev`) |
 | `OFFICIAL_GUILD_ID` | no | Enables `/leaderboards official` and cross-server hubs |
 | `DEVELOPER_LOG_CHANNEL_ID` | recommended | Receives stack traces, RCON failures, task errors |

@@ -6,8 +6,9 @@ import { logger } from '../src/core/logger.js';
 import { deployCommands } from '../src/services/command-deploy.js';
 
 /**
- * Registers the command tree for the developer guild, or globally when no
- * developer guild is set. `--dry-run` prints the diff and sends no PUT.
+ * Registers the command tree for every developer guild, or globally when no
+ * developer guild is set. `--dry-run` checks the main developer guild and
+ * sends no PUT.
  */
 async function main() {
   assertRuntimeEnv();
@@ -17,10 +18,9 @@ async function main() {
   const { payloads } = await loadRegistry();
   const rest = new REST({ version: '10' }).setToken(env.discord.token);
 
-  // A dry run must not force work, or every run would report drift.
-  const result = await deployCommands({ rest, payloads, force: !dryRun, dryRun, source: 'cli' });
-
   if (dryRun) {
+    // A dry run must not force work, or every run would report drift.
+    const result = await deployCommands({ rest, payloads, dryRun: true, source: 'cli' });
     const lines = [
       ...result.missing.map((name) => `missing: /${name}`),
       ...result.changes.map((change) => `changed: /${change.name} (${change.fields.join(', ')})`),
@@ -35,10 +35,15 @@ async function main() {
     return;
   }
 
-  if (env.discord.devGuildId) {
-    logger.info(`Registered ${result.count} commands to guild ${env.discord.devGuildId}.`);
+  const targets = env.discord.devGuildIds;
+  if (targets.length > 0) {
+    for (const guildId of targets) {
+      const result = await deployCommands({ rest, payloads, guildId, force: true, source: 'cli' });
+      logger.info(`Registered ${result.count} commands to guild ${guildId}.`);
+    }
     logger.info('Guild commands are live now. Global commands are separate; a guild sees both copies if both exist.');
   } else {
+    const result = await deployCommands({ rest, payloads, guildId: null, force: true, source: 'cli' });
     logger.info(`Registered ${result.count} global commands. Propagation can take up to one hour.`);
     logger.warn('DISCORD_DEV_GUILD_ID is not set; /dev was not registered anywhere.');
   }
@@ -49,7 +54,7 @@ async function main() {
   const staleDev = globalCommands.find((command) => command.name === 'dev');
   if (staleDev) {
     await rest.delete(Routes.applicationCommand(env.discord.clientId, staleDev.id));
-    logger.info('Removed the global /dev command. /dev is limited to the developer server.');
+    logger.info('Removed the global /dev command. /dev is limited to the developer servers.');
   }
 
   closeDatabase();

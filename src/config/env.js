@@ -28,13 +28,18 @@ function list(name) {
     .filter(Boolean);
 }
 
+// Developer servers: the original single id plus any extra ids in the list.
+// The first one stays the main home for platform tools.
+const devGuildIds = [...new Set([str('DISCORD_DEV_GUILD_ID'), ...list('DISCORD_DEV_GUILD_IDS')].filter(Boolean))];
+
 export const env = Object.freeze({
   nodeEnv: str('NODE_ENV', 'development'),
 
   discord: Object.freeze({
     token: str('DISCORD_TOKEN'),
     clientId: str('DISCORD_CLIENT_ID'),
-    devGuildId: str('DISCORD_DEV_GUILD_ID'),
+    devGuildId: devGuildIds[0] ?? '',
+    devGuildIds,
     developerIds: list('DEVELOPER_IDS'),
     officialGuildId: str('OFFICIAL_GUILD_ID'),
     developerLogChannelId: str('DEVELOPER_LOG_CHANNEL_ID'),

@@ -8,6 +8,7 @@ import { listDeployHistory } from '../src/db/repositories/command-deploy-history
 import { commandPayloads, deployCommands } from '../src/services/command-deploy.js';
 import { acquireLock } from '../src/services/deploy-lock.js';
 import { deployToGuilds } from '../src/services/startup-deploy.js';
+import { env } from '../src/config/env.js';
 
 const checks = { n: 0 };
 const is = (actual, expected) => {
@@ -151,9 +152,12 @@ export async function testCommandDeploy() {
     is(freshDry.wouldDeploy, false);
     is(freshDry.hashMatches, false);
 
-    // The developer-only filter applies only to global deploys.
+    // /dev is for the developer servers only: not global, not a normal server.
     is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], null).length, 1);
-    is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 2);
+    is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 1);
+    for (const guildId of env.discord.devGuildIds) {
+      is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], guildId).length, 2);
+    }
 
     // The lock is released after a deploy, so the next one can run.
     is(fs.existsSync(lockFile), false);

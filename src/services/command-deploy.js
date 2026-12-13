@@ -31,7 +31,10 @@ function hashPayloads(payloads) {
 }
 
 export function commandPayloads(payloads, guildId) {
-  return guildId ? payloads : payloads.filter((payload) => !DEV_ONLY.has(payload.name));
+  // /dev is platform tooling. It belongs in a developer server only, never in
+  // a normal server and never in the global list.
+  if (guildId && env.discord.devGuildIds.includes(String(guildId))) return payloads;
+  return payloads.filter((payload) => !DEV_ONLY.has(payload.name));
 }
 
 function commandRoute(guildId) {
