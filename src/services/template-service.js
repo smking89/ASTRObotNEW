@@ -9,6 +9,13 @@ import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.j
 import { normalizeStructureName } from './template-builder.js';
 import { deployTemplatePanels, planTemplatePanels } from './panel-deploy.js';
 import { captureRoleBackup, restoreRoleBackup } from './role-backup-service.js';
+import {
+  getOpenTemplateRollback,
+  getTemplateRollback,
+  markTemplateRollbackUsed,
+  reopenTemplateRollback,
+  saveTemplateRollback,
+} from '../db/repositories/template-rollbacks.js';
 import { runWithIcons } from '../ui/icons.js';
 import { ensureGuildIcons } from './icon-upload.js';
 
@@ -255,7 +262,11 @@ export async function applyGuildTemplate(guild, template, options = {}) {
   });
 }
 
-async function applyGuildTemplateUnlocked(guild, template, { actorId = null, parts = null, wipe = false } = {}) {
+async function applyGuildTemplateUnlocked(
+  guild,
+  template,
+  { actorId = null, parts = null, wipe = false, captureRollback = true } = {},
+) {
   if (!guild) throw new ValidationError('This command must be used inside a server.');
   if (!template || typeof template !== 'object') throw new ValidationError('That template is unreadable.');
 
@@ -270,12 +281,32 @@ async function applyGuildTemplateUnlocked(guild, template, { actorId = null, par
   let roleBackup = null;
   let roleRestore = null;
   let wiped = null;
+  let rollback = null;
+  const errors = [];
 
   if (wipe) {
+    // Capture the layout first, so staff can undo the apply for 24 hours.
+    if (captureRollback) {
+      // Abort before the wipe when the undo copy cannot be written: a layout
+      // with no way back is worse than a failed apply.
+      try {
+        const previous = await captureGuildTemplate(guild);
+        rollback = saveTemplateRollback({
+          guildId: guild.id,
+          name: template.name ?? 'Previous layout',
+          payload: previous,
+          createdBy: actorId,
+        });
+      } catch (error) {
+        throw new ValidationError(`I could not save the undo copy, so the server was not changed. ${error.message}`);
+      }
+    }
+
     // Capture first: if the backup cannot be written, abort while every role
     // assignment is still intact instead of wiping and hoping.
     roleBackup = await captureRoleBackup(guild, { actorId, templateName: template.name ?? null });
     wiped = await wipeGuildStructure(guild, { reason: `Template reinstall${actorId ? ` by ${actorId}` : ''}` });
+    errors.push(...(wiped?.errors ?? []));
   }
 
   const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
@@ -298,7 +329,6 @@ async function applyGuildTemplateUnlocked(guild, template, { actorId = null, par
   let categoriesCreated = 0;
   let channelsCreated = 0;
   let skipped = 0;
-  const errors = [...(wiped?.errors ?? [])];
   const reason = `Server template${actorId ? ` applied by ${actorId}` : ''}`;
 
   // Create lowest-priority roles first. Discord puts each new role at the
@@ -561,10 +591,48 @@ async function applyGuildTemplateUnlocked(guild, template, { actorId = null, par
     kitsAdded,
     roleBackup,
     roleRestore,
+    rollback,
     panelsPosted: panels.posted,
     panels: panels.channels,
     errors,
   };
+}
+
+/** True while an undo copy exists and the 24-hour window is open. */
+export function rollbackIsOpen(record, now = Date.now()) {
+  return Boolean(record && !record.used_at && Number(record.expires_at) > now);
+}
+
+/**
+ * Puts back the layout saved before a template apply.
+ *
+ * The undo is a normal apply of the saved copy, so it wipes and rebuilds in
+ * the same way and writes its own result. It does not save another undo copy.
+ */
+export async function undoTemplateRollback(guild, rollbackId, { actorId = null } = {}) {
+  if (!guild?.id) throw new ValidationError('This command must be used inside a server.');
+  const record = getTemplateRollback(guild.id, rollbackId);
+  if (!record || !record.payload) throw new ValidationError('That undo copy is gone.');
+  if (record.used_at) throw new ValidationError('This undo was already used.');
+  if (!rollbackIsOpen(record)) throw new ValidationError('The 24-hour undo window has passed.');
+
+  // Claim the copy before the apply. The update is atomic, so a double click
+  // cannot start a second rebuild of the same layout.
+  if (!markTemplateRollbackUsed(guild.id, record.id)) {
+    throw new ValidationError('This undo was already used.');
+  }
+
+  try {
+    return await applyGuildTemplate(guild, record.payload, {
+      actorId,
+      wipe: true,
+      captureRollback: false,
+    });
+  } catch (error) {
+    // Put the copy back, so a failed undo can be tried again.
+    reopenTemplateRollback(guild.id, record.id);
+    throw error;
+  }
 }
 
 /**

@@ -188,7 +188,7 @@ export default {
       }
 
       const embed = profileEmbed(profile, { guild: ctx.guild, staff: true });
-      embed.addFields({ name: 'Discord', value: `<@${profile.userId}> (\`${profile.userId}\`)` });
+      embed.addFields({ name: 'Discord', value: `<@${profile.userId}>` });
       return ctx.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 

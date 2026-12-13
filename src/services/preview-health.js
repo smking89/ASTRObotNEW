@@ -16,6 +16,11 @@ function hasImage(message) {
   return Boolean(message?.embeds?.[0]?.image?.url) || Number(message?.attachments?.size ?? 0) > 0;
 }
 
+/** One alert per day for the same issue set. A new issue set alerts at once. */
+export function alertIsQuiet(previous, issueHash, now = Date.now()) {
+  return Boolean(previous && previous.issue_hash === issueHash && now - Number(previous.last_sent_at) < DAY_MS);
+}
+
 const isIndexIssue = (issue) =>
   issue.includes('preview index') || issue.endsWith('not linked in the index.') || issue.endsWith('not pinned.');
 
@@ -94,9 +99,7 @@ export async function checkPreviewHealth({ client, notify = true } = {}) {
       if (notify && issues.length > 0) {
         const hash = createHash('sha1').update(issues.join('\n')).digest('hex');
         const previous = getPreviewHealthAlert(guild.id);
-        const sameIssue = previous?.issue_hash === hash;
-        const quiet = previous && sameIssue && Date.now() - Number(previous.last_sent_at) < DAY_MS;
-        if (!quiet) {
+        if (!alertIsQuiet(previous, hash)) {
           alerted = await sendStaffAlert(client, {
             title: 'Preview check found problems',
             description: issues.slice(0, 10).map((issue) => `• ${issue}`).join('\n'),

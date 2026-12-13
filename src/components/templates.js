@@ -5,6 +5,7 @@ import {
   decodeTemplateSections,
   encodeTemplateSections,
   templatePreflight,
+  undoTemplateRollback,
 } from '../services/template-service.js';
 import { getPresetTemplate } from '../config/server-templates.js';
 import { loadTemplateDraft, resetTemplateDraft } from '../services/template-builder.js';
@@ -14,7 +15,32 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { guildPlan, planHasFeature } from '../services/plan-service.js';
 
-/** Admin template actions: save a snapshot, apply it, or delete it. */
+/**
+ * Shows the result on the templates panel. A wipe can delete the channel that
+ * holds the panel, so a failed edit falls back to a DM.
+ */
+async function showTemplateResult(ctx, title, params) {
+  try {
+    return await ctx.panel('templates', params);
+  } catch (error) {
+    if (ctx.user?.send) {
+      await ctx.user
+        .send({
+          embeds: [
+            buildEmbed({
+              title,
+              description: `${params.notice}\n\nThe panel channel was replaced, so this result came by DM.`,
+              color: COLORS.success,
+            }),
+          ],
+        })
+        .catch(() => null);
+    }
+    return null;
+  }
+}
+
+/** Admin template actions: save a snapshot, apply it, undo it, or delete it. */
 export default {
   id: 'templates',
   access: 'admin',
@@ -134,6 +160,9 @@ export default {
         result.roleBackup
           ? `Role backup \`${result.roleBackup.id}\` saved for ${result.roleBackup.memberCount} member(s).`
           : null,
+        result.rollback
+          ? 'Undo is open for 24 hours. Open `/templates` in the server and press **Undo last apply**.'
+          : null,
         result.roleRestore
           ? `Restored ${result.roleRestore.restoredAssignments} role assignment(s) across ${result.roleRestore.restoredMembers} member(s)${result.roleRestore.rolesRecreated ? ` · recreated ${result.roleRestore.rolesRecreated} role(s)` : ''}.`
           : null,
@@ -145,26 +174,31 @@ export default {
       ].filter(Boolean);
 
       const notice = lines.join('\n');
-      try {
-        return await ctx.panel('templates', { selected: preset ? preset.id : template.id, notice });
-      } catch (error) {
-        // The wipe can delete the channel that holds this panel, so the edit
-        // has nowhere to land. Send the result to the admin by DM instead.
-        if (ctx.user?.send) {
-          await ctx.user
-            .send({
-              embeds: [
-                buildEmbed({
-                  title: '✅ Template applied',
-                  description: `${notice}\n\nThe panel channel was replaced, so this result came by DM.`,
-                  color: COLORS.success,
-                }),
-              ],
-            })
-            .catch(() => null);
-        }
-        return null;
-      }
+      return showTemplateResult(ctx, '✅ Template applied', {
+        selected: preset ? preset.id : template.id,
+        notice,
+        rollback: result.rollback?.id ?? null,
+      });
+    }
+
+    if (action === 'undo') {
+      // The apply can take longer than Discord's three-second window.
+      await ctx.deferUpdate();
+      const result = await undoTemplateRollback(ctx.guild, templateId, { actorId: ctx.userId });
+      const notice = [
+        'Restored the channels and roles from before the last template apply. Shop kits and staff access stay as they are.',
+        result.wiped
+          ? `Deleted ${result.wiped.channelsDeleted} channel(s) and ${result.wiped.rolesDeleted} role(s) first.`
+          : null,
+        `Created ${result.rolesCreated} role(s), updated ${result.rolesUpdated ?? 0} role(s), ${result.categoriesCreated} category(s) and ${result.channelsCreated} channel(s).`,
+        result.roleRestore
+          ? `Restored ${result.roleRestore.restoredAssignments} role assignment(s) across ${result.roleRestore.restoredMembers} member(s).`
+          : null,
+        result.errors.length ? `Warnings: ${result.errors.slice(0, 5).join('; ')}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return showTemplateResult(ctx, '↩️ Layout restored', { notice });
     }
 
     if (action === 'delete') {

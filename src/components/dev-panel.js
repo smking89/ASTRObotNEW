@@ -50,7 +50,7 @@ export default {
       if (!guild) throw new ValidationError('That guild has not installed AstroBot yet.');
 
       approveGuild(guildId, ctx.userId);
-      return ctx.panel('dev', { notice: `Guild \`${guildId}\` approved.` });
+      return ctx.panel('dev', { notice: `Guild **${guild.name}** approved.` });
     }
 
     if (action === 'licenses') {

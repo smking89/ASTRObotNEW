@@ -1,11 +1,13 @@
 import { ButtonStyle } from 'discord.js';
 import { listTemplates } from '../db/repositories/templates.js';
+import { getOpenTemplateRollback } from '../db/repositories/template-rollbacks.js';
 import { TEMPLATE_PRESETS, getPresetTemplate, presetSummary } from '../config/server-templates.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 import { planHasFeature } from '../services/plan-service.js';
+import { rollbackIsOpen } from '../services/template-service.js';
 
 /** Admin panel for built-in layouts and saved server templates. */
 export default {
@@ -86,6 +88,22 @@ export default {
             id: customId('templates', 'select'),
             placeholder: 'Choose a built-in layout or saved template',
             options: options.slice(0, 25),
+          }),
+        ),
+      );
+    }
+
+    // Show the newest open undo copy on every render: it must stay reachable
+    // after a refresh, and after the apply deletes the panel channel.
+    const rollback = getOpenTemplateRollback(ctx.guildId);
+    if (rollbackIsOpen(rollback)) {
+      controls.push(
+        row(
+          button({
+            id: customId('templates', 'undo', rollback.id),
+            label: 'Undo last apply',
+            emoji: '↩️',
+            style: ButtonStyle.Primary,
           }),
         ),
       );
