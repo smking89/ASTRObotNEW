@@ -6,6 +6,7 @@ import { countAutomationRuns } from '../src/db/repositories/ucord-automations.js
 import { listRaidHistory, worldEventCounts } from '../src/db/repositories/ucord-intel.js';
 import { processUcordEvent, recordTelemetryEvent } from '../src/services/ucord-service.js';
 import {
+  automationConfig,
   handleServerStatusAutomation,
   handleUcordAutomations,
 } from '../src/services/ucord-automations.js';
@@ -250,6 +251,7 @@ export async function testUcordAutomations() {
   const panelText = JSON.stringify(panel);
   ok(panelText.includes('Automations & Alerts'), 'automations panel title is missing');
   ok(panelText.includes('automations:toggle'), 'automations panel has no toggle buttons');
+  ok(panelText.includes('automations:test'), 'automations panel has no test buttons');
   ok(panelText.includes('Confirmed RCON sources only'), 'automations panel hides the source rule');
 
   const server = await serverPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } } });
@@ -262,6 +264,11 @@ export async function testUcordAutomations() {
     guildId: GUILD,
     userId: 'admin',
     guild: { id: GUILD, channels: { fetch: async (id) => ({ id }) } },
+    client: {
+      channels: {
+        fetch: async (id) => ({ id: String(id), send: async (payload) => sent.push({ channelId: String(id), payload }) }),
+      },
+    },
     args: [],
     panel: async (id, params) => ({ id, params }),
   };
@@ -284,6 +291,51 @@ export async function testUcordAutomations() {
 
   await automationsComponent.execute({ ...componentCtx, args: ['clear', 'worldEvent'] });
   is(getGuildSettings(GUILD).ucord.automations.worldEvent.channelId, null, 'clear did not remove the channel');
+
+  // --- test alert ---------------------------------------------------------
+  // A rule with no channel must refuse the test and say why.
+  let denied = null;
+  try {
+    await automationsComponent.execute({ ...componentCtx, args: ['test', 'worldEvent'] });
+  } catch (error) {
+    denied = error.message;
+  }
+  ok(/channel/i.test(denied ?? ''), 'a test alert without a channel sent anyway');
+
+  await automationsComponent.execute({
+    ...componentCtx,
+    args: ['channelsave', 'worldEvent'],
+    values: ['300000000000000499'],
+  });
+  sent.length = 0;
+  const runsBefore = countAutomationRuns(GUILD);
+  const raidsBefore = listRaidHistory(GUILD, 50).length;
+  const worldBefore = worldEventCounts(GUILD).total;
+
+  const testResult = await automationsComponent.execute({ ...componentCtx, args: ['test', 'worldEvent'] });
+  is(sent.length, 1, 'the test alert did not send once');
+  is(sent[0].channelId, '300000000000000499', 'the test alert used the wrong channel');
+  ok(textOf(sent[0]).includes('Test'), 'the test alert is not labelled as a test');
+  ok(textOf(sent[0]).includes('nothing was stored'), 'the test alert does not say that nothing was stored');
+  ok(JSON.stringify(testResult).includes('Test alert sent'), 'the test alert has no notice');
+  is(countAutomationRuns(GUILD), runsBefore, 'the test alert wrote an automation run');
+  is(listRaidHistory(GUILD, 50).length, raidsBefore, 'the test alert wrote raid history');
+  is(worldEventCounts(GUILD).total, worldBefore, 'the test alert wrote a world event');
+
+  // --- channel fallback ---------------------------------------------------
+  // The raid rule is on by default, so it falls back to the killfeed channel
+  // instead of staying silent with no channel.
+  patchGuildSetting(GUILD, 'channels.killfeed', KILL_CHANNEL, { actorId: 'admin' });
+  patchGuildSetting(GUILD, 'ucord.automations.raidDamage.channelId', null, { actorId: 'admin' });
+  const raidConfig = automationConfig(getGuildSettings(GUILD)).raidDamage;
+  is(raidConfig.channel, KILL_CHANNEL, 'the raid rule did not fall back to the killfeed channel');
+  is(raidConfig.channelSource, 'default', 'the raid fallback is not marked as a default');
+
+  // A picked channel always wins over the fallback.
+  await enable('raidDamage', RAID_CHANNEL);
+  const pickedConfig = automationConfig(getGuildSettings(GUILD)).raidDamage;
+  is(pickedConfig.channel, RAID_CHANNEL, 'a picked raid channel did not win over the fallback');
+  is(pickedConfig.channelSource, 'rule', 'a picked raid channel is not marked as a rule channel');
 
   is(countAutomationRuns(GUILD) > 0, true, 'no automation run was logged');
 

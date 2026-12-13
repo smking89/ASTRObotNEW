@@ -38,9 +38,12 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     short: 'Raid',
     trigger: 'raid_damage',
     fallbackChannel: 'raids',
+    // Raid alerts are on by default. An enabled rule with no channel is
+    // silent, so it also uses the killfeed channel until staff pick one.
+    fallbackChannels: ['raids', 'killfeed'],
     cooldownMs: 5 * 60_000,
     enabled: true,
-    help: 'One alert per server every 5 minutes. Damage and grid show only when the console prints them.',
+    help: 'One alert per server every 5 minutes. Uses #raids, then the killfeed channel, until you pick one. Damage and grid show only when the console prints them.',
   },
   {
     id: 'worldEvent',
@@ -87,13 +90,31 @@ export function automationConfig(settings) {
   const config = {};
   for (const rule of UCORD_AUTOMATION_RULES) {
     const value = stored[rule.id] ?? {};
+    const chain = rule.fallbackChannels ?? [rule.fallbackChannel];
+    const fallback = chain.map((key) => settings?.channels?.[key]).find(Boolean) ?? null;
     config[rule.id] = {
       enabled: value.enabled ?? rule.enabled,
       channelId: value.channelId ?? null,
-      channel: value.channelId ?? settings?.channels?.[rule.fallbackChannel] ?? null,
+      channel: value.channelId ?? fallback,
+      // `none` on an enabled rule means it cannot post. Panels and the live
+      // check say so, instead of showing a green rule that stays silent.
+      channelSource: value.channelId ? 'rule' : fallback ? 'default' : 'none',
     };
   }
   return config;
+}
+
+/** One sample embed for the panel's test button. It stores nothing. */
+export function automationTestEmbed(ruleId) {
+  const rule = automationRule(ruleId);
+  if (!rule) return null;
+  return buildEmbed({
+    title: `🔔 Test: ${rule.label}`,
+    description: `This is a test alert for **${rule.label}**. No game event happened, and nothing was stored.`,
+    fields: [{ name: 'What it posts', value: rule.help }],
+    color: COLORS.info,
+    footer: 'Test only · no RCON event',
+  });
 }
 
 const safeName = (value, max = 64) => {

@@ -17,11 +17,11 @@ export default {
 
     const ruleLines = UCORD_AUTOMATION_RULES.map((rule) => {
       const state = config[rule.id];
-      const channel = state.channelId
-        ? `<#${state.channelId}>`
-        : settings.channels?.[rule.fallbackChannel]
-          ? `<#${settings.channels[rule.fallbackChannel]}> (default)`
-          : 'no channel yet';
+      const channel = !state.channel
+        ? '⚠ no channel, so it stays silent'
+        : state.channelId
+          ? `<#${state.channelId}>`
+          : `<#${state.channel}> (default)`;
       return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}\n${rule.help}`;
     });
 
@@ -62,7 +62,7 @@ export default {
       color: COLORS.brand,
       description:
         params.notice ??
-        'Turn each verified alert on or off and pick its channel. Rapid raid damage is capped at one alert per server every 5 minutes, and every event fires once.',
+        'Turn each verified alert on or off, pick its channel, and send a test. Rapid raid damage is capped at one alert per server every 5 minutes, and every event fires once.',
       fields,
       footer: 'Confirmed events only · no invented positions or counts',
     });
@@ -87,7 +87,17 @@ export default {
       ),
     );
 
-    const controls = [toggleRow, channelRow];
+    const testRow = row(
+      ...UCORD_AUTOMATION_RULES.map((rule) =>
+        button({
+          id: customId('automations', 'test', rule.id),
+          label: `Test ${rule.short}`,
+          style: ButtonStyle.Secondary,
+        }),
+      ),
+    );
+
+    const controls = [toggleRow, channelRow, testRow];
     if (selected) {
       controls.push(
         row(

@@ -1,5 +1,5 @@
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
-import { automationRule } from '../services/ucord-automations.js';
+import { automationConfig, automationRule, automationTestEmbed } from '../services/ucord-automations.js';
 import { ValidationError } from '../core/errors.js';
 
 /** Staff panel controls for one automation rule. */
@@ -44,6 +44,20 @@ export default {
     if (action === 'clear') {
       patchGuildSetting(ctx.guildId, `ucord.automations.${rule.id}.channelId`, null, { actorId: ctx.userId });
       return ctx.panel('automations', { notice: `${rule.label} uses the default channel again.` });
+    }
+
+    if (action === 'test') {
+      const config = automationConfig(getGuildSettings(ctx.guildId))[rule.id];
+      if (!config?.channel) {
+        throw new ValidationError(`Pick a channel for ${rule.label} first. A rule with no channel cannot post.`);
+      }
+      const channel = await ctx.client?.channels?.fetch?.(String(config.channel)).catch(() => null);
+      if (!channel?.send) throw new ValidationError('I cannot post in that channel. Pick another one.');
+
+      // A test sends one embed and writes nothing: no event row, no dedupe
+      // row and no cooldown stamp. A later real event still fires once.
+      await channel.send({ embeds: [automationTestEmbed(rule.id)], allowedMentions: { parse: [] } });
+      return ctx.panel('automations', { notice: `Test alert sent to <#${config.channel}>.` });
     }
 
     return ctx.panel('automations');
