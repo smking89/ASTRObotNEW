@@ -97,26 +97,6 @@ const STAFF_ONLY_OVERWRITES = Object.freeze([
   ...STAFF_ROLES.map((name) => Object.freeze({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' })),
 ]);
 
-const VIP_ONLY_OVERWRITES = Object.freeze([
-  Object.freeze({ type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') }),
-  ...STAFF_ROLES.map((name) => Object.freeze({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' })),
-  Object.freeze({ type: 'role', name: 'VIP', allow: VIEW_AND_TALK, deny: '0' }),
-  Object.freeze({ type: 'role', name: 'EliteKit44', allow: VIEW_AND_TALK, deny: '0' }),
-]);
-
-const PRO_ONLY_OVERWRITES = Object.freeze([
-  Object.freeze({ type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') }),
-  ...STAFF_ROLES.map((name) => Object.freeze({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' })),
-  Object.freeze({ type: 'role', name: 'ASTRO PRO', allow: VIEW_AND_TALK, deny: '0' }),
-]);
-
-const BUSINESS_OVERWRITES = Object.freeze([
-  Object.freeze({ type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') }),
-  ...STAFF_ROLES.map((name) => Object.freeze({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' })),
-  Object.freeze({ type: 'role', name: 'Business', allow: VIEW_AND_TALK, deny: '0' }),
-  Object.freeze({ type: 'role', name: 'Creator', allow: VIEW_AND_TALK, deny: '0' }),
-]);
-
 /** @everyone cannot see the staff category. */
 const STAFF_CATEGORY_OVERWRITES = Object.freeze([
   Object.freeze({ type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') }),
@@ -728,10 +708,73 @@ const BASE_PRESETS = Object.freeze([
     ],
   }),
   preset({
+    id: 'rust-server-lean',
+    name: 'Rust Server Lean',
+    description: 'Small Rust server layout: information, server feeds, chat, staff and support. No unused channels.',
+    roles: [
+      role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
+      role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
+      role('Rust Player', 0x2ecc71),
+    ],
+    staffRoles: ['Admin', 'Moderator'],
+    panels: [
+      { type: 'shop', channelName: 'shop' },
+      { type: 'leaderboards', channelName: 'leaderboard' },
+    ],
+    categories: [
+      category('Information'),
+      category('Rust Server'),
+      category('Community'),
+      category('Staff', STAFF_CATEGORY_OVERWRITES),
+      category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
+    ],
+    channels: [
+      text('server-info', 'Rust Server', 'Host, port, wipe schedule and rules.'),
+      text('wipe-schedule', 'Rust Server', 'Next wipe and map details.'),
+      text('killfeed', 'Rust Server', 'Live killfeed from the Rust server.'),
+      text('raid-alerts', 'Rust Server', 'Raid alerts from the Rust server.'),
+      text('leaderboard', 'Rust Server', 'Top players by kills, playtime and score.'),
+      voice('Raid VC', 'Rust Server'),
+    ],
+  }),
+  preset({
+    id: 'community-hub',
+    name: 'Community Hub',
+    description: 'Community layout: clips, ideas, teams, daily rewards, staff and support. No unused channels.',
+    roles: [
+      role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
+      role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
+      role('Clan Leader', 0x9b59b6),
+      role('Player', 0x2ecc71),
+    ],
+    staffRoles: ['Admin', 'Moderator'],
+    panels: [
+      { type: 'shop', channelName: 'shop' },
+      { type: 'teams', channelName: 'clan-recruitment' },
+      { type: 'rewards', channelName: 'rewards' },
+      { type: 'leaderboards', channelName: 'leaderboard' },
+    ],
+    categories: [
+      category('Information'),
+      category('Community'),
+      category('Clans'),
+      category('Staff', STAFF_CATEGORY_OVERWRITES),
+      category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
+    ],
+    channels: [
+      text('clips', 'Community', 'Share your best plays.'),
+      text('suggestions', 'Community', 'Ideas for the server and community.'),
+      text('leaderboard', 'Community', 'Top players by kills, playtime and score.'),
+      text('rewards', 'Community', 'Daily rewards and login streaks.'),
+      text('clan-recruitment', 'Clans', 'Clans and teams recruiting players.'),
+      voice('Teams VC', 'Clans'),
+    ],
+  }),
+  preset({
     id: 'astrobot-network',
-    name: 'AstroBot Network',
+    name: 'Network Lite',
     description:
-      'AstroBot network layout: official leadership (created only in the official guild), assigned server staff, premium tiers, partners, community and kit access roles.',
+      'Lean AstroBot network: official leadership (created only in the official guild), server staff, premium tiers, partner areas and kit roles. Only channels the bot writes to are kept.',
     roles: [
       role('AstroBot Owner', '#B300FF', OWNER_PERMS, { hoist: true, mentionable: true }),
       role('AstroBot Administrator', '#00CC66', NETWORK_ADMIN_PERMS, { hoist: true, mentionable: true }),
@@ -755,27 +798,20 @@ const BASE_PRESETS = Object.freeze([
     panels: [
       { type: 'support', channelName: SUPPORT.playerChannel },
       { type: 'bot-owner-support', channelName: SUPPORT.botOwnerChannel },
+      { type: 'leaderboards', channelName: 'leaderboard' },
     ],
     categories: [
       category('info', READ_ONLY_CATEGORY_OVERWRITES),
       category('global-status', READ_ONLY_CATEGORY_OVERWRITES),
       category('rust-server'),
-      category('astro-network'),
-      category('astro-rivals'),
-      category('astro-staff', STAFF_ONLY_OVERWRITES),
       category('Community'),
+      category('astro-staff', STAFF_ONLY_OVERWRITES),
       category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
-      category('𝙊𝙋𝙀𝙉 𝙏𝙄𝘾𝙆𝙀𝙏'),
-      category('𝘾𝙡𝙤𝙨𝙚𝙙 𝙏𝙞𝙘𝙠𝙚𝙩𝙨'),
     ],
     channels: [
-      text('welcome', 'info', 'Automatic welcome messages and AstroBot ecosystem links.'),
-      text('astro-rules', 'info', 'Complete community rules.'),
       text('applications', 'info', 'Staff applications and recruitment.'),
-      text('link-account', 'info', 'Connect your console account to AstroBot with /link.'),
-      announcement('announcements', 'info', 'Official AstroBot network announcements.'),
       text('wipe-schedule', 'info', 'Wipe schedules, ORP and raid rules.'),
-      text('astro-links', 'info', 'Official community and support links.'),
+      text('link-account', 'info', 'Connect your console account to AstroBot with /link.'),
       text(
         'global-players-queue',
         'global-status',
@@ -786,47 +822,11 @@ const BASE_PRESETS = Object.freeze([
         'global-status',
         'Combined killfeed from every connected AstroBot Rust server, validated and updated every 5 seconds.',
       ),
-      text('players-queue', 'rust-server', 'Combined live server population and player queue.'),
+      text('players-queue', 'rust-server', 'Live server population and player queue.'),
       text('killfeed', 'rust-server', 'Server-specific PvP killfeed.'),
       text('raid-alerts', 'rust-server', 'Server-specific RaidLink alerts.'),
-      text('talk', 'rust-server', 'General player chat for this server.'),
-      text('leaderboard', 'rust-server', 'Server-specific player rankings.'),
       text('pve-feed', 'rust-server', 'Animal, scientist and other NPC kills.'),
-      {
-        ...text('vip-chat', 'rust-server', 'Restricted to this server\'s VIP and EliteKit44 roles.'),
-        overwrites: VIP_ONLY_OVERWRITES,
-      },
-      { ...text('player-feed', 'rust-server', 'Live player activity feed.'), overwrites: STAFF_ONLY_OVERWRITES },
-      { ...text('note-feed', 'rust-server', 'Player notes, records and ban histories.'), overwrites: STAFF_ONLY_OVERWRITES },
-      { ...text('zorp-feed', 'rust-server', 'Zoned Offline Raid Protection activity feed.'), overwrites: STAFF_ONLY_OVERWRITES },
-      text('player-profiles', 'astro-network', 'AstroBot player identities and master profiles.'),
-      text('account-activity', 'astro-network', 'Account linking confirmations and validation logs.'),
-      text('astro-rank', 'astro-network', 'Astro Score, XP tracking and progression badges.'),
-      text('challenges', 'astro-network', '1v1 wagered challenge activity.'),
-      text('game-activity', 'astro-network', 'Supported game activity and mini-game milestones.'),
-      text('shop', 'astro-network', 'Coins, wallet and the server store.'),
-      text('rewards', 'astro-network', 'Playtime rewards and daily streak bonuses.'),
-      text('referrals', 'astro-network', 'Referral codes and leaderboard tracking.'),
-      text('rivals', 'astro-rivals', 'Global rival activity and combat pairings.'),
-      text('ranking-movement', 'astro-rivals', 'Player Astro Score ranking adjustments.'),
-      text('competitions', 'astro-rivals', 'Competitive events and tournaments.'),
-      text('wars', 'astro-rivals', 'Active inter-clan wars and team matchups.'),
-      text('challenge-results', 'astro-rivals', 'Verified 1v1 challenge results.'),
-      text('rivals-updates', 'astro-rivals', 'Competitive announcements.'),
-      { ...text('admin-feed', 'astro-staff', 'Administrative events and RCON overrides.'), overwrites: STAFF_ONLY_OVERWRITES },
-      { ...text('admin-chat', 'astro-staff', 'Internal administrator communication.'), overwrites: STAFF_ONLY_OVERWRITES },
-      { ...text('staff-commands', 'astro-staff', 'Consolidated owner, admin and moderator commands.'), overwrites: STAFF_ONLY_OVERWRITES },
-      text('staff-chat', 'astro-staff', 'General network staff discussions.'),
-      text('staff-announcements', 'astro-staff', 'Internal operational updates.'),
-      text('bot-logs', 'astro-staff', 'Global slash command audit history.'),
-      text('system-alerts', 'astro-staff', 'RCON stability monitoring and socket status alerts.'),
-      text('security-logs', 'astro-staff', 'Database security events.'),
-      text('fraud-flags', 'astro-staff', 'Suspicious referral activity and balance adjustments.'),
-      text('staff-notes', 'astro-staff', 'Internal staff performance records.'),
-      {
-        ...text(SUPPORT.playerChannel, SUPPORT.category, 'Open a private support ticket with the buttons below.'),
-        overwrites: PLAYER_SUPPORT_OVERWRITES,
-      },
+      text('leaderboard', 'rust-server', 'Server-specific player rankings.'),
       {
         ...text(SUPPORT.botOwnerChannel, SUPPORT.category, 'Private support for verified bot owners.'),
         overwrites: BOT_OWNER_SUPPORT_OVERWRITES,
@@ -879,7 +879,7 @@ if (!officialPanels.some((entry) => entry.type === 'wiki')) {
 const OFFICIAL_PRESET = addEssentials({
   id: 'preset:astro-official',
   name: 'AstroBot Official',
-  description: 'The official AstroBot guild: leadership roles, the full network structure and every panel.',
+  description: 'The official AstroBot guild: leadership roles, the lean network structure and every panel.',
   payload: {
     version: 1,
     capturedAt: null,

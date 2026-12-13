@@ -1976,32 +1976,45 @@ async function main() {
     Boolean(getPresetTemplate('preset:rust-community')) &&
       getPresetTemplate('rust-community')?.name === 'Rust Console Community' &&
       getPresetTemplate('preset-rust-community')?.name === 'Rust Console Community' &&
-      getPresetTemplate('preset-astrobot-network')?.name === 'AstroBot Network' &&
+      getPresetTemplate('preset-astrobot-network')?.name === 'Network Lite' &&
       getPresetTemplate('missing') === null,
   );
 
   ok(
-    'astrobot network layout ships staff hubs, VIP rooms and support areas',
+    'network lite keeps the written channels and drops the empty ones',
     (() => {
       const preset = getPresetTemplate('astrobot-network');
       if (!preset) return false;
       const channels = preset.payload.channels;
       const byName = (name) => channels.find((channel) => channel.name === name);
+      const kept = ['killfeed', 'global-players-queue', 'global-killfeed', 'players-queue', 'raid-alerts', 'pve-feed', 'leaderboard', 'wipe-schedule', 'link-account', 'bot-owner-support'];
+      const dropped = ['account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
       return (
-        Boolean(byName('killfeed')) &&
-        Boolean(byName('global-players-queue')) &&
-        Boolean(byName('staff-commands')) &&
-        Boolean(byName('admin-feed')) &&
-        Boolean(byName('admin-chat')) &&
-        Boolean(byName('player-support')) &&
-        Boolean(byName('bot-owner-support')) &&
-        byName('vip-chat')?.overwrites.some((entry) => entry.name === '@everyone') &&
-        byName('admin-chat')?.overwrites.some((entry) => entry.name === 'AstroBot Moderator') &&
-        !preset.payload.roles.some((entry) => entry.name === 'AstroBot Owner' && entry.permissions === '8')
+        preset.name === 'Network Lite' &&
+        kept.every((name) => Boolean(byName(name))) &&
+        dropped.every((name) => !byName(name)) &&
+        channels.length <= 30
       );
     })(),
   );
 
+  ok(
+    'the lean and community layouts ship only channels with a writer',
+    (() => {
+      const lean = getPresetTemplate('rust-server-lean');
+      const hub = getPresetTemplate('community-hub');
+      if (!lean || !hub) return false;
+      const names = (preset) => preset.payload.channels.map((channel) => channel.name);
+      const leanNames = names(lean);
+      const hubNames = names(hub);
+      return (
+        lean.name === 'Rust Server Lean' &&
+        hub.name === 'Community Hub' &&
+        ['server-info', 'wipe-schedule', 'killfeed', 'raid-alerts', 'leaderboard'].every((name) => leanNames.includes(name)) &&
+        ['clips', 'suggestions', 'leaderboard', 'rewards', 'clan-recruitment'].every((name) => hubNames.includes(name))
+      );
+    })(),
+  );
 
   ok(
     'official library ships all six server-owner and creator layouts',
