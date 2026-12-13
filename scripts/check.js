@@ -5,6 +5,7 @@ import { runMigrations } from '../src/db/migrations.js';
 import { loadRegistry } from '../src/core/loader.js';
 import { logger } from '../src/core/logger.js';
 import { featureCatalogueIssues } from '../src/services/panel-deploy.js';
+import { testCommandDeploy } from './test-command-deploy.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -131,6 +132,13 @@ async function main() {
   for (const issue of featureCatalogueIssues()) errors.push(issue);
 
   validateMigrations();
+
+  try {
+    await testCommandDeploy();
+    logger.info('Command deploy hash test passed.');
+  } catch (error) {
+    errors.push(`Command deploy test: ${error.message}`);
+  }
 
   for (const [id, panel] of panels) {
     expect(typeof panel.render === 'function', `Panel ${id} has no render().`);

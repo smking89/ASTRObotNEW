@@ -69,10 +69,12 @@ async function main() {
     if (result.skipped) {
       logger.info(`Commands unchanged: ${result.count} already live (${result.scope}).`);
     } else {
+      // Cap each name list: a deleted command tree can be 70 names long.
+      const cap = (names) => (names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} +${names.length - 5} more`);
       const why = [
-        result.missing.length ? `missing: ${result.missing.join(', ')}` : '',
-        result.different.length ? `changed: ${result.different.join(', ')}` : '',
-        result.stale.length ? `stale: ${result.stale.join(', ')}` : '',
+        result.missing.length ? `missing: ${cap(result.missing)}` : '',
+        result.different.length ? `changed: ${cap(result.different)}` : '',
+        result.stale.length ? `stale: ${cap(result.stale)}` : '',
         result.hashMatches ? '' : 'hash changed',
       ].filter(Boolean);
       logger.info(`Commands deployed on start: ${result.count} (${result.scope}) — ${why.join('; ')}.`);

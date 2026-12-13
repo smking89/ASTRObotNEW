@@ -4963,6 +4963,37 @@ async function main() {
       partnerBoard.partnershipEnded({ status: 'accepted', duration: '1y', accepted_at: Date.now() - 8 * 86_400_000 }) === false,
   );
 
+  // Startup deploy: a command missing in Discord comes back, then the next
+  // start skips the PUT because the hash and every live name match.
+  const { deployCommands } = await import('../src/services/command-deploy.js');
+  const deployFolder = fs.mkdtempSync(pathJoin(tmpdir(), 'astrobot-smoke-deploy-'));
+  const deployState = pathJoin(deployFolder, 'commands-deployed.json');
+  const deployPayloads = [{ name: 'preview', description: 'Show a preview', options: [] }];
+  const liveCommands = [];
+  let deployPuts = 0;
+  const deployRest = {
+    get: async () => liveCommands,
+    put: async (_route, { body }) => {
+      deployPuts += 1;
+      liveCommands.splice(0, liveCommands.length, ...body);
+    },
+  };
+
+  const firstStart = await deployCommands({ rest: deployRest, payloads: deployPayloads, guildId: GUILD, stateFile: deployState });
+  ok(
+    'startup redeploys a command missing from Discord',
+    firstStart.skipped === false && firstStart.missing.includes('preview') && deployPuts === 1,
+    JSON.stringify({ skipped: firstStart.skipped, missing: firstStart.missing, puts: deployPuts }),
+  );
+
+  const secondStart = await deployCommands({ rest: deployRest, payloads: deployPayloads, guildId: GUILD, stateFile: deployState });
+  ok(
+    'the next start skips the PUT when every command matches',
+    secondStart.skipped === true && deployPuts === 1,
+    JSON.stringify({ skipped: secondStart.skipped, puts: deployPuts }),
+  );
+  fs.rmSync(deployFolder, { recursive: true, force: true });
+
   const { panelIsCurrent } = await import('../src/commands/deploy-panels.js');
   ok(
     'panel refresh rewrites healthy cards only when asked',
