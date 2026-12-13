@@ -13,6 +13,7 @@
     "dev": "node --experimental-sqlite --watch src/index.js",
     "deploy": "node --experimental-sqlite scripts/deploy-commands.js",
     "check": "node --experimental-sqlite scripts/check.js",
+    "check:ucord-live": "node --experimental-sqlite scripts/check-ucord-live.js",
     "restore-db": "node --experimental-sqlite scripts/restore-db.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",
     "test:deploy": "node --experimental-sqlite scripts/test-command-deploy.js",
