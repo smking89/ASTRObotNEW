@@ -19,6 +19,23 @@ const describeReward = (reward) =>
     .filter(Boolean)
     .join(' · ') || 'nothing set';
 
+/** The two halves of the streak panel, as tabs. Both screens show the row. */
+const tabRow = (active) =>
+  row(
+    button({
+      id: customId('openpanel-admin', 'streak-admin'),
+      label: 'Daily rewards',
+      emoji: icon('money'),
+      style: active === 'daily' ? ButtonStyle.Primary : ButtonStyle.Secondary,
+    }),
+    button({
+      id: customId('openpanel-admin', 'login-streak'),
+      label: 'Login streak',
+      emoji: icon('clock'),
+      style: active === 'login' ? ButtonStyle.Primary : ButtonStyle.Secondary,
+    }),
+  );
+
 /** Staff panel: build the server's own daily login streak. */
 export default {
   id: 'streak-admin',
@@ -27,8 +44,8 @@ export default {
     const config = settings.streak ?? DEFAULT_GUILD_SETTINGS.streak;
     const rewards = config.rewards ?? DEFAULT_GUILD_SETTINGS.streak.rewards;
     const day = Math.min(7, Math.max(1, Number(params.day) || 1));
-    // A dropdown takes a full row, so the claim requirements sit on a second
-    // screen. Both screens keep the chosen day.
+    // A dropdown takes a full row, so the claim requirements and the badge sit
+    // on a second screen. Both screens keep the chosen day.
     const tab = params.tab === 'access' ? 'access' : 'main';
     const reward = rewards[day - 1] ?? {};
     const badge = config.badgeId ? listBadges(ctx.guildId).find((entry) => entry.id === config.badgeId) : null;
@@ -63,9 +80,7 @@ export default {
         },
         {
           name: `Editing day ${day}`,
-          value: `${describeReward(reward)}${reward.roleId ? ` · <@&${reward.roleId}>` : ''}${
-            reward.kit ? '' : ''
-          }\nUse the buttons and menus below to change it. Empty kit or role means that day only pays coins.`,
+          value: `${describeReward(reward)}${reward.roleId ? ` · <@&${reward.roleId}>` : ''}\nUse the buttons and menus below to change it. Empty kit or role means that day only pays coins.`,
         },
       ],
       footer: 'Changes apply to the next claim — no restart needed',
@@ -75,14 +90,30 @@ export default {
     const controls =
       tab === 'access'
         ? [
+            tabRow('daily'),
             row(
               roleSelect({
                 id: customId('streakcfg', 'reqrole', String(day)),
                 placeholder: config.requiredRoleId ? 'Change the role needed to claim' : 'Optional: role needed to claim',
               }),
             ),
+            row(
+              stringSelect({
+                id: customId('streakcfg', 'badge', String(day)),
+                placeholder: config.badgeId ? 'Change the streak badge' : 'Optional: badge for a 7 day streak',
+                options: [
+                  { label: 'No badge', value: 'none', default: !config.badgeId },
+                  ...badges.slice(0, 24).map((entry) => ({
+                    label: truncate(entry.label, 100),
+                    value: entry.id,
+                    description: truncate(entry.requirement ?? 'Badge', 100),
+                    default: entry.id === config.badgeId,
+                  })),
+                ],
+              }),
+            ),
             navRow({
-              showRefresh: false,
+              backPanel: 'admin-hub',
               extra: [
                 button({ id: customId('streakcfg', 'minlevel'), label: 'Requirement', emoji: '🔒' }),
                 button({ id: customId('streakcfg', 'tab', 'main', String(day)), label: 'Rewards', emoji: '🎁' }),
@@ -90,6 +121,7 @@ export default {
             }),
           ]
         : [
+            tabRow('daily'),
             row(
               stringSelect({
                 id: customId('streakcfg', 'day'),
@@ -120,27 +152,7 @@ export default {
                 placeholder: `Optional role reward for day ${day}`,
               }),
             ),
-            row(
-              stringSelect({
-                id: customId('streakcfg', 'badge', String(day)),
-                placeholder: config.badgeId ? 'Change the streak badge' : 'Optional: badge for a 7 day streak',
-                options: [
-                  { label: 'No badge', value: 'none', default: !config.badgeId },
-                  ...badges.slice(0, 24).map((entry) => ({
-                    label: truncate(entry.label, 100),
-                    value: entry.id,
-                    description: truncate(entry.requirement ?? 'Badge', 100),
-                    default: entry.id === config.badgeId,
-                  })),
-                ],
-              }),
-            ),
-            navRow({
-              backPanel: 'admin-hub',
-              extra: [
-                button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: icon('clock') }),
-              ],
-            }),
+            navRow({ backPanel: 'admin-hub' }),
           ];
 
     return { embeds: [embed], components: controls };

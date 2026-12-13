@@ -3,7 +3,7 @@ import { getDb } from '../db/index.js';
 import { createLogger } from '../core/logger.js';
 import { pruneHistory } from './history-service.js';
 import { pruneAnalytics } from './analytics-tracker.js';
-import { pruneLoginStreakRewards } from '../db/repositories/login-streak.js';
+import { pruneLoginStreakReminders, pruneLoginStreakRewards } from '../db/repositories/login-streak.js';
 import { pruneRewardDeliveryKeys } from '../db/repositories/reward-delivery.js';
 
 const log = createLogger('retention');
@@ -28,6 +28,8 @@ export function runRetention({ now = Date.now(), days = env.retentionDays } = {}
   // A streak grant is history after a year; the streak window is 60 days.
   const grantsRemoved = pruneLoginStreakRewards(now - 365 * 86_400_000);
   if (grantsRemoved > 0) log.info(`Retention: deleted ${grantsRemoved} old streak grant(s).`);
+  const remindersRemoved = pruneLoginStreakReminders(now - 365 * 86_400_000);
+  if (remindersRemoved > 0) log.info(`Retention: deleted ${remindersRemoved} old streak reminder(s).`);
   const keep = Math.max(0, Math.trunc(Number(days) || 0));
   if (keep === 0) return { skipped: true, deleted: {}, historyRemoved, keysRemoved, grantsRemoved };
 

@@ -1,7 +1,7 @@
 import { TextInputStyle } from 'discord.js';
 import { getGuildSettings, saveGuildSettings } from '../db/repositories/guilds.js';
 import { listBadges } from '../services/badge-service.js';
-import { loginStreakConfig, retryLoginStreakGrants } from '../services/login-streak-service.js';
+import { loginStreakConfig, payStuckLoginStreakGrant, retryLoginStreakGrants } from '../services/login-streak-service.js';
 import { customId, modal } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
 
@@ -38,7 +38,76 @@ export default {
     }
 
     if (action === 'tab') {
-      return ctx.panel('login-streak', { days, tab: ctx.args[2] === 'extras' ? 'extras' : 'main' });
+      const tab = ctx.args[2] === 'extras' || ctx.args[2] === 'failed' ? ctx.args[2] : 'main';
+      return ctx.panel('login-streak', { days, tab });
+    }
+
+    if (action === 'stuck') {
+      return ctx.panel('login-streak', { days, tab: 'failed', stuck: String(ctx.values?.[0] ?? '') });
+    }
+
+    if (action === 'paynow') {
+      const userId = String(ctx.args[2] ?? '');
+      const stuckDays = Number(ctx.args[3]) || 0;
+      const streakStart = String(ctx.args[4] ?? '');
+      if (!userId || !stuckDays || !streakStart) throw new ValidationError('Pick a stuck grant first.');
+      const result = await payStuckLoginStreakGrant(ctx.client, {
+        guildId: ctx.guildId,
+        userId,
+        milestone: stuckDays,
+        streakStart,
+      });
+      const missing = result?.pending ?? [];
+      return ctx.panel('login-streak', {
+        days,
+        tab: 'failed',
+        notice: missing.length
+          ? `Pay now left ${missing.join(', ')} unpaid. Check the log, then pay by hand.`
+          : 'The grant is paid. The player has the full reward now.',
+      });
+    }
+
+    if (action === 'retries') {
+      if (!ctx.isModal) {
+        return ctx.modal(
+          modal({
+            id: customId('login-streak', 'retries'),
+            title: 'Retry and reminder settings',
+            fields: [
+              {
+                id: 'attempts',
+                label: 'Tries before a grant is stuck (1-10)',
+                value: String(config.retryAttempts),
+                required: true,
+                maxLength: 2,
+              },
+              {
+                id: 'every',
+                label: 'Minutes between tries (1-60)',
+                value: String(config.retryEveryMinutes),
+                required: true,
+                maxLength: 2,
+              },
+              {
+                id: 'reminders',
+                label: 'Remind one day before (yes/no)',
+                value: config.remindersEnabled ? 'yes' : 'no',
+                required: true,
+                maxLength: 3,
+              },
+            ],
+          }),
+        );
+      }
+      const attempts = Math.max(1, Math.min(10, Math.trunc(Number(ctx.option('attempts')) || 5)));
+      const every = Math.max(1, Math.min(60, Math.trunc(Number(ctx.option('every')) || 5)));
+      const answer = String(ctx.option('reminders') ?? '').trim().toLowerCase();
+      const remindersEnabled = !['no', 'n', 'off', 'false'].includes(answer);
+      save({ retryAttempts: attempts, retryEveryMinutes: every, remindersEnabled });
+      return ctx.panel('login-streak', {
+        days,
+        notice: `A failed grant now gets ${attempts} tries, ${every} min apart. Reminders are ${remindersEnabled ? 'on' : 'off'}.`,
+      });
     }
 
     if (action === 'retry') {
@@ -64,13 +133,37 @@ export default {
                 required: true,
                 maxLength: 4,
               },
+              {
+                id: 'reset',
+                label: 'Day reset hour, 0-23',
+                value: String(config.resetHour ?? 0),
+                required: true,
+                maxLength: 2,
+              },
+              {
+                id: 'offset',
+                label: 'Server offset from UTC in minutes',
+                value: String(config.utcOffsetMinutes ?? 0),
+                required: true,
+                maxLength: 4,
+              },
             ],
           }),
         );
       }
       const minutes = Math.max(1, Math.min(1440, Number(ctx.option('minutes')) || 30));
-      save({ minutesPerDay: minutes });
-      return ctx.panel('login-streak', { days, notice: `A day now needs ${minutes} minutes on the server.` });
+      const resetHour = Math.max(0, Math.min(23, Math.trunc(Number(ctx.option('reset')) || 0)));
+      const utcOffsetMinutes = Math.max(-720, Math.min(840, Math.trunc(Number(ctx.option('offset')) || 0)));
+      save({ minutesPerDay: minutes, resetHour, utcOffsetMinutes });
+      const abs = Math.abs(utcOffsetMinutes);
+      const offsetText =
+        utcOffsetMinutes === 0
+          ? 'UTC'
+          : `UTC${utcOffsetMinutes < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+      return ctx.panel('login-streak', {
+        days,
+        notice: `A day now needs ${minutes} minutes and starts at ${String(resetHour).padStart(2, '0')}:00 ${offsetText}.`,
+      });
     }
 
     if (action === 'amount') {

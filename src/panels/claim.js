@@ -13,6 +13,12 @@ import { loginStreakConfig, loginStreakState } from '../services/login-streak-se
 
 const DAY_MS = 86_400_000;
 
+/** "12 h 5 min", or "45 min" for a short stay. */
+const playtimeLabel = (minutes) => {
+  const value = Math.max(0, Math.trunc(Number(minutes) || 0));
+  return value >= 60 ? `${Math.floor(value / 60)} h ${value % 60} min` : `${value} min`;
+};
+
 const describeReward = (reward) =>
   [
     Number(reward?.coins) > 0 ? `🪙 ${formatCoins(Number(reward.coins))}` : null,
@@ -76,6 +82,8 @@ export default {
 
     const loginConfig = loginStreakConfig(settings);
     const login = loginConfig.enabled ? loginStreakState(ctx.guildId, ctx.userId, { config: loginConfig }) : null;
+    // Oldest day on the left, today on the right: one mark per day.
+    const loginDays = login ? login.days.slice(0, 7).reverse().map((day) => (day.counted ? '✅' : '◻️')).join(' ') : null;
 
     const lifetime = countDailyClaims(ctx.guildId, ctx.userId);
     const milestoneTrack = CLAIM_MILESTONES.map((entry) => `${lifetime >= entry.at ? '✅' : '◻️'} ${Math.min(lifetime, entry.at)}/${entry.at}`).join(' · ');
@@ -130,9 +138,9 @@ export default {
           ? [
               {
                 name: 'Login streak',
-                value: `${login.streak} day${login.streak === 1 ? '' : 's'} · today ${login.todayMinutes}/${login.minutesPerDay} min${
+                value: `${login.streak} day${login.streak === 1 ? '' : 's'} · today ${login.todayMinutes}/${login.minutesPerDay} min · total ${playtimeLabel(login.totalMinutes)}${
                   login.nextMilestone ? ` · next reward at ${login.nextMilestone.days} days` : ' · every milestone reached'
-                }`,
+                }\n${loginDays} · oldest to today`,
                 inline: true,
               },
             ]

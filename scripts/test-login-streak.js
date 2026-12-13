@@ -4,10 +4,13 @@ import { initDatabase, closeDatabase, getDb } from '../src/db/index.js';
 import { getGuildSettings, saveGuildSettings } from '../src/db/repositories/guilds.js';
 import { closeSession, openSession } from '../src/db/repositories/sessions.js';
 import {
+  claimLoginStreakReminder,
+  claimLoginStreakReward,
   countLoginStreakRewards,
   countPendingLoginStreakRewards,
   listStuckLoginStreakRewards,
   markLoginStreakRewardAlerted,
+  pruneLoginStreakReminders,
   pruneLoginStreakRewards,
 } from '../src/db/repositories/login-streak.js';
 import { listBadges } from '../src/services/badge-service.js';
@@ -17,8 +20,12 @@ import {
   loginStreakConfig,
   loginStreakState,
   minutesOnDay,
+  nextDayStart,
   normalizeLoginMilestones,
+  payStuckLoginStreakGrant,
   retryLoginStreakGrants,
+  runLoginStreakSweep,
+  totalSessionMinutes,
 } from '../src/services/login-streak-service.js';
 import loginPanel from '../src/panels/login-streak.js';
 import loginComponent from '../src/components/login-streak.js';
@@ -76,6 +83,8 @@ export async function testLoginStreak() {
         login: {
           enabled: true,
           minutesPerDay: 30,
+          retryAttempts: 5,
+          retryEveryMinutes: 1,
           milestones: [
             { days: 7, currency: 'coins', amount: 500, kit: 'Starter', roleId: 'role-1', badgeId: badge.id },
             { days: 14, currency: 'coins', amount: 1_000, kit: null, roleId: null, badgeId: null },
@@ -91,6 +100,9 @@ export async function testLoginStreak() {
   ok(config.enabled, 'the login streak is not on');
   is(config.minutesPerDay, 30, 'the minutes per day are wrong');
   is(config.milestones.map((entry) => entry.days), [7, 14, 30], 'the milestone presets are wrong');
+  is(config.retryAttempts, 5, 'the retry count is wrong');
+  is(config.retryEveryMinutes, 1, 'the retry window is wrong');
+  ok(config.remindersEnabled, 'reminders are off by default');
 
   // --- minutes and streak ------------------------------------------------
   for (let offset = 0; offset < 7; offset += 1) playDay(GUILD, USER, 'LoginPlayer', offset, 60);
@@ -99,6 +111,10 @@ export async function testLoginStreak() {
   const state = loginStreakState(GUILD, USER, { now: NOW, config });
   is(state.streak, 7, 'seven days on the server did not make a 7 day streak');
   ok(state.countedToday, 'today did not count');
+  is(state.totalMinutes, 420, 'the total playtime is wrong');
+  is(totalSessionMinutes(GUILD, USER, NOW), 420, 'the total playtime helper is wrong');
+  ok(nextDayStart(NOW, config) > NOW, 'the next day start is not in the future');
+  is(nextDayStart(NOW, config) - NOW, 12 * 3_600_000, 'the next day start is wrong');
   is(state.streakStart, dayKey(NOW - 6 * DAY), 'the streak start day is wrong');
   is(state.nextMilestone?.days, 14, 'the next milestone is wrong');
 
@@ -212,11 +228,200 @@ export async function testLoginStreak() {
   ok(safe[0].delivered.includes('currency'), 'the safe retry did not mark the paid currency as done');
   is(safe[0].pending.length, 0, 'the safe retry left a part pending');
 
+  // --- pay now ------------------------------------------------------------
+  claimLoginStreakReward({
+    guildId: GUILD,
+    userId: 'paynow-user',
+    milestone: 7,
+    streakStart: '2026-12-07',
+    at: NOW,
+    payload: { days: 7, amount: 250, kit: null, roleId: null, badgeId: null },
+    pending: ['currency'],
+  });
+  getDb()
+    .prepare("UPDATE login_streak_rewards SET attempts = 5 WHERE guild_id = ? AND user_id = 'paynow-user'")
+    .run(GUILD);
+  const beforePay = balances(GUILD, 'paynow-user').wallet;
+  const paid = await payStuckLoginStreakGrant(null, {
+    guildId: GUILD,
+    userId: 'paynow-user',
+    milestone: 7,
+    streakStart: '2026-12-07',
+    now: NOW,
+  });
+  ok(paid.delivered.includes('currency'), 'pay now did not pay the stuck currency');
+  is(balances(GUILD, 'paynow-user').wallet, beforePay + 250, 'pay now credited the wrong amount');
+  await payStuckLoginStreakGrant(null, {
+    guildId: GUILD,
+    userId: 'paynow-user',
+    milestone: 7,
+    streakStart: '2026-12-07',
+    now: NOW,
+  });
+  is(balances(GUILD, 'paynow-user').wallet, beforePay + 250, 'pay now paid the same grant twice');
+
+  // A second row stays stuck, so the failed screen has a picker.
+  claimLoginStreakReward({
+    guildId: GUILD,
+    userId: 'stuck-two',
+    milestone: 7,
+    streakStart: '2026-12-07',
+    at: NOW,
+    payload: { days: 7, amount: 100, kit: null, roleId: null, badgeId: null },
+    pending: ['currency'],
+  });
+  getDb()
+    .prepare("UPDATE login_streak_rewards SET attempts = 5 WHERE guild_id = ? AND user_id = 'stuck-two'")
+    .run(GUILD);
+
   // A free kit with the same key is added once, not twice.
   await provideKit({ guildId: GUILD, userId: 'kit-safe', kit: { name: 'SafeKit', price: 0 }, dedupeKey: 'test-kit-safe' });
   await provideKit({ guildId: GUILD, userId: 'kit-safe', kit: { name: 'SafeKit', price: 0 }, dedupeKey: 'test-kit-safe' });
   const safeKit = listItems(GUILD, 'kit-safe').find((item) => item.item_key === 'kit:SafeKit');
   is(safeKit?.quantity, 1, 'a repeated free kit was added twice');
+
+  // --- reset hour ---------------------------------------------------------
+  const RESET_GUILD = 'login-streak-reset';
+  const resetSettings = getGuildSettings(RESET_GUILD);
+  saveGuildSettings(
+    RESET_GUILD,
+    {
+      streak: {
+        ...resetSettings.streak,
+        login: {
+          enabled: true,
+          minutesPerDay: 30,
+          resetHour: 6,
+          milestones: [{ days: 7, currency: null, amount: 100, kit: null, roleId: null, badgeId: null }],
+        },
+      },
+    },
+    { actorId: 'admin' },
+  );
+  const resetConfig = loginStreakConfig(getGuildSettings(RESET_GUILD));
+  is(resetConfig.resetHour, 6, 'the reset hour was not saved');
+  is(
+    dayKey(Date.parse('2026-12-13T03:00:00.000Z'), 6),
+    '2026-12-12',
+    'the reset hour did not move an early session to the day before',
+  );
+  openSession({
+    guildId: RESET_GUILD,
+    serverId: 'srv-login',
+    gamertag: 'ResetPlayer',
+    userId: 'reset-user',
+    startedAt: Date.parse('2026-12-13T03:00:00.000Z'),
+  });
+  closeSession({ guildId: RESET_GUILD, gamertag: 'ResetPlayer', endedAt: Date.parse('2026-12-13T04:00:00.000Z') });
+  is(
+    minutesOnDay(RESET_GUILD, 'reset-user', '2026-12-12', NOW, 6),
+    60,
+    'the minutes before the reset hour are on the wrong day',
+  );
+  const resetState = loginStreakState(RESET_GUILD, 'reset-user', { now: NOW, config: resetConfig });
+  is(resetState.todayMinutes, 0, 'a session before the reset hour counted for the new day');
+  is(resetState.streak, 1, 'the day before the reset hour did not count');
+
+  // --- server offset ------------------------------------------------------
+  const OFFSET_GUILD = 'login-streak-offset';
+  const offsetSettings = getGuildSettings(OFFSET_GUILD);
+  saveGuildSettings(
+    OFFSET_GUILD,
+    {
+      streak: {
+        ...offsetSettings.streak,
+        login: {
+          enabled: true,
+          minutesPerDay: 30,
+          utcOffsetMinutes: 330,
+          milestones: [{ days: 7, currency: null, amount: 100, kit: null, roleId: null, badgeId: null }],
+        },
+      },
+    },
+    { actorId: 'admin' },
+  );
+  const offsetConfig = loginStreakConfig(getGuildSettings(OFFSET_GUILD));
+  is(offsetConfig.utcOffsetMinutes, 330, 'the server offset was not saved');
+  is(
+    dayKey(Date.parse('2026-12-12T20:00:00.000Z'), 0, 330),
+    '2026-12-13',
+    'the server offset did not move an evening session to the next day',
+  );
+  openSession({
+    guildId: OFFSET_GUILD,
+    serverId: 'srv-login',
+    gamertag: 'OffsetPlayer',
+    userId: 'offset-user',
+    startedAt: Date.parse('2026-12-12T20:00:00.000Z'),
+  });
+  closeSession({ guildId: OFFSET_GUILD, gamertag: 'OffsetPlayer', endedAt: Date.parse('2026-12-12T21:00:00.000Z') });
+  is(
+    minutesOnDay(OFFSET_GUILD, 'offset-user', '2026-12-13', NOW, 0, 330),
+    60,
+    'the offset minutes are not on the server day',
+  );
+  is(
+    minutesOnDay(OFFSET_GUILD, 'offset-user', '2026-12-12', NOW, 0, 330),
+    0,
+    'the offset minutes still count on the UTC day',
+  );
+  const offsetState = loginStreakState(OFFSET_GUILD, 'offset-user', { now: NOW, config: offsetConfig });
+  ok(offsetState.countedToday, 'the server offset day did not count');
+
+  // --- one day reminder ---------------------------------------------------
+  const REMIND_GUILD = 'login-streak-remind';
+  const remindSettings = getGuildSettings(REMIND_GUILD);
+  saveGuildSettings(
+    REMIND_GUILD,
+    {
+      streak: {
+        ...remindSettings.streak,
+        login: {
+          enabled: true,
+          minutesPerDay: 30,
+          milestones: [{ days: 7, currency: 'coins', amount: 100, kit: null, roleId: null, badgeId: null }],
+        },
+      },
+    },
+    { actorId: 'admin' },
+  );
+  for (let offset = 0; offset < 6; offset += 1) playDay(REMIND_GUILD, 'remind-user', 'RemindPlayer', offset, 60);
+  const dms = [];
+  const remindClient = {
+    guilds: {
+      cache: new Map([
+        [
+          REMIND_GUILD,
+          { id: REMIND_GUILD, name: 'Reminder server', members: { fetch: async () => member } },
+        ],
+      ]),
+    },
+    users: {
+      fetch: async (id) => ({
+        send: async (payload) => {
+          dms.push({ id, payload });
+          return { id: 'dm' };
+        },
+      }),
+    },
+  };
+  const swept = await runLoginStreakSweep(remindClient, { now: NOW });
+  ok(swept.some((entry) => entry.reminder === 7), 'the one day reminder was not sent');
+  is(dms.length, 1, 'the reminder sent the wrong number of messages');
+  ok(JSON.stringify(dms[0].payload).includes('7 day'), 'the reminder does not name the milestone');
+  await runLoginStreakSweep(remindClient, { now: NOW + 60_000 });
+  is(dms.length, 1, 'the same reminder was sent twice');
+  ok(
+    claimLoginStreakReminder({
+      guildId: REMIND_GUILD,
+      userId: 'remind-user',
+      milestone: 14,
+      streakStart: dayKey(NOW - 5 * DAY),
+      at: NOW,
+    }),
+    'a new reminder key was refused',
+  );
+  ok(pruneLoginStreakReminders(NOW + 1) >= 2, 'old reminders were not pruned');
 
   // --- stuck alerts and old grants ----------------------------------------
   getDb()
@@ -266,9 +471,23 @@ export async function testLoginStreak() {
   ok(panelText.includes('30 min'), 'the panel does not show the time per day');
   ok(panelText.includes('login-streak:minutes'), 'the panel has no time button');
   ok(panelText.includes('login-streak:tab'), 'the panel has no role and badge tab');
-  ok(panelText.includes('Retry failed grants'), 'the panel has no retry button');
+  ok(panelText.includes('Retry'), 'the panel has no retry button');
   ok(panelText.includes('login-streak:retry'), 'the retry button has no action');
+  ok(panelText.includes('Login streak'), 'the panel has no tab label');
+  ok(panelText.includes('login-streak:retries'), 'the panel has no retry settings button');
+  ok(panelText.includes('login-streak:tab'), 'the panel has no failed tab button');
+  ok(panelText.includes('UTC'), 'the panel does not show the time zone');
   is(payloadLimitIssues(panel, 'login streak'), [], 'the login streak panel breaks a Discord limit');
+
+  const failedPanel = await loginPanel.render({
+    ctx: { guildId: GUILD, guild: { id: GUILD } },
+    params: { days: 7, tab: 'failed' },
+  });
+  const failedText = JSON.stringify(failedPanel);
+  ok(failedText.includes('login-streak:stuck'), 'the failed screen has no stuck grant picker');
+  ok(failedText.includes('Pay now'), 'the failed screen has no pay now button');
+  ok(failedText.includes('Retry all'), 'the failed screen has no retry all button');
+  is(payloadLimitIssues(failedPanel, 'login streak failed'), [], 'the failed screen breaks a Discord limit');
 
   const extrasPanel = await loginPanel.render({
     ctx: { guildId: GUILD, guild: { id: GUILD } },
@@ -290,8 +509,35 @@ export async function testLoginStreak() {
     modal: async (builder) => ({ modal: builder }),
   };
 
-  await loginComponent.execute({ ...ctx, args: ['minutes'], isModal: true, option: () => '45' });
+  await loginComponent.execute({
+    ...ctx,
+    args: ['minutes'],
+    isModal: true,
+    option: (name) => (name === 'reset' ? '6' : name === 'offset' ? '330' : '45'),
+  });
   is(getGuildSettings(GUILD).streak.login.minutesPerDay, 45, 'the time per day was not saved');
+  is(getGuildSettings(GUILD).streak.login.resetHour, 6, 'the reset hour was not saved');
+  is(getGuildSettings(GUILD).streak.login.utcOffsetMinutes, 330, 'the server offset was not saved');
+
+  await loginComponent.execute({
+    ...ctx,
+    args: ['retries'],
+    isModal: true,
+    option: (name) => (name === 'attempts' ? '7' : name === 'every' ? '9' : 'no'),
+  });
+  is(getGuildSettings(GUILD).streak.login.retryAttempts, 7, 'the retry count was not saved');
+  is(getGuildSettings(GUILD).streak.login.retryEveryMinutes, 9, 'the retry window was not saved');
+  is(getGuildSettings(GUILD).streak.login.remindersEnabled, false, 'the reminder switch was not saved');
+
+  const paynowResult = await loginComponent.execute({
+    ...ctx,
+    args: ['paynow', '7', 'paynow-user', '7', '2026-12-07'],
+  });
+  is(
+    paynowResult.params.notice,
+    'The grant is paid. The player has the full reward now.',
+    'pay now did not report a paid grant',
+  );
 
   await loginComponent.execute({ ...ctx, args: ['amount', '7'], isModal: true, option: () => '750' });
   is(getGuildSettings(GUILD).streak.login.milestones[0].amount, 750, 'the amount was not saved');

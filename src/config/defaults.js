@@ -87,6 +87,15 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     login: {
       enabled: false,
       minutesPerDay: 30,
+      // UTC hour when a new streak day starts. 0 is midnight UTC.
+      resetHour: 0,
+      // Server time offset from UTC, in minutes. +05:30 is 330.
+      utcOffsetMinutes: 0,
+      // How many times a failed grant is retried, and how long to wait.
+      retryAttempts: 5,
+      retryEveryMinutes: 5,
+      // Send a direct message one day before a milestone.
+      remindersEnabled: true,
       milestones: [
         { days: 7, currency: null, amount: 500, kit: null, roleId: null, badgeId: null },
         { days: 14, currency: null, amount: 1_000, kit: null, roleId: null, badgeId: null },
@@ -524,8 +533,12 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   },
 
   checkout: {
-    // Paid plans. Checkout happens on the owner's Tip4Serv store; the signed
-    // webhook applies the plan to the purchasing guild automatically.
+    // Paid plans. The usual flow is manual: the buyer pays the owner on Cash
+    // App, then staff give the plan role and a licence key by hand.
+    cashAppTag: '',
+    paymentNote: '',
+    // Optional: a Tip4Serv store and its signed webhook can still apply a plan
+    // to the buying guild automatically.
     // proUrl/tip4servProductId remain as the Pro monthly fallback for stores
     // configured before Max and annual billing existed.
     enabled: true,

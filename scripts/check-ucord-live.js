@@ -137,7 +137,17 @@ for (const rule of UCORD_AUTOMATION_RULES) {
 
 console.log('\nLogin streak (as the staff Login streak panel shows it)');
 const streak = loginStreakConfig(settings);
-console.log(`  ${streak.enabled ? 'on ' : 'off'}  a day needs ${streak.minutesPerDay} min on the server`);
+const offsetAbs = Math.abs(streak.utcOffsetMinutes);
+const streakZone =
+  streak.utcOffsetMinutes === 0
+    ? 'UTC'
+    : `UTC${streak.utcOffsetMinutes < 0 ? '-' : '+'}${String(Math.floor(offsetAbs / 60)).padStart(2, '0')}:${String(offsetAbs % 60).padStart(2, '0')}`;
+console.log(
+  `  ${streak.enabled ? 'on ' : 'off'}  a day needs ${streak.minutesPerDay} min · resets at ${String(streak.resetHour).padStart(2, '0')}:00 ${streakZone}`,
+);
+console.log(
+  `  retries ${streak.retryAttempts} × ${streak.retryEveryMinutes} min · reminders ${streak.remindersEnabled ? 'on' : 'off'}`,
+);
 for (const entry of streak.milestones) {
   const reward =
     [

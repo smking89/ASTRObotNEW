@@ -129,7 +129,7 @@ export default {
       const badge = value && value !== 'none' ? listBadges(ctx.guildId).find((entry) => entry.id === value) : null;
       if (value && value !== 'none' && !badge) throw new ValidationError('That badge no longer exists.');
       save({ badgeId: badge?.id ?? null });
-      return ctx.panel('streak-admin', { day });
+      return ctx.panel('streak-admin', { day, tab: 'access' });
     }
 
     return ctx.panel('streak-admin', { day });

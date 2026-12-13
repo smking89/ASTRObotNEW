@@ -75,7 +75,10 @@ export function recordLoginStreakDelivery({
  * Rows with a part still to pay. A row waits at least a minute between
  * attempts and stops after five, so a broken reward cannot loop forever.
  */
-export function listPendingLoginStreakRewards(guildId, { now = Date.now(), limit = 25, maxAttempts = MAX_ATTEMPTS } = {}) {
+export function listPendingLoginStreakRewards(
+  guildId,
+  { now = Date.now(), limit = 25, maxAttempts = MAX_ATTEMPTS, retryAfterMs = 60_000 } = {},
+) {
   return getDb()
     .prepare(
       `SELECT * FROM login_streak_rewards
@@ -86,7 +89,7 @@ export function listPendingLoginStreakRewards(guildId, { now = Date.now(), limit
     .all(
       String(guildId),
       Number(maxAttempts),
-      Number(now) - 60_000,
+      Number(now) - Math.max(0, Number(retryAfterMs) || 0),
       Math.max(1, Math.min(100, Number(limit) || 25)),
     );
 }
@@ -119,6 +122,48 @@ export function listStuckLoginStreakRewards(maxAttempts = MAX_ATTEMPTS, limit = 
         ORDER BY granted_at ASC LIMIT ?`,
     )
     .all(Number(maxAttempts), Math.max(1, Math.min(50, Number(limit) || 20)));
+}
+
+/**
+ * Candidates for a staff alert, before the per-server attempt limit is known.
+ * The caller filters each row against that server's setting.
+ */
+export function listAlertableLoginStreakRewards(limit = 200) {
+  return getDb()
+    .prepare(
+      `SELECT * FROM login_streak_rewards
+        WHERE completed_at IS NULL AND pending != '[]' AND attempts >= 1 AND alerted_at IS NULL
+        ORDER BY granted_at ASC LIMIT ?`,
+    )
+    .all(Math.max(1, Math.min(200, Number(limit) || 200)));
+}
+
+/** One grant row, by its full key. */
+export function getLoginStreakReward({ guildId, userId, milestone, streakStart }) {
+  return (
+    getDb()
+      .prepare(
+        `SELECT * FROM login_streak_rewards
+          WHERE guild_id = ? AND user_id = ? AND milestone = ? AND streak_start = ?`,
+      )
+      .get(String(guildId), String(userId), Number(milestone), String(streakStart)) ?? null
+  );
+}
+
+/** Marks a reminder as sent. False means it was already sent. */
+export function claimLoginStreakReminder({ guildId, userId, milestone, streakStart, at = Date.now() }) {
+  const info = getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO login_streak_reminders (guild_id, user_id, milestone, streak_start, sent_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .run(String(guildId), String(userId), Number(milestone), String(streakStart), Number(at) || Date.now());
+  return Number(info.changes ?? 0) > 0;
+}
+
+export function pruneLoginStreakReminders(before = Date.now() - 365 * 86_400_000) {
+  const info = getDb().prepare('DELETE FROM login_streak_reminders WHERE sent_at < ?').run(Number(before));
+  return Number(info.changes ?? 0);
 }
 
 export function markLoginStreakRewardAlerted({ guildId, userId, milestone, streakStart, at = Date.now() }) {

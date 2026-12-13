@@ -20,8 +20,16 @@ export default {
     const trial = trialForGuild(ctx.guildId);
 
     const open = config.enabled !== false;
+    const cashTag = String(config.cashAppTag ?? '').trim().replace(/^\$+/, '');
+    const cashUrl = cashTag ? `https://cash.app/$${cashTag}` : null;
+    // The manual flow lives here: the owner pays, then staff hand out the role
+    // and a licence key. Only staff may issue the key.
+    const isAdmin =
+      Boolean(ctx.guild?.ownerId && ctx.guild.ownerId === ctx.userId) ||
+      Boolean(ctx.member?.permissions?.has?.('Administrator'));
     const purchaseButtons = [];
     if (open) {
+      if (cashUrl) purchaseButtons.push(linkButton({ label: 'Pay on Cash App', url: cashUrl, emoji: '💵' }));
       const proMonthly = config.proMonthlyUrl || config.proUrl;
       if (proMonthly) purchaseButtons.push(linkButton({ label: 'Pro monthly · $12', url: proMonthly, emoji: '⭐' }));
       if (config.proYearlyUrl) purchaseButtons.push(linkButton({ label: 'Pro yearly · $120', url: config.proYearlyUrl, emoji: '📅' }));
@@ -72,8 +80,18 @@ export default {
         inline: false,
       },
       {
+        name: 'How to pay',
+        value:
+          (cashTag
+            ? `Pay **${PLAN_CATALOG.pro.priceLabels.monthly}** or **${PLAN_CATALOG.pro.priceLabels.yearly}** for Pro, or **${PLAN_CATALOG.max.priceLabels.monthly}** or **${PLAN_CATALOG.max.priceLabels.yearly}** for Max, to **$${cashTag}** on Cash App. Put your Discord name in the note.`
+            : 'Ask staff for the payment link before you pay.') +
+          (config.paymentNote ? `\n${config.paymentNote}` : ''),
+        inline: false,
+      },
+      {
         name: 'Delivery',
-        value: 'Purchases are verified by the signed Tip4Serv webhook and applied to this guild automatically.',
+        value:
+          'A person delivers your plan. After you pay, open a ticket with the receipt. Staff give you the plan role and a licence key. Run `/license activate <key>` to unlock the plan on your account, then `/plan` to attach this server.',
         inline: false,
       },
     ];
@@ -96,6 +114,14 @@ export default {
     const rows = [];
     if (purchaseButtons.length > 0) rows.push(row(...purchaseButtons.slice(0, 5)));
     if (purchaseButtons.length > 5) rows.push(row(...purchaseButtons.slice(5)));
+
+    if (isAdmin && open) {
+      rows.push(
+        row(
+          button({ id: customId('checkout', 'issue'), label: 'Give licence', emoji: '🔑' }),
+        ),
+      );
+    }
 
     const trialAvailable = !trial && plan.id === 'basic' && open;
     if (trialAvailable) {

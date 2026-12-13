@@ -3211,7 +3211,7 @@ async function main() {
   // states too, so a select mixed with a button cannot slip past the check.
   const PANEL_PARAM_VARIANTS = {
     automations: [{ rule: 'killstreak' }],
-    'login-streak': [{ days: '7', tab: 'extras' }],
+    'login-streak': [{ days: '7', tab: 'extras' }, { days: '7', tab: 'failed' }],
     'quick-config': [{ preview: 'balanced' }],
     plan: [{ transferPicker: true }],
     'streak-admin': [{ day: '3', tab: 'access' }],

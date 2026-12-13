@@ -1,13 +1,18 @@
 import { getDb, transaction } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import {
+  claimLoginStreakReminder,
   claimLoginStreakReward,
+  getLoginStreakReward,
+  listAlertableLoginStreakRewards,
   listPendingLoginStreakRewards,
-  listStuckLoginStreakRewards,
   markLoginStreakRewardAlerted,
   recordLoginStreakDelivery,
 } from '../db/repositories/login-streak.js';
+import { openDelivery, closeDelivery } from './delivery-log.js';
 import { sendStaffAlert } from './staff-alerts.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { COLORS } from '../config/constants.js';
 import { credit } from './economy-service.js';
 import { provideKit } from './kit-service.js';
 import { awardBadge } from './badge-service.js';
@@ -22,7 +27,7 @@ const log = createLogger('login-streak');
  * A day counts when a linked player spent at least `minutesPerDay` on a
  * connected server that day. The minutes come from the join and leave sessions
  * the RCON reader already stores, so nothing is guessed and no new tracking
- * loop is needed. Days are UTC days.
+ * loop is needed. Days start at the reset hour the owner sets, in UTC.
  *
  * Milestones are 7, 14 and 30 days by default. Each one pays what the server
  * owner set: a currency amount, a kit, a Discord role and a badge.
@@ -32,17 +37,35 @@ const DAY_MS = 86_400_000;
 const MAX_DAYS = 60;
 const MAX_AMOUNT = 100_000_000;
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, Math.trunc(Number(value) || 0)));
+
 export const LOGIN_STREAK_PRESETS = Object.freeze([7, 14, 30]);
 
-export function dayKey(at) {
-  return new Date(Number(at)).toISOString().slice(0, 10);
+/**
+ * The streak day that holds this time. The reset hour moves the day boundary
+ * and the offset moves it to the server's own clock. Defaults are plain UTC.
+ */
+export function dayKey(at, resetHour = 0, offsetMinutes = 0) {
+  const shifted =
+    Number(at) + clamp(offsetMinutes, -720, 840) * 60_000 - clamp(resetHour, 0, 23) * 3_600_000;
+  return new Date(shifted).toISOString().slice(0, 10);
 }
 
-function dayStart(key) {
-  return Date.parse(`${key}T00:00:00.000Z`);
+function dayStart(key, resetHour = 0, offsetMinutes = 0) {
+  return (
+    Date.parse(`${key}T00:00:00.000Z`) +
+    clamp(resetHour, 0, 23) * 3_600_000 -
+    clamp(offsetMinutes, -720, 840) * 60_000
+  );
 }
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, Math.trunc(Number(value) || 0)));
+/** The moment the next streak day starts. */
+export function nextDayStart(now = Date.now(), config = {}) {
+  const resetHour = config.resetHour ?? 0;
+  const offsetMinutes = config.utcOffsetMinutes ?? 0;
+  const key = dayKey(now, resetHour, offsetMinutes);
+  return dayStart(key, resetHour, offsetMinutes) + DAY_MS;
+}
 
 /** One milestone, cleaned. A bad field falls back to "nothing". */
 export function normalizeLoginMilestone(entry) {
@@ -78,6 +101,11 @@ export function loginStreakConfig(settings) {
   return {
     enabled: stored.enabled === true,
     minutesPerDay: clamp(stored.minutesPerDay ?? 30, 1, 1440),
+    resetHour: clamp(stored.resetHour ?? 0, 0, 23),
+    utcOffsetMinutes: clamp(stored.utcOffsetMinutes ?? 0, -720, 840),
+    retryAttempts: clamp(stored.retryAttempts ?? 5, 1, 10),
+    retryEveryMinutes: clamp(stored.retryEveryMinutes ?? 5, 1, 60),
+    remindersEnabled: stored.remindersEnabled !== false,
     milestones: milestones.length
       ? milestones
       : LOGIN_STREAK_PRESETS.map((days) => normalizeLoginMilestone({ days })),
@@ -106,11 +134,22 @@ function minutesInRange(rows, start, end, now) {
   return Math.floor(ms / 60_000);
 }
 
-/** Minutes on the server for one player on one UTC day, from sessions. */
-export function minutesOnDay(guildId, userId, key, now = Date.now()) {
-  const start = dayStart(key);
+/** Minutes on the server for one player on one streak day, from sessions. */
+export function minutesOnDay(guildId, userId, key, now = Date.now(), resetHour = 0, offsetMinutes = 0) {
+  const start = dayStart(key, resetHour, offsetMinutes);
   const rows = sessionRows(guildId, userId, start, start + DAY_MS, now);
   return minutesInRange(rows, start, start + DAY_MS, now);
+}
+
+/** Every minute this player spent on the server, since the first session. */
+export function totalSessionMinutes(guildId, userId, now = Date.now()) {
+  const row = getDb()
+    .prepare(
+      `SELECT COALESCE(SUM(COALESCE(ended_at, ?) - started_at), 0) AS ms
+        FROM player_sessions WHERE guild_id = ? AND user_id = ?`,
+    )
+    .get(Number(now), String(guildId), String(userId));
+  return Math.max(0, Math.floor(Number(row?.ms ?? 0) / 60_000));
 }
 
 /**
@@ -120,18 +159,20 @@ export function minutesOnDay(guildId, userId, key, now = Date.now()) {
 export function loginStreakState(guildId, userId, { now = Date.now(), config = null } = {}) {
   const settings = config ? null : getGuildSettings(guildId);
   const active = config ?? loginStreakConfig(settings);
-  const today = dayKey(now);
+  const resetHour = active.resetHour ?? 0;
+  const offsetMinutes = active.utcOffsetMinutes ?? 0;
+  const today = dayKey(now, resetHour, offsetMinutes);
   const days = [];
   let streak = 0;
   let streakStart = null;
 
   // One query for the whole window, then the days are cut in memory.
-  const windowStart = dayStart(today) - (MAX_DAYS - 1) * DAY_MS;
+  const windowStart = dayStart(today, resetHour, offsetMinutes) - (MAX_DAYS - 1) * DAY_MS;
   const rows = sessionRows(guildId, userId, windowStart, now, now);
 
   for (let index = 0; index < MAX_DAYS; index += 1) {
-    const start = dayStart(today) - index * DAY_MS;
-    const key = dayKey(start);
+    const start = dayStart(today, resetHour, offsetMinutes) - index * DAY_MS;
+    const key = dayKey(start, resetHour, offsetMinutes);
     const minutes = minutesInRange(rows, start, start + DAY_MS, now);
     const counted = minutes >= active.minutesPerDay;
     days.push({ day: key, minutes, counted });
@@ -151,6 +192,7 @@ export function loginStreakState(guildId, userId, { now = Date.now(), config = n
     minutesPerDay: active.minutesPerDay,
     streak,
     streakStart,
+    totalMinutes: totalSessionMinutes(guildId, userId, now),
     todayMinutes: todayRow?.minutes ?? 0,
     countedToday: Boolean(todayRow?.counted),
     days,
@@ -293,63 +335,76 @@ export async function grantLoginStreakRewards({ guildId, userId, member = null, 
   return { granted, state };
 }
 
+/** Pays one stored grant row. Returns the outcome, or null for a bad row. */
+async function payLoginStreakRow(client, guildId, row, now) {
+  let milestone = null;
+  try {
+    milestone = normalizeLoginMilestone(JSON.parse(row.payload || '{}'));
+  } catch {
+    milestone = null;
+  }
+  if (!milestone?.days) {
+    // A row without a readable payload cannot be retried. Close it.
+    recordLoginStreakDelivery({
+      guildId,
+      userId: row.user_id,
+      milestone: row.milestone,
+      streakStart: row.streak_start,
+      delivered: parseParts(row.delivered),
+      pending: [],
+      at: now,
+    });
+    return null;
+  }
+
+  const deliveredParts = parseParts(row.delivered);
+  let member = null;
+  // A role that was not delivered needs the member, even when the stored
+  // pending list lost it (a crash can leave that list behind).
+  if (milestone.roleId && !deliveredParts.includes('role')) {
+    const guild = client?.guilds?.cache?.get?.(guildId) ?? (await client?.guilds?.fetch?.(guildId).catch(() => null));
+    member = await guild?.members?.fetch?.(row.user_id).catch(() => null);
+  }
+
+  const outcome = await deliverMilestoneParts({
+    guildId,
+    userId: row.user_id,
+    milestone,
+    member,
+    delivered: deliveredParts,
+    streakStart: row.streak_start,
+  });
+  recordLoginStreakDelivery({
+    guildId,
+    userId: row.user_id,
+    milestone: row.milestone,
+    streakStart: row.streak_start,
+    delivered: outcome.delivered,
+    pending: outcome.pending,
+    at: now,
+  });
+  return { guildId, userId: row.user_id, milestone: row.milestone, ...outcome };
+}
+
 /**
- * Pays the parts that failed on an earlier grant. A role part waits for the
- * member. A row stops after five attempts, so a broken reward cannot loop.
+ * Pays the parts that failed on an earlier grant. The wait and the attempt
+ * limit come from the server's own settings.
  */
 export async function retryLoginStreakGrants(client, { guildId = null, now = Date.now(), limit = 25 } = {}) {
   const guildIds = guildId ? [String(guildId)] : [...(client?.guilds?.cache?.keys?.() ?? [])];
   const results = [];
 
   for (const id of guildIds) {
-    for (const row of listPendingLoginStreakRewards(id, { now, limit })) {
-      let milestone = null;
-      try {
-        milestone = normalizeLoginMilestone(JSON.parse(row.payload || '{}'));
-      } catch {
-        milestone = null;
-      }
-      if (!milestone?.days) {
-        // A row without a readable payload cannot be retried. Close it.
-        recordLoginStreakDelivery({
-          guildId: id,
-          userId: row.user_id,
-          milestone: row.milestone,
-          streakStart: row.streak_start,
-          delivered: parseParts(row.delivered),
-          pending: [],
-          at: now,
-        });
-        continue;
-      }
-
-      const deliveredParts = parseParts(row.delivered);
-      let member = null;
-      // A role that was not delivered needs the member, even when the stored
-      // pending list lost it (a crash can leave that list behind).
-      if (milestone.roleId && !deliveredParts.includes('role')) {
-        const guild = client?.guilds?.cache?.get?.(id) ?? (await client?.guilds?.fetch?.(id).catch(() => null));
-        member = await guild?.members?.fetch?.(row.user_id).catch(() => null);
-      }
-
-      const outcome = await deliverMilestoneParts({
-        guildId: id,
-        userId: row.user_id,
-        milestone,
-        member,
-        delivered: deliveredParts,
-        streakStart: row.streak_start,
-      });
-      recordLoginStreakDelivery({
-        guildId: id,
-        userId: row.user_id,
-        milestone: row.milestone,
-        streakStart: row.streak_start,
-        delivered: outcome.delivered,
-        pending: outcome.pending,
-        at: now,
-      });
-      results.push({ guildId: id, userId: row.user_id, milestone: row.milestone, ...outcome });
+    const config = loginStreakConfig(getGuildSettings(id));
+    const rows = listPendingLoginStreakRewards(id, {
+      now,
+      limit,
+      maxAttempts: config.retryAttempts,
+      retryAfterMs: config.retryEveryMinutes * 60_000,
+    });
+    for (const row of rows) {
+      const result = await payLoginStreakRow(client, id, row, now);
+      if (result) results.push(result);
     }
   }
 
@@ -357,34 +412,145 @@ export async function retryLoginStreakGrants(client, { guildId = null, now = Dat
 }
 
 /**
- * Reports grants that used every attempt. Each grant is reported once, so a
- * quiet sweep cannot repeat the alert every five minutes.
+ * Staff "Pay now": pays one stuck grant at once, without the attempt limit.
+ * The payment keys still stop a part from being paid twice.
+ */
+export async function payStuckLoginStreakGrant(
+  client,
+  { guildId, userId, milestone, streakStart, now = Date.now() } = {},
+) {
+  const row = getLoginStreakReward({ guildId, userId, milestone, streakStart });
+  if (!row) throw new Error('That grant no longer exists.');
+  if (row.completed_at) {
+    return { guildId, userId: row.user_id, milestone: row.milestone, delivered: parseParts(row.delivered), pending: [] };
+  }
+  return payLoginStreakRow(client, String(guildId), row, now);
+}
+
+/**
+ * Sends one alert to the server's staff log. Without a staff channel, the
+ * server owner gets a direct message. Returns true when one of them got it.
+ */
+async function alertGuildStaff(client, guildId, text) {
+  const guild = client?.guilds?.cache?.get?.(guildId) ?? (await client?.guilds?.fetch?.(guildId).catch(() => null));
+  if (!guild) return false;
+
+  const settings = getGuildSettings(guildId);
+  const staffRoleId = settings?.access?.staffRoleIds?.[0] ?? null;
+  const embed = buildEmbed({ title: 'Login streak reward stuck', description: text, color: COLORS.warning });
+
+  const channelId = settings?.channels?.modLog;
+  const channel = channelId ? await guild.channels?.fetch?.(channelId).catch(() => null) : null;
+  if (channel?.isTextBased?.()) {
+    const sent = await channel
+      .send({
+        content: staffRoleId ? `<@&${staffRoleId}>` : undefined,
+        embeds: [embed],
+        allowedMentions: { parse: [], roles: staffRoleId ? [staffRoleId] : [] },
+      })
+      .catch(() => null);
+    if (sent) return 'modLog';
+  }
+
+  const owner = await guild.fetchOwner?.().catch(() => null);
+  const sent = await owner?.send?.({ embeds: [embed] }).catch(() => null);
+  return sent ? 'owner' : null;
+}
+
+/**
+ * Reports grants that used every attempt to the server's own staff. Each grant
+ * is reported once, so a quiet sweep cannot repeat the alert every five minutes.
  */
 export async function alertStuckLoginStreakGrants(client, { now = Date.now(), limit = 20 } = {}) {
-  const rows = listStuckLoginStreakRewards(5, limit);
-  if (!rows.length) return 0;
+  const candidates = listAlertableLoginStreakRewards(limit * 10);
+  if (!candidates.length) return 0;
 
-  const lines = rows
-    .slice(0, 10)
-    .map((row) => `<@${row.user_id}> · ${row.milestone} days · waiting ${parseParts(row.pending).join(', ')}`);
-  const sent = await sendStaffAlert(client, {
-    title: 'Login streak reward stuck',
-    description:
-      `${rows.length} reward(s) stopped after five tries. Check the log, then pay the missing part by hand.\n` +
-      lines.join('\n'),
-  });
-  if (!sent) return 0;
+  const guildIds = new Set(candidates.map((row) => row.guild_id));
+  for (const id of client?.guilds?.cache?.keys?.() ?? []) guildIds.add(String(id));
 
-  for (const row of rows) {
-    markLoginStreakRewardAlerted({
-      guildId: row.guild_id,
-      userId: row.user_id,
-      milestone: row.milestone,
-      streakStart: row.streak_start,
-      at: now,
+  let reported = 0;
+  for (const guildId of guildIds) {
+    // Each server sets its own attempt limit, so the test is done here.
+    const config = loginStreakConfig(getGuildSettings(guildId));
+    const list = candidates
+      .filter((row) => row.guild_id === guildId && row.attempts >= config.retryAttempts)
+      .slice(0, limit);
+    if (!list.length) continue;
+
+    const lines = list
+      .slice(0, 10)
+      .map((row) => `<@${row.user_id}> · ${row.milestone} days · waiting ${parseParts(row.pending).join(', ')}`);
+    if (list.length > lines.length) lines.push(`… +${list.length - lines.length} more`);
+    const text =
+      `${list.length} reward(s) stopped after ${config.retryAttempts} tries. Check the log, then pay the missing part by hand.\n` +
+      lines.join('\n');
+
+    // The server staff are the first target. The bot owner is the last resort,
+    // so a server without a staff channel still reports the problem.
+    const route =
+      (await alertGuildStaff(client, guildId, text)) ||
+      ((await sendStaffAlert(client, { title: 'Login streak reward stuck', description: text })) ? 'bot-owner' : null);
+    if (!route) continue;
+
+    // The delivery log keeps a trail of the alert next to item and kit gifts.
+    const logId = openDelivery({
+      guildId,
+      userId: 'system',
+      kind: 'login_streak_alert',
+      target: route,
+      command: `Login streak: ${list.length} stuck grant(s)`,
     });
+    closeDelivery(logId, 'confirmed', 'sent to staff');
+
+    for (const row of list) {
+      markLoginStreakRewardAlerted({
+        guildId: row.guild_id,
+        userId: row.user_id,
+        milestone: row.milestone,
+        streakStart: row.streak_start,
+        at: now,
+      });
+    }
+    reported += list.length;
   }
-  return rows.length;
+
+  return reported;
+}
+
+/**
+ * One direct message the day before a milestone. The reminder row is claimed
+ * first, so a sweep cannot send the same reminder twice.
+ */
+async function remindOneDayBefore(client, guild, config, userId, state, now) {
+  if (!config.remindersEnabled) return 0;
+  const next = state.nextMilestone;
+  if (!next || !state.streakStart || next.days - state.streak !== 1) return 0;
+  if (
+    !claimLoginStreakReminder({
+      guildId: guild.id,
+      userId,
+      milestone: next.days,
+      streakStart: state.streakStart,
+      at: now,
+    })
+  ) {
+    return 0;
+  }
+
+  const user = await client?.users?.fetch?.(userId).catch(() => null);
+  const sent = await user
+    ?.send({
+      embeds: [
+        buildEmbed({
+          title: 'One day to go',
+          description: `You are one day from the **${next.days} day** login streak reward on **${guild.name}**. Spend ${config.minutesPerDay} min on the server today to keep the run.`,
+          color: COLORS.brand,
+          footer: guild.name,
+        }),
+      ],
+    })
+    .catch(() => null);
+  return sent ? next.days : 0;
 }
 
 /**
@@ -402,11 +568,19 @@ export async function runLoginStreakSweep(client, { now = Date.now() } = {}) {
         `SELECT DISTINCT user_id FROM player_sessions
           WHERE guild_id = ? AND user_id IS NOT NULL AND COALESCE(ended_at, ?) >= ?`,
       )
-      .all(guild.id, now, dayStart(dayKey(now)));
+      .all(
+        guild.id,
+        now,
+        dayStart(dayKey(now, config.resetHour, config.utcOffsetMinutes), config.resetHour, config.utcOffsetMinutes),
+      );
 
     for (const row of rows) {
       const state = loginStreakState(guild.id, row.user_id, { now, config });
       if (!state.countedToday) continue;
+
+      const reminded = await remindOneDayBefore(client, guild, config, row.user_id, state, now);
+      if (reminded) results.push({ guildId: guild.id, userId: row.user_id, reminder: reminded });
+
       if (!config.milestones.some((entry) => state.streak >= entry.days)) continue;
 
       const member = await guild.members.fetch(row.user_id).catch(() => null);
@@ -425,7 +599,7 @@ export function startLoginStreakLoop(client, { intervalMs = 5 * 60_000 } = {}) {
     running = true;
     try {
       const granted = await runLoginStreakSweep(client);
-      if (granted.length) log.info(`Login streak: ${granted.length} player(s) reached a milestone.`);
+      if (granted.length) log.info(`Login streak: ${granted.length} player update(s) (milestone or reminder).`);
       const retried = await retryLoginStreakGrants(client);
       const fixed = retried.filter((entry) => entry.pending.length === 0).length;
       if (fixed) log.info(`Login streak: ${fixed} failed grant(s) paid on retry.`);
