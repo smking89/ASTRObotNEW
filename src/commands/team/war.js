@@ -27,8 +27,10 @@ export default {
     if (ctx.option('end')) {
       if (!war) throw new ValidationError('Your team has no active war.');
       const { endWar, getTeam } = await import('../../db/repositories/teams.js');
-      endWar(war.id);
       const rival = getTeam(war.opponent_team_id);
+      endWar(war.id);
+      const { postWarFeed } = await import('../../services/war-feed.js');
+      await postWarFeed({ guildId: ctx.guildId, guild: ctx.guild, team, opponent: rival, ended: true });
       recordEventWin({
         guildId: ctx.guildId,
         type: 'team_war',
@@ -46,6 +48,8 @@ export default {
     if (!opponent || opponent.id === team.id) throw new ValidationError('No opposing team with that tag.');
 
     createWar({ guildId: ctx.guildId, teamId: team.id, opponentTeamId: opponent.id });
+    const { postWarFeed } = await import('../../services/war-feed.js');
+    await postWarFeed({ guildId: ctx.guildId, guild: ctx.guild, team, opponent });
 
     await ctx.panel('team', { notice: `War declared against **${opponent.name}** [${opponent.tag}].` });
   },

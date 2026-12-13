@@ -153,6 +153,8 @@ export default {
       if (!opponent || opponent.id === team.id) throw new ValidationError('No opposing team with that tag.');
 
       createWar({ guildId: ctx.guildId, teamId: team.id, opponentTeamId: opponent.id });
+      const { postWarFeed } = await import('../services/war-feed.js');
+      await postWarFeed({ guildId: ctx.guildId, guild: ctx.guild, team, opponent });
       return ctx.panel('team');
     }
 

@@ -441,6 +441,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     createCost: 5000,
     colorsEnabled: true,
     warsEnabled: true,
+    // Where war declarations and ends are posted. Null uses #wars.
+    warChannelId: null,
     friendlyFireProtection: true,
   },
 
