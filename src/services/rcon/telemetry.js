@@ -39,6 +39,16 @@ export class TelemetryRouter {
   async handle(server, event) {
     if (!event?.guildId) return;
 
+    // A damage line names the structure owner. Match that name against the
+    // console player list, so UCORD can add an inferred offline note. This is
+    // not a confirmed raid outcome, and it never invents a position.
+    if (event.kind === 'damage' && event.owner?.name) {
+      // Null means this server has not printed its player list yet, so no
+      // offline note is added. The check is for this server only.
+      const ownerOnline = this.rconManager?.playerOnlineState?.(server.id, event.owner.name) ?? null;
+      if (ownerOnline !== null) event.ownerOnline = ownerOnline;
+    }
+
     // UCORD keeps one normalized copy of every verified console event. It must
     // never break the live telemetry path, so a storage fault is logged only.
     try {

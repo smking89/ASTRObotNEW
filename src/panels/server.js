@@ -7,6 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatDuration, truncate } from '../utils/format.js';
 import { ucordSummary } from '../services/ucord-service.js';
+import { listRaidHistory, worldEventCounts } from '../db/repositories/ucord-intel.js';
 import { capabilityLines, providerGapLine } from '../config/ucord.js';
 
 /**
@@ -20,10 +21,21 @@ export default {
     const tasks = listTasks(ctx.guildId);
     const manager = runtime.rconManager;
     const ucord = ucordSummary(ctx.guildId);
+    const world = worldEventCounts(ctx.guildId);
+    const raids = listRaidHistory(ctx.guildId, 3);
     const ucordText = [
       ucord.lastAt
         ? `${ucord.total} event(s) stored · ${ucord.lastDay} in the last day · last ${ucord.lastType?.replaceAll('_', ' ')} <t:${Math.floor(ucord.lastAt / 1000)}:R>`
         : 'No verified events stored yet.',
+      world.total > 0
+        ? `World events: ${world.total} · ${world.subjects.slice(0, 3).map((row) => `${row.subject} ${row.count}`).join(', ')}`
+        : null,
+      raids.length > 0
+        ? `Raid history: ${raids.length}
+${raids
+          .map((entry) => `• ${entry.damage != null ? `${entry.damage} damage` : 'damage line'}${entry.structure ? ` · ${truncate(entry.structure, 40)}` : ''} · <t:${Math.floor(entry.occurred_at / 1000)}:R>`)
+          .join('\n')}`
+        : 'Raid history: no confirmed damage yet.',
       ...capabilityLines(),
       providerGapLine(),
     ]
@@ -90,6 +102,7 @@ export default {
         button({ id: customId('srv', 'add'), label: 'Add server', emoji: '➕', style: ButtonStyle.Success }),
         button({ id: customId('srv', 'test'), label: 'Test connection', emoji: '📡' }),
         button({ id: customId('srv', 'tasks'), label: 'Scheduled tasks', emoji: '⏱️' }),
+        button({ id: customId('openpanel-admin', 'automations'), label: 'Automations', emoji: '🔔' }),
         button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: '📣' }),
       ),
       row(

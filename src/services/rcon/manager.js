@@ -5,7 +5,7 @@ import { listEnabledServers } from '../../db/repositories/servers.js';
 import { getTeam, listMembers } from '../../db/repositories/teams.js';
 import { getLink } from '../../db/repositories/links.js';
 import { decryptSecret } from '../../utils/crypto.js';
-import { isPlayerListReply, parseChatFrame, parseLine, parseServerInfo } from './parser.js';
+import { isPlayerListReply, parseChatFrame, parseLine, parsePlayerList, parseServerInfo } from './parser.js';
 import { RconConnection } from './client.js';
 import { TelemetryRouter } from './telemetry.js';
 import { createNightSkipService } from '../night-skip-service.js';
@@ -23,6 +23,9 @@ export class RconManager extends EventEmitter {
     this.connections = new Map();
     this.teamCache = new Map();
     this.online = new Map();
+    // Servers whose full player list has arrived at least once. Without this,
+    // an empty set cannot be told apart from "no list yet".
+    this.playerListSeen = new Map();
     this.info = new Map();
     this.nightSkip = createNightSkipService({ rconManager: this });
     this.router = new TelemetryRouter({ client, rconManager: this, nightSkip: this.nightSkip });
@@ -92,7 +95,12 @@ export class RconManager extends EventEmitter {
       });
 
       connection.on('connected', () => this.emit('connected', connection));
-      connection.on('disconnected', (info) => this.emit('disconnected', connection, info));
+      connection.on('disconnected', (info) => {
+        // The list from before the drop is stale, so the next damage line must
+        // not claim an owner was offline from it.
+        this.playerListSeen.delete(connection.serverId);
+        this.emit('disconnected', connection, info);
+      });
       connection.on('message', (frame) => this.handleFrame(connection, frame));
       // Without an 'error' listener an EventEmitter rethrows, which also skips
       // the socket close handler and therefore the reconnect timer.
@@ -110,6 +118,7 @@ export class RconManager extends EventEmitter {
       connection.destroy();
       this.connections.delete(id);
       this.online.delete(id);
+      this.playerListSeen.delete(id);
       this.teamCache.clear();
     }
   }
@@ -154,6 +163,7 @@ export class RconManager extends EventEmitter {
     const players = parsePlayerList(message);
     const set = new Set(players.map((player) => player.name.toLowerCase()));
     this.online.set(serverId, set);
+    this.playerListSeen.set(serverId, Date.now());
     log.debug(`playerlist updated (${set.size} online) for ${serverId}.`);
   }
 
@@ -168,6 +178,20 @@ export class RconManager extends EventEmitter {
 
   onlineCount(serverId) {
     return this.online.get(serverId)?.size ?? 0;
+  }
+
+  /**
+   * Whether one gamertag is on one server's player list.
+   *
+   * Returns null when that server has not printed a full list yet, so a caller
+   * never reports "offline" from an empty list it has not seen. The check is
+   * per server: a player on another server in the same guild is not online
+   * here.
+   */
+  playerOnlineState(serverId, name) {
+    if (!serverId || !name) return null;
+    if (!this.playerListSeen.has(serverId)) return null;
+    return (this.online.get(serverId) ?? new Set()).has(String(name).toLowerCase());
   }
 
   /** Online player names for one guild, lower case. */

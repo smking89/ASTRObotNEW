@@ -17,6 +17,7 @@ export const STAFF_PANELS = new Set([
   'license',
   'game-setup',
   'analytics',
+  'automations',
   'streak-admin',
   'market-admin',
   'onboarding',

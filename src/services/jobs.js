@@ -16,7 +16,8 @@ import { refreshLeaderboards } from './leaderboard-feed.js';
 import { runLeaderboardPayouts } from './leaderboard-payouts.js';
 import { startGlobalKillfeedLoop } from './global-killfeed-service.js';
 import { startCrashLoop } from './crash-loop.js';
-import { recordStatus } from '../db/repositories/status.js';
+import { latestStatus, recordStatus } from '../db/repositories/status.js';
+import { handleServerStatusAutomation } from './ucord-automations.js';
 import { getDb } from '../db/index.js';
 import { getGuildSettings, invalidateSettingsCache } from '../db/repositories/guilds.js';
 import { sweepExpiredSigns } from './zones/neon-signs.js';
@@ -86,8 +87,25 @@ export function startJobs(client) {
     }
   };
 
+  // A shutdown drops every socket. Those disconnects are not incidents, so the
+  // listeners stay quiet once `stopping` is set.
+  let stopping = false;
+
   rconManager.on('connected', (connection) => {
+    // Read the old state before the new row: a first boot has no history and
+    // must not look like a reconnect.
+    const previous = latestStatus(connection.serverId);
     recordStatus({ guildId: connection.guildId, serverId: connection.serverId, status: 'online', players: rconManager.onlineCount(connection.serverId) });
+    if (previous?.status === 'offline') {
+      handleServerStatusAutomation({
+        guildId: connection.guildId,
+        serverId: connection.serverId,
+        serverLabel: connection.label,
+        status: 'online',
+        at: Date.now(),
+        client,
+      }).catch((error) => log.warn(`Reconnect alert failed for ${connection.serverId}`, error));
+    }
     announceServerOnline({ connection, client }).catch((error) =>
       log.warn(`Back-online wipe announcement failed for ${connection.serverId}`, error),
     );
@@ -95,6 +113,15 @@ export function startJobs(client) {
   });
   rconManager.on('disconnected', (connection) => {
     recordStatus({ guildId: connection.guildId, serverId: connection.serverId, status: 'offline', players: 0 });
+    if (stopping) return;
+    handleServerStatusAutomation({
+      guildId: connection.guildId,
+      serverId: connection.serverId,
+      serverLabel: connection.label,
+      status: 'offline',
+      at: Date.now(),
+      client,
+    }).catch((error) => log.warn(`Disconnect alert failed for ${connection.serverId}`, error));
   });
   // Analytics: usage counts flush once a minute, population samples every five.
   const analyticsFlush = setInterval(() => {
@@ -396,6 +423,7 @@ export function startJobs(client) {
     rconManager,
     scheduler,
     stop: async () => {
+      stopping = true;
       clearInterval(challengeSweeper);
       clearInterval(pollSweeper);
       clearTimeout(firstPollSweep);

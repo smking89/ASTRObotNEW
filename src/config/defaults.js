@@ -367,6 +367,19 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     enabled: true,
   },
 
+  // Phase 8 automations. Each rule is opt-in except raid alerts, which use the
+  // existing raid channel until the owner picks another one. A missing
+  // channelId falls back to the guild channel for that kind of alert.
+  ucord: {
+    automations: {
+      killstreak: { enabled: false, channelId: null },
+      raidDamage: { enabled: true, channelId: null },
+      worldEvent: { enabled: false, channelId: null },
+      serverDisconnect: { enabled: false, channelId: null },
+      serverReconnect: { enabled: false, channelId: null },
+    },
+  },
+
   bounties: {
     enabled: true,
   },

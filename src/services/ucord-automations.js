@@ -1,0 +1,311 @@
+import { getGuildSettings } from '../db/repositories/guilds.js';
+import { getPlayerStat } from '../db/repositories/ucord-stats.js';
+import { worldEventCounts } from '../db/repositories/ucord-intel.js';
+import { claimAutomationCooldown, claimAutomationRun } from '../db/repositories/ucord-automations.js';
+import { createLogger } from '../core/logger.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { COLORS } from '../config/constants.js';
+import { formatNumber, truncate } from '../utils/format.js';
+
+const log = createLogger('ucord:automations');
+
+/**
+ * Phase 8: a small per-guild rule runner fed by confirmed UCORD events.
+ *
+ * A rule fires only when the owner enabled it and a target channel exists.
+ * Every run claims (guild, rule, event) first, so a replayed line cannot send
+ * twice, and a per-server cooldown caps the loud rules. The runner never builds
+ * or sends an RCON command; names and event text only appear inside an embed.
+ */
+
+export const KILLSTREAK_MILESTONES = Object.freeze([5, 10, 15]);
+
+/** Fixed catalogue. A rule id is internal, never user supplied. */
+export const UCORD_AUTOMATION_RULES = Object.freeze([
+  {
+    id: 'killstreak',
+    label: 'Killstreak announcements',
+    short: 'Killstreak',
+    trigger: 'player_kill',
+    fallbackChannel: 'killfeed',
+    cooldownMs: 0,
+    enabled: false,
+    help: 'Posts at 5, 10 and 15 kills. One post per kill line.',
+  },
+  {
+    id: 'raidDamage',
+    label: 'Raid damage alerts',
+    short: 'Raid',
+    trigger: 'raid_damage',
+    fallbackChannel: 'raids',
+    cooldownMs: 5 * 60_000,
+    enabled: true,
+    help: 'One alert per server every 5 minutes. Damage and grid show only when the console prints them.',
+  },
+  {
+    id: 'worldEvent',
+    label: 'World event alerts',
+    short: 'World',
+    trigger: 'world_event',
+    fallbackChannel: 'telemetry',
+    cooldownMs: 60_000,
+    enabled: false,
+    help: 'Chinook, Cargo, Patrol Helicopter, Bradley and other PvE lines the console prints.',
+  },
+  {
+    id: 'serverDisconnect',
+    label: 'RCON disconnect alerts',
+    short: 'Disconnect',
+    trigger: 'server_disconnect',
+    fallbackChannel: 'modLog',
+    cooldownMs: 60_000,
+    enabled: false,
+    help: 'Posts when a server loses its RCON connection.',
+  },
+  {
+    id: 'serverReconnect',
+    label: 'RCON reconnect alerts',
+    short: 'Reconnect',
+    trigger: 'server_reconnect',
+    fallbackChannel: 'modLog',
+    cooldownMs: 60_000,
+    enabled: false,
+    help: 'Posts when a server answers again after a drop. No uptime is assumed.',
+  },
+]);
+
+export function automationRule(ruleId) {
+  return UCORD_AUTOMATION_RULES.find((rule) => rule.id === ruleId) ?? null;
+}
+
+/**
+ * Stored rule state merged over the defaults. A null `channelId` means "use
+ * the guild's usual channel for this kind of alert", shown in the panel.
+ */
+export function automationConfig(settings) {
+  const stored = settings?.ucord?.automations ?? {};
+  const config = {};
+  for (const rule of UCORD_AUTOMATION_RULES) {
+    const value = stored[rule.id] ?? {};
+    config[rule.id] = {
+      enabled: value.enabled ?? rule.enabled,
+      channelId: value.channelId ?? null,
+      channel: value.channelId ?? settings?.channels?.[rule.fallbackChannel] ?? null,
+    };
+  }
+  return config;
+}
+
+const safeName = (value, max = 64) => {
+  const text = String(value ?? '').replaceAll('`', "'").trim();
+  return text ? truncate(text, max) : null;
+};
+
+function killstreakEmbed(event, streak) {
+  const player = safeName(event.playerName) ?? 'A player';
+  return buildEmbed({
+    title: '🔥 Killstreak',
+    description: `**${player}** is on a **${streak} kill** streak.`,
+    color: COLORS.warning,
+    footer: 'Confirmed RCON kill line',
+  });
+}
+
+function raidEmbed(event) {
+  const payload = event.payload ?? {};
+  const attacker = safeName(event.playerName);
+  const owner = safeName(event.targetPlayerName);
+  const damage = payload.damage != null && Number.isFinite(Number(payload.damage)) ? Number(payload.damage) : null;
+
+  const description = [
+    attacker
+      ? owner
+        ? `**${attacker}** damaged a structure owned by **${owner}**.`
+        : `**${attacker}** damaged a structure. The console did not name the owner.`
+      : owner
+        ? `A structure owned by **${owner}** took damage. The console did not name the attacker.`
+        : 'The console printed structure damage.',
+    payload.ownerOnline === false
+      ? '\n**Inferred:** the structure owner was offline when the damage line appeared. This is a risk note, not a confirmed raid outcome.'
+      : null,
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const fields = [];
+  if (damage !== null) fields.push({ name: 'Damage', value: formatNumber(damage), inline: true });
+  if (payload.structure) fields.push({ name: 'Structure', value: truncate(String(payload.structure), 100), inline: true });
+  if (payload.grid) fields.push({ name: 'Grid', value: truncate(String(payload.grid), 40), inline: true });
+
+  return buildEmbed({
+    title: '🧨 Raid alert',
+    description,
+    fields,
+    color: COLORS.danger,
+    footer: damage === null ? 'Confirmed RCON damage line · the console printed no amount' : 'Confirmed RCON damage line',
+  });
+}
+
+function worldEventEmbed(event) {
+  const subject = safeName(event.payload?.subject, 100);
+  // The counter is for the server that printed the line, not every server in
+  // the guild, so the "on this server" label is true.
+  const counts = worldEventCounts(event.guildId, { serverId: event.serverId });
+  return buildEmbed({
+    title: '🌍 World event',
+    description: subject
+      ? `**${subject}** was printed by the console.`
+      : 'The console printed world event activity without a name.',
+    fields: [{ name: 'Seen on this server', value: formatNumber(counts.total), inline: true }],
+    color: COLORS.info,
+    footer: 'Confirmed RCON PvE line',
+  });
+}
+
+/**
+ * Sends one rule once. Guards run in order: enabled, channel, duplicate,
+ * cooldown. A disabled or unconfigured rule never burns the dedupe row.
+ */
+export async function runUcordAutomation({
+  guildId,
+  ruleId,
+  eventId,
+  scope = '',
+  embed,
+  client = null,
+  now = Date.now(),
+}) {
+  const rule = automationRule(ruleId);
+  if (!rule) return 'unknown rule';
+  if (!guildId || !eventId) return 'missing id';
+
+  let settings;
+  try {
+    settings = getGuildSettings(guildId);
+  } catch (error) {
+    log.warn(`automation settings failed for ${guildId}: ${error.message}`);
+    return 'error';
+  }
+
+  const config = automationConfig(settings)[rule.id];
+  if (!config?.enabled) return 'disabled';
+  if (!config.channel) return 'no channel';
+
+  if (!claimAutomationRun({ guildId, ruleId: rule.id, eventId, now })) return 'duplicate';
+  if (rule.cooldownMs > 0 && !claimAutomationCooldown({ guildId, ruleId: rule.id, scope, now, cooldownMs: rule.cooldownMs })) {
+    return 'cooldown';
+  }
+
+  if (!client?.channels?.fetch) return 'no client';
+  const channel = await client.channels.fetch(String(config.channel)).catch(() => null);
+  if (!channel?.send) return 'missing channel';
+
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch((error) => {
+    log.warn(`automation ${rule.id} send failed in ${guildId}: ${error.message}`);
+  });
+  return 'sent';
+}
+
+/**
+ * Runs every automation a confirmed UCORD event can trigger. Never throws.
+ * Returns the outcome of the matching rule, or null.
+ */
+export async function handleUcordAutomations(event, { client = null, now = Date.now() } = {}) {
+  if (!event?.guildId || !event?.eventId) return null;
+  if (event.verification !== 'confirmed') return null;
+
+  try {
+    if (event.type === 'player_kill') {
+      if (event.payload?.npc === true) return null;
+      const stat = getPlayerStat(event.guildId, event.playerName, { layer: 'lifetime' });
+      const streak = Number(stat?.streak ?? 0);
+      if (!KILLSTREAK_MILESTONES.includes(streak)) return null;
+      return await runUcordAutomation({
+        guildId: event.guildId,
+        ruleId: 'killstreak',
+        eventId: event.eventId,
+        scope: event.serverId ?? '',
+        embed: killstreakEmbed(event, streak),
+        client,
+        now,
+      });
+    }
+
+    if (event.type === 'raid_damage') {
+      return await runUcordAutomation({
+        guildId: event.guildId,
+        ruleId: 'raidDamage',
+        eventId: event.eventId,
+        scope: event.serverId ?? '',
+        embed: raidEmbed(event),
+        client,
+        now,
+      });
+    }
+
+    if (event.type === 'world_event') {
+      return await runUcordAutomation({
+        guildId: event.guildId,
+        ruleId: 'worldEvent',
+        eventId: event.eventId,
+        scope: event.serverId ?? '',
+        embed: worldEventEmbed(event),
+        client,
+        now,
+      });
+    }
+
+    return null;
+  } catch (error) {
+    log.warn(`automation failed for ${event.type}: ${error.message}`);
+    return 'error';
+  }
+}
+
+/**
+ * RCON connection state alerts. `previous` is read before the new status row is
+ * written, so a first boot with no history never looks like a reconnect.
+ */
+export async function handleServerStatusAutomation({
+  guildId,
+  serverId,
+  serverLabel = 'Server',
+  status,
+  at = Date.now(),
+  client = null,
+  now = Date.now(),
+}) {
+  if (!guildId || !serverId) return null;
+  const ruleId = status === 'offline' ? 'serverDisconnect' : 'serverReconnect';
+  const label = safeName(serverLabel, 60) ?? 'Server';
+  const when = Math.floor(Number(at) / 1000);
+  const embed =
+    status === 'offline'
+      ? buildEmbed({
+          title: '🔴 RCON disconnected',
+          description: `**${label}** stopped answering at <t:${when}:f>. No uptime figure is assumed.`,
+          color: COLORS.danger,
+          footer: 'Confirmed RCON connection state change',
+        })
+      : buildEmbed({
+          title: '🟢 RCON reconnected',
+          description: `**${label}** answered again at <t:${when}:f>. The console may have restarted. No uptime figure is assumed.`,
+          color: COLORS.success,
+          footer: 'Confirmed RCON connection state change',
+        });
+
+  try {
+    return await runUcordAutomation({
+      guildId,
+      ruleId,
+      eventId: `status:${serverId}:${status}:${Number(at) || now}`,
+      scope: String(serverId),
+      embed,
+      client,
+      now,
+    });
+  } catch (error) {
+    log.warn(`server status automation failed for ${serverId}: ${error.message}`);
+    return 'error';
+  }
+}

@@ -14,6 +14,7 @@ import { testUcordStats } from './test-ucord-stats.js';
 import { testUcordRewards } from './test-ucord-rewards.js';
 import { testUcordSurfaces } from './test-ucord-surfaces.js';
 import { testUndoPanels } from './test-undo-panels.js';
+import { testUcordAutomations } from './test-ucord-automations.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -159,6 +160,7 @@ async function main() {
     ['UCORD stats', testUcordStats],
     ['UCORD rewards', testUcordRewards],
     ['UCORD surfaces', testUcordSurfaces],
+    ['UCORD automations', testUcordAutomations],
     ['Undo panels', testUndoPanels],
   ]) {
     try {

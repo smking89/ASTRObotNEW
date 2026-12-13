@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { RCON_EVENT_MAP, UCORD_EVENT_TYPES } from '../config/ucord.js';
 import { applyUcordStats } from './ucord-player-stats.js';
 import { handleUcordRewards } from './ucord-rewards.js';
+import { recordUcordIntel } from './ucord-intel.js';
+import { handleUcordAutomations } from './ucord-automations.js';
 import { createLogger } from '../core/logger.js';
 import {
   countUcordEvents,
@@ -121,6 +123,13 @@ export function processUcordEvent(event, options = {}) {
     log.warn(`stats failed for ${event?.type}: ${error.message}`);
   }
 
+  let intel = null;
+  try {
+    intel = recordUcordIntel(event);
+  } catch (error) {
+    log.warn(`intel failed for ${event?.type}: ${error.message}`);
+  }
+
   let rewards = null;
   try {
     const pending = handleUcordRewards(event, options);
@@ -133,7 +142,22 @@ export function processUcordEvent(event, options = {}) {
     log.warn(`rewards failed for ${event?.type}: ${error.message}`);
   }
 
-  return { stats, rewards };
+  let automations = null;
+  try {
+    automations = handleUcordAutomations(event, options);
+    // The live stream does not wait for a send, but the promise stays visible
+    // to a caller (and to tests) and a failed send is logged, not dropped.
+    if (automations && typeof automations.then === 'function') {
+      automations = automations.catch((error) => {
+        log.warn(`automations failed for ${event?.type}: ${error.message}`);
+        return 'error';
+      });
+    }
+  } catch (error) {
+    log.warn(`automations failed for ${event?.type}: ${error.message}`);
+  }
+
+  return { stats, intel, rewards, automations };
 }
 
 /** Stores a normalized event. A repeated event id is ignored. */
@@ -159,10 +183,14 @@ export function recordTelemetryEvent(server, raw, options = {}) {
   const payload = {};
   if (raw.weapon) payload.weapon = String(raw.weapon).slice(0, 100);
   if (raw.cause) payload.cause = String(raw.cause).slice(0, 100);
+  if (raw.structure) payload.structure = String(raw.structure).slice(0, 100);
   if (raw.subject) payload.subject = String(raw.subject).slice(0, 100);
   if (raw.damage != null && Number.isFinite(Number(raw.damage))) payload.damage = Number(raw.damage);
   if (raw.distance != null && Number.isFinite(Number(raw.distance))) payload.distance = Number(raw.distance);
   if (raw.coordinates?.grid) payload.grid = String(raw.coordinates.grid).slice(0, 40);
+  // A damage line names the owner. The router marks whether that owner was in
+  // the console player list, so an offline risk note is clearly inferred.
+  if (raw.ownerOnline === true || raw.ownerOnline === false) payload.ownerOnline = raw.ownerOnline;
   if (raw.npc) payload.npc = true;
   if (raw.raw) payload.raw = String(raw.raw).slice(0, 2000);
 
