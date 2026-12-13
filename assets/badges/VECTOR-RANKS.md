@@ -1,0 +1,11 @@
+# Vector Ranks artwork
+
+Rank and achievement icons are from the RhosGFX Vector Ranks Pack (CC0).
+
+Thanks for purchasing this Vector Ranks Pack by RhosGFX!
+
+This project is offered for free under Creative Commons CC0. 
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Credits are appreciated but not required.
+Follow me on Twitter @RhosGFX for updates!

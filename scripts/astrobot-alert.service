@@ -1,0 +1,6 @@
+[Unit]
+Description=AstroBot failure alert
+
+[Service]
+Type=oneshot
+ExecStart=@ROOT@/scripts/notify-failure.sh

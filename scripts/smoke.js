@@ -1,0 +1,4990 @@
+import { ChannelType, Collection, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import fs from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as pathJoin } from 'node:path';
+import { initDatabase, getDb, closeDatabase } from '../src/db/index.js';
+import { ensureGuild, getGuildSettings, patchGuildSetting } from '../src/db/repositories/guilds.js';
+import { loadRegistry } from '../src/core/loader.js';
+import { createSession, registerLoaded } from '../src/core/registry.js';
+import gamePanel from '../src/components/game-panel.js';
+import ticketPanel from '../src/components/ticket-panel.js';
+import panelOpenDev from '../src/components/panel-open-dev.js';
+import devPanel from '../src/components/dev-panel.js';
+import wipeComponent from '../src/components/wipe.js';
+import { resolveGrants, hasAccess, hasPermissionBits, ACCESS } from '../src/core/permissions.js';
+import { ValidationError } from '../src/core/errors.js';
+import { reportError } from '../src/core/reporter.js';
+import { InteractionContext } from '../src/core/context.js';
+import { isStandaloneCommand } from '../src/core/router.js';
+import { assertManualMintAllowed, balances, claimDaily, credit, debit, depositToBank, mint, transfer } from '../src/services/economy-service.js';
+import { awardXp, summary } from '../src/services/progression-service.js';
+import { isPlayerListReply, parseLine, parsePlayerList, parsePosition, parseRotationYaw } from '../src/services/rcon/parser.js';
+import { buildKillfeedEmbed, dispatchKillfeed, formatKillfeed, npcDeathText, pickVerb } from '../src/services/rcon/killfeed.js';
+import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
+import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
+import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
+import { rollDice } from '../src/services/games/dice.js';
+import { spinSlots } from '../src/services/games/slots.js';
+import { spinWheel } from '../src/services/games/wheel.js';
+import { climb, startTower, cashOut } from '../src/services/games/tower.js';
+import { startColorClash, playableIndexes } from '../src/services/games/colorclash.js';
+import { openLootbox } from '../src/services/games/lootbox.js';
+import { startDefuse, cutWire } from '../src/services/games/defuse.js';
+import { startMinefield, revealMinefield } from '../src/services/games/minefield.js';
+import { spinRecycler } from '../src/services/games/recycler.js';
+import { fireRange, RANGE_WEAPONS } from '../src/services/games/range.js';
+import { SCRATCH_THEMES, scratchCell, startScratch } from '../src/services/games/scratch.js';
+import { MINES_TILES, cashOutMines, revealMine, startMines } from '../src/services/games/mines.js';
+import { CRASH_MAX_MS, crashMultiplierAt, startCrash, tickCrash } from '../src/services/games/crash.js';
+import { parseRouletteBet, spinRoulette } from '../src/services/games/roulette.js';
+import { PLINKO_MULTIPLIERS, PLINKO_ROWS, dropPlinko } from '../src/services/games/plinko.js';
+import { JACKPOT_ODDS, JACKPOT_SEED, awardJackpot, contributeJackpot, getJackpot, getJackpotHistory } from '../src/services/jackpot-service.js';
+import { buyJackpotTicket, drawJackpot, getJackpotDrawHistory, getJackpotDrawState } from '../src/services/jackpot-raffle-service.js';
+import { getGameConfig } from '../src/services/games/game-config.js';
+import { awardGamePrize } from '../src/services/game-prize-service.js';
+import { liveTotals, recordLiveStats } from '../src/services/server-live-service.js';
+import { gradientColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
+import { textToPixels } from '../src/services/zones/font-5x7.js';
+import { buildSignCommands } from '../src/services/zones/neon-signs.js';
+import {
+  boothGeometry,
+  buildBoothCommands,
+  pointInBooth,
+  parseBoothInfo,
+  createBoxBooth,
+  deleteBoxBooth,
+  nudgeBoxBooth,
+  setBoothDestination,
+  clearBoothDestination,
+  handleBoothEntry,
+  boothOccupants,
+  readBooths,
+  boothsFilePath,
+} from '../src/services/zones/box-booths.js';
+import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
+import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
+import { claimsStatsChannel, isGlobalStats, statsChannelName, statsLine } from '../src/services/stats-channels.js';
+import { buildEmbed, setEmbedChannelLookup } from '../src/ui/embeds.js';
+import {
+  blackjackView,
+  defuseView,
+  lootboxView,
+  minefieldView,
+  rangeView,
+  recyclerView,
+  scratchView,
+  colorClashView,
+} from '../src/ui/game-views.js';
+import { button, customId } from '../src/ui/components.js';
+import { EMOJI_TO_ICON, ICON_ART } from '../src/ui/icon-art.js';
+import { PUBLIC_PANELS } from '../src/components/panel-open.js';
+import { createPost as createLfgPost, closePost, getPost as getLfgPost, isMember, joinPost, leavePost, listMembers, listOpenGlobal } from '../src/db/repositories/lfg.js';
+import { createTemplate, deleteTemplate, getTemplate, listTemplates } from '../src/db/repositories/templates.js';
+import {
+  applyGuildTemplate,
+  captureGuildTemplate,
+  decodeTemplateSections,
+  encodeTemplateSections,
+  filterTemplateParts,
+  planGuildTemplate,
+  wipeGuildStructure,
+} from '../src/services/template-service.js';
+import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../src/services/panel-deploy.js';
+import { scanGuildLayout } from '../src/services/repair-service.js';
+import {
+  announceServerOnline,
+  dueStage,
+  executeWipe,
+  nextWipeAt,
+  parseCountdowns,
+  parseWipeMessages,
+  planWipe,
+  renderWipeMessage,
+  tickWipes,
+} from '../src/services/wipe-service.js';
+import { summarizeSessions } from '../src/services/analytics-service.js';
+import { computeUptime } from '../src/services/status-service.js';
+import { closeSession, listSessions, openSession } from '../src/db/repositories/sessions.js';
+import { listStatusEvents, recordStatus } from '../src/db/repositories/status.js';
+import { appealQueue, createCase, staffCaseStats, updateCase } from '../src/db/repositories/moderation.js';
+import { closeTicket, createTicket, listTickets, rateTicket, updateTicket } from '../src/db/repositories/tickets.js';
+import {
+  archiveTicketChannel,
+  assignBotOwnerRoles,
+  ensureSupportStructure,
+  isSupportPanelMessage,
+  openTicketChannel,
+} from '../src/services/ticket-service.js';
+import { supportPayload } from '../src/panels/support.js';
+import { assertDevGuild, isDevGuild } from '../src/core/dev-guild.js';
+import { env } from '../src/config/env.js';
+import { createWipeProfile, deleteWipeProfile, getWipeProfile, listWipeProfiles } from '../src/db/repositories/wipes.js';
+import { allRustItems, buildItemCommand, getRustItem, searchRustItems } from '../src/services/rust-items.js';
+import {
+  adjustStock,
+  defaultStockValue,
+  groupByCategory,
+  isSoldOut,
+  restockAt,
+  restockCountdown,
+  restockProduct,
+  stockLabel,
+  stockOf,
+} from '../src/services/shop-stock.js';
+import {
+  listStockEvents,
+  pruneStockEvents,
+  recordPurchase,
+  recordStockEvent,
+  salesTotals,
+  topSellers,
+} from '../src/db/repositories/shop.js';
+import { runShopMaintenance } from '../src/services/shop-maintenance.js';
+import { maybeAlertLowStock } from '../src/services/shop-alerts.js';
+import { buildKitCommand, parseKitList } from '../src/services/kit-service.js';
+import { autoPrice, priceMultipliers, quickSetupPreview } from '../src/services/shop-quick-setup.js';
+import { existsSync as badgeExists, readFileSync as readBadgeFile, readdirSync } from 'node:fs';
+import { openPanel } from '../src/core/panel-kit.js';
+import { clanRankIcon, personalBadgeIcon, personalRank } from '../src/ui/rank-icons.js';
+import { BADGE_ICON_KEYS, badgeIconPath } from '../src/ui/badge-assets.js';
+import { TEMPLATE_PRESETS, getPresetTemplate } from '../src/config/server-templates.js';
+import {
+  addDraftCategory,
+  addDraftChannel,
+  addDraftOverwrite,
+  addDraftRole,
+  buildTemplatePayload,
+  loadTemplateDraft,
+  parsePermissions,
+  removeDraftEntry,
+  removeDraftOverwrite,
+  resetTemplateDraft,
+  saveTemplateDraft,
+  templateDraft,
+} from '../src/services/template-builder.js';
+import {
+  addClanBadge,
+  awardBadge,
+  badgeDefinition,
+  badgesFor,
+  listClanBadges,
+  removeClanBadge,
+  revokeBadge,
+  validateBadgeUpload,
+} from '../src/services/badge-service.js';
+import { clanRanks, createClanRank, deleteClanRank, updateClanRank } from '../src/services/clan-service.js';
+import { getLink, upsertLink } from '../src/db/repositories/links.js';
+import { findOnlinePlayer, linkOnlinePlayer, normalizeName } from '../src/services/link-service.js';
+import { beginLinkChallenge, canonicalChatText, completeLinkFromChat } from '../src/services/link-challenge-service.js';
+import { getHome, saveHome } from '../src/db/repositories/homes.js';
+import { cachePositions, trackedPosition } from '../src/services/position-tracker.js';
+import { getProgress } from '../src/db/repositories/battlepass.js';
+import { CARD_BACKS } from '../src/services/games/cards.js';
+import { cardBackPath } from '../src/services/blackjack-image.js';
+import { getPref } from '../src/db/repositories/prefs.js';
+import { recordKillStats, recordPveDeath, recordPveKill } from '../src/db/repositories/players.js';
+import { deliverPurchase, findProduct } from '../src/services/tip4serv-service.js';
+import { classifyDeliveryReply, sendDelivery } from '../src/services/rcon/delivery.js';
+import { runtime } from '../src/core/runtime.js';
+import { CONFIG_SECTIONS } from '../src/config/settings-schema.js';
+import { assertFeatureEnabled, featureForCommand } from '../src/services/feature-service.js';
+import { QUICK_SECTIONS } from '../src/panels/set.js';
+import { getKillfeedEvent, recordKillfeedEvent } from '../src/db/repositories/killfeed.js';
+import {
+  GLOBAL_KILLFEED_INTERVAL_MS,
+  processGlobalKillfeed,
+  validateKillfeedEvent,
+} from '../src/services/global-killfeed-service.js';
+import { attachGuildSeat, guildPlan, seatSummary, setManualPlan, transferGuildSeat } from '../src/services/plan-service.js';
+import { acceptChallenge, createChallenge, sweepChallenges } from '../src/services/games/challenge.js';
+import {
+  buyListing as buyMarketListing,
+  createListing as createMarketplaceListing,
+  marketDashboard,
+} from '../src/services/marketplace-service.js';
+import { getMembership, revokeMembership } from '../src/db/repositories/memberships.js';
+import { issueLicense } from '../src/db/repositories/licenses.js';
+import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../src/services/license-service.js';
+
+/**
+ * Runtime smoke test with no gateway connection and an in-memory database.
+ * Covers the logic that the structural check cannot execute: economy, XP,
+ * parsing, protection windows, every game engine and every panel render.
+ */
+initDatabase({ path: ':memory:' });
+
+const GUILD = '100000000000000001';
+const ALICE = '200000000000000001';
+const BOB = '200000000000000002';
+const CAROL = '200000000000000003';
+const DAVE = '200000000000000004';
+const ROLE = '300000000000000001';
+
+let checks = 0;
+const failures = [];
+
+function ok(name, condition, detail = '') {
+  checks += 1;
+  if (!condition) failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+async function okAsync(name, work) {
+  try {
+    await work();
+    checks += 1;
+  } catch (error) {
+    failures.push(`${name} — ${error.message}`);
+  }
+}
+
+function makeTemplateGuild(name = 'Template Guild') {
+  const roles = new Collection();
+  const channels = new Collection();
+  const sent = [];
+  const everyone = {
+    id: 'template-guild',
+    name: '@everyone',
+    managed: false,
+    color: 0,
+    hoist: false,
+    mentionable: false,
+    permissions: { bitfield: 0n },
+    position: 0,
+  };
+  roles.set(everyone.id, everyone);
+
+  const guild = {
+    id: 'template-guild',
+    name,
+    client: { user: { id: 'bot' } },
+    members: {
+      me: { id: 'template-bot', permissions: { has: () => true } },
+      fetch: async () => ({ id: 'template-bot', permissions: { has: () => true } }),
+    },
+    roles: {
+      everyone,
+      cache: roles,
+      fetch: async () => roles,
+      create: async (options) => {
+        const role = {
+          id: `role-${roles.size}`,
+          name: options.name,
+          managed: false,
+          color: options.color ?? 0,
+          hoist: options.hoist ?? false,
+          mentionable: options.mentionable ?? false,
+          permissions: {
+            bitfield: Array.isArray(options.permissions)
+              ? options.permissions.reduce((sum, bit) => sum | BigInt(bit), 0n)
+              : BigInt(options.permissions ?? 0),
+          },
+          position: roles.size,
+          edit: async (options) => {
+            if (options.colors) role.color = options.colors.primaryColor;
+            if (options.hoist !== undefined) role.hoist = options.hoist;
+            if (options.mentionable !== undefined) role.mentionable = options.mentionable;
+            if (options.permissions !== undefined) role.permissions.bitfield = BigInt(options.permissions);
+            return role;
+          },
+        };
+        roles.set(role.id, role);
+        return role;
+      },
+    },
+    channels: {
+      cache: channels,
+      fetch: async () => channels,
+      create: async (options) => {
+        const channel = {
+          id: `channel-${channels.size}`,
+          name: options.name,
+          type: options.type,
+          position: channels.size,
+          parentId: options.parent ?? null,
+          permissionOverwrites: {
+            cache: new Map((options.permissionOverwrites ?? []).map((entry) => [String(entry.id), { ...entry }])),
+            edit: async (id, permissions) => {
+              const key = String(id);
+              const current = channel.permissionOverwrites.cache.get(key) ?? {};
+              channel.permissionOverwrites.cache.set(key, { ...current, ...permissions });
+            },
+            set: async (entries) => {
+              channel.permissionOverwrites.cache = new Map((entries ?? []).map((entry) => [String(entry.id), { ...entry }]));
+            },
+          },
+          setParent: async (id) => {
+            channel.parentId = id;
+          },
+          setName: async (next) => {
+            channel.name = next;
+          },
+          messages: { fetch: async () => new Collection() },
+          send: async (payload) => sent.push({ channelId: channel.id, channelName: channel.name, payload }),
+          topic: options.topic ?? null,
+          nsfw: options.nsfw ?? false,
+          rateLimitPerUser: options.rateLimitPerUser ?? 0,
+          bitrate: options.bitrate ?? 0,
+          userLimit: options.userLimit ?? 0,
+        };
+        channels.set(channel.id, channel);
+        return channel;
+      },
+    },
+  };
+
+  return { guild, roles, channels, sent };
+}
+
+function makeCtx() {
+  const guild = {
+    id: GUILD,
+    name: 'Smoke Guild',
+    ownerId: ALICE,
+    channels: { fetch: async () => null },
+    members: { fetch: async () => new Map() },
+    roles: { cache: new Map() },
+  };
+
+  return {
+    guildId: GUILD,
+    userId: ALICE,
+    guild,
+    team: null,
+    guildConfig: getGuildSettings(GUILD),
+    client: { user: { id: 'bot' }, guilds: { fetch: async () => guild, cache: new Map() } },
+    interaction: {
+      user: { id: ALICE, username: 'smoke' },
+      guildId: GUILD,
+      replied: false,
+      deferred: false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      editReply: async () => null,
+    },
+    isComponent: false,
+    isModal: false,
+    deferred: false,
+    replied: false,
+    panelCalls: [],
+    option(name) {
+      if (this.isModal && this.fields) return this.fields.getTextInputValue?.(name) ?? null;
+      return null;
+    },
+    async panel(id, params) {
+      this.panelCalls.push({ id, params });
+    },
+    async reply() {},
+    async edit() {},
+    async update() {},
+    async modal() {},
+    async defer() {},
+  };
+}
+
+async function main() {
+  ensureGuild({ id: GUILD, name: 'Smoke Guild' });
+  const registry = registerLoaded(await loadRegistry());
+
+  // --- permissions -------------------------------------------------------
+  const plainMember = {
+    id: BOB,
+    guild: { id: GUILD, ownerId: ALICE },
+    roles: { cache: new Map() },
+    permissions: { has: () => false },
+  };
+  const plainGrants = resolveGrants({ member: plainMember, guildConfig: getGuildSettings(GUILD) });
+  ok('plain member has player tier', plainGrants.has(ACCESS.PLAYER));
+  ok('plain member cannot use restricted commands', !hasAccess(plainGrants, ACCESS.RESTRICTED));
+
+  const ownerMember = { ...plainMember, id: ALICE };
+  const ownerGrants = resolveGrants({ member: ownerMember, guildConfig: getGuildSettings(GUILD) });
+  ok('owner gets restricted + developer-level ladder grants', hasAccess(ownerGrants, ACCESS.RESTRICTED) && ownerGrants.has(ACCESS.ADMIN));
+
+  // Discord sends a raw member (no .guild, roles as an array, permissions as a
+  // bitfield string) when the member is not cached. It must not crash the router.
+  const rawAdmin = { id: BOB, roles: [], permissions: String(PermissionFlagsBits.Administrator) };
+  const rawGrants = resolveGrants({
+    member: rawAdmin,
+    guild: { id: GUILD, ownerId: ALICE },
+    guildConfig: getGuildSettings(GUILD),
+  });
+  ok('raw API member resolves through the guild parameter', hasAccess(rawGrants, ACCESS.ADMIN));
+  ok('raw permission bitfield string is checked', hasPermissionBits(rawAdmin, PermissionFlagsBits.Administrator));
+
+  const rawOwnerGrants = resolveGrants({
+    member: { id: ALICE, roles: [], permissions: '0' },
+    guild: { id: GUILD, ownerId: ALICE },
+    guildConfig: getGuildSettings(GUILD),
+  });
+  ok('raw API owner resolves through the guild parameter', hasAccess(rawOwnerGrants, ACCESS.ADMIN));
+
+  // --- modal context -----------------------------------------------------
+  const modalCtx = new InteractionContext({
+    interaction: { isModalSubmit: () => true, user: { id: BOB } },
+    grants: new Set([ACCESS.PLAYER]),
+  });
+  modalCtx.fields = { getTextInputValue: (field) => (field === 'guild' ? GUILD : null) };
+  ok('modal options read from interaction.fields', modalCtx.option('guild') === GUILD);
+
+  const optionalModalCtx = new InteractionContext({
+    interaction: { isModalSubmit: () => true, user: { id: BOB } },
+    grants: new Set([ACCESS.PLAYER]),
+  });
+  optionalModalCtx.fields = {
+    fields: new Map([['guild', {}]]),
+    getTextInputValue: (field) => (field === 'guild' ? GUILD : null),
+  };
+  ok('missing optional modal fields return null', optionalModalCtx.option('choice') === null);
+
+  // --- error responses --------------------------------------------------
+  const fakeInteraction = (capture) => ({
+    isChatInputCommand: () => true,
+    commandName: 'coins',
+    customId: null,
+    user: { tag: 'smoke#0001', id: BOB },
+    guildId: GUILD,
+    deferred: false,
+    replied: false,
+    reply: async (payload) => capture(payload),
+  });
+
+  let validationReply = null;
+  await reportError(
+    { isReady: () => false },
+    new ValidationError('Insufficient funds — you need 5 more coins.'),
+    fakeInteraction((payload) => { validationReply = payload; }),
+  );
+  ok(
+    'validation errors reply with their specific message',
+    validationReply?.content === 'Insufficient funds — you need 5 more coins.' &&
+      validationReply?.flags === MessageFlags.Ephemeral,
+  );
+
+  let genericReply = null;
+  await reportError(
+    { isReady: () => false },
+    new Error('boom'),
+    fakeInteraction((payload) => { genericReply = payload; }),
+  );
+  ok('unexpected errors reply with the generic message', genericReply?.content === 'Something went wrong processing your request.');
+
+  // --- economy -----------------------------------------------------------
+  credit({ guildId: GUILD, userId: ALICE, amount: 1000, respectCap: true });
+  debit({ guildId: GUILD, userId: ALICE, amount: 200 });
+  const deposit = depositToBank(GUILD, ALICE, 300);
+  ok('bank deposit moved funds', deposit.moved === 300);
+
+  const afterDeposit = balances(GUILD, ALICE);
+  ok('wallet/bank split is correct', afterDeposit.wallet === 500 && afterDeposit.bank === 300, JSON.stringify(afterDeposit));
+
+  transfer({ guildId: GUILD, fromId: ALICE, toId: BOB, amount: 100 });
+  ok('transfer debits sender', balances(GUILD, ALICE).wallet === 400);
+  ok('transfer credits recipient', balances(GUILD, BOB).wallet === 100);
+
+  let blocked = false;
+  try {
+    debit({ guildId: GUILD, userId: BOB, amount: 10_000 });
+  } catch {
+    blocked = true;
+  }
+  ok('overdraft is rejected', blocked);
+
+  const daily = claimDaily(GUILD, ALICE);
+  ok('daily bonus can be claimed', daily.claimed === true && daily.streak === 1);
+  ok('daily bonus cannot be double-claimed', claimDaily(GUILD, ALICE).claimed === false);
+
+  // --- account-owned licenses and seat add-ons ---------------------------
+  await okAsync('a seat add-on is granted once per subscription', async () => {
+    const seatUser = '200000000000000009';
+    revokeMembership(seatUser);
+    const product = { id: 'seat-smoke', seatAddon: true, seatDays: 30 };
+    const first = await deliverPurchase({
+      guildId: GUILD,
+      userId: seatUser,
+      product,
+      transactionId: 'tx-seat-1',
+      subscriptionRef: 'sub-seat-1',
+    });
+    const afterFirst = seatSummary(seatUser);
+    const second = await deliverPurchase({
+      guildId: GUILD,
+      userId: seatUser,
+      product,
+      transactionId: 'tx-seat-2',
+      subscriptionRef: 'sub-seat-1',
+    });
+    const afterRenewal = seatSummary(seatUser);
+    await deliverPurchase({
+      guildId: GUILD,
+      userId: seatUser,
+      product,
+      transactionId: 'tx-seat-3',
+      subscriptionRef: 'sub-seat-2',
+    });
+    const afterSecondAddon = seatSummary(seatUser);
+
+    if (!first.includes('extra Discord server seat') || afterFirst.seatLimit !== 2) {
+      throw new Error(`first grant failed: ${JSON.stringify(afterFirst)}`);
+    }
+    if (afterRenewal.seatLimit !== 2) {
+      throw new Error(`renewal stacked seats: ${JSON.stringify(afterRenewal)}`);
+    }
+    if (afterSecondAddon.seatLimit !== 3) {
+      throw new Error(`second subscription did not add a seat: ${JSON.stringify(afterSecondAddon)}`);
+    }
+    revokeMembership(seatUser);
+  });
+
+  await okAsync('license ownership moves with the Discord account', async () => {
+    const owner = '200000000000000010';
+    const newOwner = '200000000000000011';
+    revokeMembership(owner);
+    revokeMembership(newOwner);
+
+    const issued = issueLicense({ key: 'AB-SMOKE-USER-0001', tier: 'enterprise', serverLimit: 5 });
+    const activated = activateUserLicense({ key: issued.key, userId: owner });
+    const ownerMembership = getMembership(owner);
+    if (activated.guild_id !== null || ownerMembership?.tier !== 'max') {
+      throw new Error(`activation did not grant an account-owned Max plan: ${JSON.stringify(ownerMembership)}`);
+    }
+
+    transferUserLicense({ licenseId: issued.id, newOwnerId: newOwner, actorId: owner });
+    if (getMembership(owner)) throw new Error('old owner kept the transferred membership');
+    if (getMembership(newOwner)?.tier !== 'max') throw new Error('new owner did not receive the Max plan');
+
+    const sourceGuild = '100000000000000020';
+    const targetGuild = '100000000000000021';
+    ensureGuild({ id: sourceGuild, name: 'License source' });
+    ensureGuild({ id: targetGuild, name: 'License target' });
+    attachGuildSeat({ guildId: sourceGuild, userId: newOwner });
+    const moved = transferGuildSeat({ guildId: targetGuild, userId: newOwner, fromGuildId: sourceGuild });
+    if (moved.plan.id !== 'max' || moved.summary.used !== 1 || guildPlan(sourceGuild).id !== 'basic') {
+      throw new Error(`license seat did not move with the account: ${JSON.stringify(moved)}`);
+    }
+
+    revokeUserLicense({ licenseId: issued.id, actorId: owner });
+    if (getMembership(newOwner)) throw new Error('revoked license left a membership behind');
+    if (guildPlan(targetGuild).id !== 'basic') throw new Error('revoked license left a server plan behind');
+  });
+
+  // --- game configuration ------------------------------------------------
+  const gameConfig = getGameConfig(GUILD);
+  ok(
+    'casino config exposes defaults',
+    gameConfig.enabled && gameConfig.minWager === 1 && gameConfig.maxWager === 100_000 && gameConfig.solo.blackjack,
+    JSON.stringify(gameConfig),
+  );
+
+  // --- LFG membership -----------------------------------------------------
+  const lfgPost = createLfgPost({
+    guildId: GUILD,
+    ownerId: ALICE,
+    title: 'Smoke party',
+    playersNeeded: 3,
+  });
+  ok('LFG owner is counted as the first member', isMember(lfgPost.id, ALICE) && listMembers(lfgPost.id).length === 1 && lfgPost.filled === 1);
+
+  const joinedPost = joinPost(lfgPost.id, BOB);
+  ok('LFG join tracks the member', isMember(lfgPost.id, BOB) && joinedPost.filled === 2 && listMembers(lfgPost.id).length === 2);
+
+  let duplicateJoinBlocked = false;
+  try {
+    joinPost(lfgPost.id, BOB);
+  } catch {
+    duplicateJoinBlocked = true;
+  }
+  ok('LFG duplicate join is blocked', duplicateJoinBlocked);
+
+  const leftPost = leavePost(lfgPost.id, BOB);
+  ok('LFG leave updates capacity', !isMember(lfgPost.id, BOB) && leftPost.filled === 1 && listMembers(lfgPost.id).length === 1);
+  closePost(lfgPost.id);
+
+  // --- scoped economy and minted-currency governance ---------------------
+  const GLOBAL_A = `${GUILD}8`;
+  const GLOBAL_B = `${GUILD}9`;
+  ensureGuild({ id: GLOBAL_A, name: 'Global A' });
+  ensureGuild({ id: GLOBAL_B, name: 'Global B' });
+  patchGuildSetting(GLOBAL_A, 'economy.scope', 'global', { actorId: ALICE });
+  patchGuildSetting(GLOBAL_B, 'economy.scope', 'global', { actorId: ALICE });
+
+  const globalBefore = balances(GLOBAL_A, CAROL).wallet;
+  credit({ guildId: GLOBAL_A, userId: CAROL, amount: 75 });
+  ok('global currency is shared across servers', balances(GLOBAL_B, CAROL).wallet === globalBefore + 75);
+
+  patchGuildSetting(GLOBAL_A, 'economy.minted', true, { actorId: ALICE });
+  let manualMintBlocked = false;
+  try {
+    mint({ guildId: GLOBAL_A, userId: CAROL, amount: 10, actorId: ALICE });
+  } catch {
+    manualMintBlocked = true;
+  }
+  ok('minted currency blocks manual minting', manualMintBlocked);
+
+  let manualGiveBlocked = false;
+  try {
+    assertManualMintAllowed(GLOBAL_A);
+  } catch {
+    manualGiveBlocked = true;
+  }
+  ok('minted currency blocks manual /give', manualGiveBlocked);
+
+  let disabledSourceBlocked = false;
+  patchGuildSetting(GLOBAL_A, 'economy.mintSources.games', false, { actorId: ALICE });
+  try {
+    credit({ guildId: GLOBAL_A, userId: CAROL, amount: 10, kind: 'casino_win' });
+  } catch {
+    disabledSourceBlocked = true;
+  }
+  ok('minted currency respects disabled game sources', disabledSourceBlocked);
+  patchGuildSetting(GLOBAL_A, 'economy.mintSources.games', true, { actorId: ALICE });
+  ok('enabled game source can still mint', credit({ guildId: GLOBAL_A, userId: CAROL, amount: 10, kind: 'casino_win' }).credited === 10);
+
+  // --- global LFG --------------------------------------------------------
+  patchGuildSetting(GLOBAL_A, 'lfg.scope', 'global', { actorId: ALICE });
+  const globalPost = createLfgPost({ guildId: GLOBAL_A, ownerId: CAROL, title: 'Global smoke party', playersNeeded: 4 });
+  ok('global LFG lists opted-in server posts', listOpenGlobal({ limit: 50 }).some((post) => post.id === globalPost.id));
+  patchGuildSetting(GLOBAL_A, 'lfg.enabled', false, { actorId: ALICE });
+  ok('global LFG hides servers with LFG disabled', !listOpenGlobal({ limit: 50 }).some((post) => post.id === globalPost.id));
+  patchGuildSetting(GLOBAL_A, 'lfg.enabled', true, { actorId: ALICE });
+  closePost(globalPost.id);
+
+  // --- config dropdowns and partnership handshake -----------------------
+  ok('feature switches are grouped in a config section', CONFIG_SECTIONS.features.fields.some((field) => field.path === 'lfg.enabled'));
+  ok('rules and features have direct config subcommands', registry.commands.get('config').subcommands.has('rules') && registry.commands.get('config').subcommands.has('features'));
+
+  const selectCtx = makeCtx();
+  selectCtx.isComponent = true;
+  selectCtx.args = ['choicesave', 'config', 'lfg', 'lfg.scope'];
+  selectCtx.values = ['global'];
+  await registry.components.get('cfg').execute(selectCtx);
+  ok('config select saves a dropdown choice', getGuildSettings(GUILD).lfg.scope === 'global');
+  patchGuildSetting(GUILD, 'lfg.scope', 'local', { actorId: ALICE });
+
+  const MIGRATE = `${GUILD}7`;
+  ensureGuild({ id: MIGRATE, name: 'Migrate Guild' });
+  credit({ guildId: MIGRATE, userId: DAVE, amount: 44 });
+  const migrateCtx = makeCtx();
+  migrateCtx.guildId = MIGRATE;
+  migrateCtx.guildConfig = getGuildSettings(MIGRATE);
+  migrateCtx.isComponent = true;
+  migrateCtx.args = ['choicesave', 'config', 'shop', 'economy.scope'];
+  migrateCtx.values = ['global'];
+  await registry.components.get('cfg').execute(migrateCtx);
+  ok(
+    'switching to global moves existing local balances',
+    balances(MIGRATE, DAVE).wallet === 44,
+    JSON.stringify({ wallet: balances(MIGRATE, DAVE).wallet, scope: getGuildSettings(MIGRATE).economy.scope }),
+  );
+
+  const featureCtx = makeCtx();
+  featureCtx.isComponent = true;
+  featureCtx.args = ['field', 'config', 'features', 'lfg.enabled'];
+  featureCtx.values = ['lfg.enabled'];
+  const featureBefore = getGuildSettings(GUILD).lfg.enabled;
+  await registry.components.get('cfg').execute(featureCtx);
+  ok('feature dropdown toggles a switch', getGuildSettings(GUILD).lfg.enabled !== featureBefore);
+  await registry.components.get('cfg').execute(featureCtx);
+
+  ok('the legacy partner request command is gone', !registry.commands.has('partner'));
+
+  // --- server templates ---------------------------------------------------
+  const template = createTemplate({
+    guildId: GUILD,
+    name: 'Smoke layout',
+    payload: { version: 1, roles: [], categories: [], channels: [] },
+    createdBy: ALICE,
+  });
+  ok(
+    'server templates save and load',
+    Boolean(template) && listTemplates(GUILD).some((entry) => entry.id === template.id) && getTemplate(GUILD, template.id)?.name === 'Smoke layout',
+  );
+  ok('server templates delete by guild', deleteTemplate(GUILD, template.id) && !getTemplate(GUILD, template.id));
+
+  const source = makeTemplateGuild('Source Guild');
+  await source.guild.roles.create({ name: 'Member', permissions: 0 });
+  const sourceCategory = await source.guild.channels.create({ name: 'General', type: ChannelType.GuildCategory });
+  await source.guild.channels.create({ name: 'welcome', type: ChannelType.GuildText, parent: sourceCategory.id, topic: 'Hello' });
+  const captured = await captureGuildTemplate(source.guild);
+  ok(
+    'server template captures roles, categories and channels',
+    captured.roles.length === 1 && captured.categories.length === 1 && captured.channels.length === 1,
+    JSON.stringify({ roles: captured.roles.length, categories: captured.categories.length, channels: captured.channels.length }),
+  );
+
+  const destination = makeTemplateGuild('Destination Guild');
+  const applied = await applyGuildTemplate(destination.guild, captured);
+  ok(
+    'server template applies missing structure',
+    applied.rolesCreated === 1 && applied.categoriesCreated === 1 && applied.channelsCreated === 1 && applied.errors.length === 0,
+    JSON.stringify(applied),
+  );
+
+  await okAsync('a fresh official template creates the support area and both panels', async () => {
+    const fresh = makeTemplateGuild('Fresh Official');
+    const official = getPresetTemplate('astro-official');
+    const result = await applyGuildTemplate(fresh.guild, official.payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+
+    const channels = [...fresh.channels.values()];
+    const player = channels.find((channel) => channel.name === 'player-support' && channel.type === ChannelType.GuildText);
+    const owner = channels.find((channel) => channel.name === 'bot-owner-support' && channel.type === ChannelType.GuildText);
+    const category = channels.find((channel) => channel.id === player?.parentId);
+    if (!player || !owner || !category) throw new Error('support area is missing');
+    if (owner.parentId !== category.id) throw new Error('bot-owner-support is outside the support category');
+
+    const serverOwner = fresh.roles.find((role) => /Server Owner/i.test(role.name));
+    if (!serverOwner) throw new Error('Server Owner role is missing');
+    const categoryRole = category.permissionOverwrites.cache.get(serverOwner.id);
+    const playerRole = player.permissionOverwrites.cache.get(serverOwner.id);
+    const ownerRole = owner.permissionOverwrites.cache.get(serverOwner.id);
+    if (!categoryRole || !playerRole || !ownerRole) throw new Error('support role overwrites are missing');
+    const hasBit = (value, bit) => (BigInt(value ?? 0) & bit) === bit;
+    if (!hasBit(categoryRole.allow, PermissionFlagsBits.ViewChannel)) throw new Error('support category lacks staff view');
+    if (!hasBit(playerRole.allow, PermissionFlagsBits.SendMessages)) throw new Error('player-support lacks staff write');
+    if (!hasBit(ownerRole.allow, PermissionFlagsBits.ViewChannel)) throw new Error('bot-owner-support lacks owner view');
+    const categoryEveryone = category.permissionOverwrites.cache.get(fresh.guild.id);
+    const ownerEveryone = owner.permissionOverwrites.cache.get(fresh.guild.id);
+    if (!categoryEveryone || !hasBit(categoryEveryone.deny, PermissionFlagsBits.SendMessages)) {
+      throw new Error('support category is not read-only');
+    }
+    if (!ownerEveryone || !hasBit(ownerEveryone.deny, PermissionFlagsBits.ViewChannel)) {
+      throw new Error('bot-owner-support is not private');
+    }
+    for (const channel of [category, player, owner]) {
+      if (!channel.permissionOverwrites.cache.get('template-bot')) throw new Error(`bot access is missing on ${channel.name}`);
+    }
+
+
+    const playerPanel = fresh.sent.find((entry) => entry.channelName === 'player-support');
+    const ownerPanel = fresh.sent.find((entry) => entry.channelName === 'bot-owner-support');
+    if (!playerPanel || !ownerPanel) throw new Error('support panels were not posted');
+    const labels = (payload) => payload.components.flatMap((row) => row.components).map((button) => button.data.label);
+    if (JSON.stringify(labels(playerPanel.payload)) !== JSON.stringify(['Bug Report', 'Ban Appeal', 'Refund', 'Tech Help', 'OPEN TICKET'])) {
+      throw new Error('player panel buttons are wrong');
+    }
+    if (labels(ownerPanel.payload).length !== 5) throw new Error('owner panel buttons are wrong');
+  });
+
+  await okAsync('an existing support channel gets the template support permissions', async () => {
+    const existing = makeTemplateGuild('Existing Support');
+    const category = await existing.guild.channels.create({ name: '🎫・Support', type: ChannelType.GuildCategory });
+    const player = await existing.guild.channels.create({ name: 'player-support', type: ChannelType.GuildText, parent: category.id });
+    const result = await applyGuildTemplate(existing.guild, getPresetTemplate('astro-official').payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+
+    const serverOwner = existing.roles.find((role) => /Server Owner/i.test(role.name));
+    if (!serverOwner) throw new Error('Server Owner role is missing');
+    if (!player.permissionOverwrites.cache.get(serverOwner.id)) {
+      throw new Error('existing support channel has no staff overwrite');
+    }
+    const everyone = player.permissionOverwrites.cache.get(existing.guild.roles.everyone.id);
+    if (!everyone || !(BigInt(everyone.deny ?? 0) & PermissionFlagsBits.SendMessages)) {
+      throw new Error('existing support channel is not read-only');
+    }
+    if (!player.permissionOverwrites.cache.get('template-bot')) throw new Error('existing support channel has no bot access');
+  });
+
+  await okAsync('plan roles ship to community servers and official staff roles stay home', async () => {
+    const fresh = makeTemplateGuild('Community Server');
+    const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('astro-official').payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+
+    const created = fresh.roles.map((role) => role.name);
+    const planRoles = ['ASTRO PRO', 'VIP', 'Donator', 'Business', 'Creator'];
+    const missing = planRoles.filter((name) => !created.includes(name));
+    if (missing.length > 0) throw new Error(`plan roles missing: ${missing.join(', ')}`);
+
+    const officialStaff = ['AstroBot Owner', 'AstroBot Administrator', 'AstroBot Moderator', 'Support Team'];
+    const leaked = officialStaff.filter((name) => created.includes(name));
+    if (leaked.length > 0) throw new Error(`official staff leaked: ${leaked.join(', ')}`);
+  });
+
+  // --- progression -------------------------------------------------------
+  const xp = awardXp({ guildId: GUILD, userId: ALICE, xp: 500 });
+  ok('XP levels the player', xp.level >= 3, `level ${xp.level}`);
+  const progress = summary(GUILD, ALICE);
+  ok('progression summary exposes level and battle pass', progress.level >= 3 && progress.pass !== null);
+
+  // --- RCON parser + killfeed -------------------------------------------
+  const kill = parseLine(
+    'Alice[76561198000000000] was killed by Bob[76561198000000001] using AssaultRifle at (120.4, 3.0, -890.2)',
+    { guildId: GUILD, serverId: 'srv1' },
+  );
+  ok('parser detects kills', kill?.kind === 'kill', JSON.stringify(kill));
+  ok('parser splits victim name', kill?.victim?.name === 'Alice');
+  ok('parser splits killer steam id', kill?.killer?.externalId === '76561198000000001');
+  ok('parser normalises weapon', kill?.weapon === 'Assault Rifle', kill?.weapon);
+  ok('parser extracts coordinates + grid', kill?.coordinates?.grid?.length >= 2);
+
+  const suicide = parseLine('Alice[76561198000000000] committed suicide', { guildId: GUILD });
+  ok('parser detects suicides', suicide?.kind === 'suicide');
+
+  const fall = parseLine('xl HOMING lx was killed by fall!', { guildId: GUILD });
+  ok('environment death is not a PvP kill', fall?.kind === 'environment' && fall.cause === 'Fall Damage' && fall.victim?.name === 'xl HOMING lx', JSON.stringify(fall));
+  const drowned = parseLine('Bob was killed by drowned', { guildId: GUILD });
+  ok('drowning is an environment death', drowned?.kind === 'environment' && drowned.cause === 'Drowning');
+  const bear = parseLine('Alice was killed by bear', { guildId: GUILD });
+  ok('animal kills stay NPC kills', bear?.kind === 'kill' && bear.npc === true);
+
+  cachePositions({ guildId: GUILD, players: [{ name: 'Tracker', position: { x: 100, y: 40, z: 200 } }] });
+  const tracked = trackedPosition(GUILD, 'tracker');
+  ok('position cache returns a fresh point', tracked?.x === 100 && tracked?.z === 200);
+  ok('position cache ignores unknown names', trackedPosition(GUILD, 'Nobody') === null);
+
+  ok('PvE death uses animal wording', npcDeathText({ victim: { name: 'Alice' }, killer: { name: 'Bear' } }) === '**Alice** was mauled by a **Bear**');
+  ok('PvE death names a scientist', npcDeathText({ victim: { name: 'Bob' }, killer: { name: 'Scientist' } }) === '**Bob** was taken out by a **Scientist**');
+  ok(
+    'kill verbs follow the distance',
+    pickVerb({ verbs: ['clapped'], longRangeVerbs: ['sniped'], closeRangeVerbs: ['jumped'] }, 150, () => 0) === 'sniped' &&
+      pickVerb({ verbs: ['clapped'], longRangeVerbs: ['sniped'], closeRangeVerbs: ['jumped'] }, 2, () => 0) === 'jumped' &&
+      pickVerb({ verbs: ['clapped'], longRangeVerbs: ['sniped'], closeRangeVerbs: ['jumped'] }, 30, () => 0) === 'clapped',
+  );
+  const verbLine = formatKillfeed(
+    { guildId: GUILD, killer: { name: 'Bob' }, victim: { name: 'Alice' } },
+    { settings: getGuildSettings(GUILD), layout: '{killer} {verb} {victim}' },
+  );
+  ok('layout fills the chosen kill verb', !verbLine.includes('{verb}') && verbLine.startsWith('Bob ') && verbLine.endsWith(' Alice'), verbLine);
+
+  const join = parseLine('Bob joined the server', { guildId: GUILD });
+  ok('parser detects joins', join?.kind === 'join' && join.player.name === 'Bob');
+
+  const damage = parseLine('Stone Wall took 250 damage from Alice[76561198000000000] at (10, 2, 30) owned by Bob', {
+    guildId: GUILD,
+  });
+  ok('parser detects structure damage with owner', damage?.kind === 'damage' && damage.owner?.name === 'Bob', JSON.stringify(damage));
+
+  const line = formatKillfeed(kill, {
+    settings: getGuildSettings(GUILD),
+    serverLabel: 'Smoke',
+    identity: { killer: { teamTag: 'ABC' }, victim: {} },
+  });
+  ok(
+    'killfeed layout interpolates names, clan tag and a verb, with no weapon',
+    line.includes('Bob') && line.includes('[ABC]') && !line.includes('Assault Rifle') && !line.includes('{verb}'),
+    line,
+  );
+  ok('killfeed does not leave empty clan brackets', !line.includes('[]'));
+
+  const bareKill = formatKillfeed(
+    { guildId: GUILD, killer: { name: 'Bob' }, victim: { name: 'Alice' }, weapon: null, coordinates: null },
+    { settings: getGuildSettings(GUILD), serverLabel: 'Smoke' },
+  );
+  ok(
+    'killfeed hides missing weapon, distance and grid',
+    !/Unknown|\?m|Grid --/.test(bareKill) && bareKill.includes('Bob') && bareKill.includes('Alice'),
+    bareKill,
+  );
+
+  // --- Helios-style killfeed placeholders --------------------------------
+  const FEED_KILLER = '200000000000000101';
+  const FEED_VICTIM = '200000000000000102';
+  upsertLink({ guildId: GUILD, userId: FEED_KILLER, platform: 'xbox', gamertag: 'FeedKiller' });
+  upsertLink({ guildId: GUILD, userId: FEED_VICTIM, platform: 'xbox', gamertag: 'FeedVictim' });
+  credit({ guildId: GUILD, userId: FEED_KILLER, amount: 500 });
+  credit({ guildId: GUILD, userId: FEED_VICTIM, amount: 1_000 });
+  recordKillStats({ guildId: GUILD, killerId: FEED_KILLER, victimId: FEED_VICTIM });
+
+  const feedKill = parseLine(
+    'FeedVictim[76561198000000102] was killed by FeedKiller[76561198000000101] using AssaultRifle at (120.4, 3.0, -890.2)',
+    { guildId: GUILD },
+  );
+  const feedIdentity = {
+    killer: { userId: FEED_KILLER, gamertag: 'FeedKiller' },
+    victim: { userId: FEED_VICTIM, gamertag: 'FeedVictim' },
+  };
+  const placeholderLine = formatKillfeed(feedKill, {
+    settings: getGuildSettings(GUILD),
+    identity: feedIdentity,
+    layout:
+      '{KillerPlayerName}|{VictimPlayerName}|{KillerKills}|{KillerDeaths}|{KillerKD}|{KillerCurrentStreak}|{KillerBestStreak}|{KillerStreak}|{KillerWallet}|{VictimWallet}|{Currency}|{Stolen}|{Distance}|{KillerPvPKills}|{KillerPvPDeaths}|{KillerPvPKD}|{VictimPvPKills}|{VictimPvPDeaths}|{VictimPvPKD}',
+  });
+  ok(
+    'helios placeholders interpolate names, stats, wallets and ratios',
+    placeholderLine === 'FeedKiller|FeedVictim|1|0|1.00|1|1|1|500|1,000|coins|0|Mystery Box|1|0|1.00|0|1|0.00',
+    placeholderLine,
+  );
+
+  recordPveKill(GUILD, FEED_KILLER);
+  recordPveKill(GUILD, FEED_KILLER);
+  recordPveDeath(GUILD, FEED_KILLER);
+  const pvePlaceholders = formatKillfeed(feedKill, {
+    settings: getGuildSettings(GUILD),
+    identity: feedIdentity,
+    layout: '{KillerPvEKills}|{KillerPvEDeaths}|{KillerPvEKD}|{VictimPvEKills}|{VictimPvEDeaths}|{VictimPvEKD}|{KillerStreak}|{KillerBestStreak}',
+  });
+  ok('pve placeholders use their own kills and deaths', pvePlaceholders === '2|1|2.00|0|0|0.00|0|3', pvePlaceholders);
+
+  const trackedPlaceholders = formatKillfeed(
+    { ...feedKill, distance: 42.4, stolen: 100 },
+    { settings: getGuildSettings(GUILD), identity: feedIdentity, layout: '{Distance}|{Stolen}' },
+  );
+  ok('tracked distance and stolen wallet render their values', trackedPlaceholders === '42m|100', trackedPlaceholders);
+  ok(
+    'unknown placeholders stay visible instead of vanishing',
+    formatKillfeed(feedKill, { settings: getGuildSettings(GUILD), identity: feedIdentity, layout: '{NotAPlaceholder}' }) ===
+      '{NotAPlaceholder}',
+  );
+
+  getDb()
+    .prepare('UPDATE players SET xp = 1234, level = 25, rival_wins = 7 WHERE guild_id = ? AND user_id = ?')
+    .run(GUILD, FEED_KILLER);
+  const statPlaceholders = formatKillfeed(feedKill, {
+    settings: getGuildSettings(GUILD),
+    identity: {
+      killer: { ...feedIdentity.killer, teamTag: 'ABC', teamName: 'Astro Clan' },
+      victim: { ...feedIdentity.victim, teamTag: 'XYZ', teamName: 'Rivals' },
+    },
+    layout:
+      '{KillerXP}|{KillerLevel}|{KillerRank}|{KillerRankIcon}|{KillerRivalPoints}|{KillerClanTag}|{KillerTeamTag}|{KillerTeamName}|{VictimRank}|{VictimClanTag}|{VictimTeamName}',
+  });
+  ok(
+    'xp, rank, rival points and clan/team tags render',
+    statPlaceholders === '1,234|25|Silver|silver|7|[ABC]|ABC|Astro Clan|Stone|[XYZ]|Rivals',
+    statPlaceholders,
+  );
+
+  patchGuildSetting(GUILD, 'killfeed.embed', true, { actorId: ALICE });
+  patchGuildSetting(GUILD, 'channels.killfeed', 'killfeed-embed', { actorId: ALICE });
+  const embedFeed = [];
+  await dispatchKillfeed({
+    client: {
+      channels: {
+        fetch: async (id) => ({ id, isTextBased: () => true, send: async (payload) => embedFeed.push(payload) }),
+      },
+    },
+    event: feedKill,
+    serverLabel: 'Embed',
+  });
+  ok(
+    'killfeed embeds attach the killer rank badge icon',
+    embedFeed[0]?.embeds?.[0]?.data?.thumbnail?.url === 'attachment://silver.png' &&
+      embedFeed[0]?.files?.[0]?.name === 'silver.png',
+    JSON.stringify({ embed: embedFeed[0]?.embeds?.[0]?.data, files: embedFeed[0]?.files?.map((file) => file.name) }),
+  );
+  patchGuildSetting(GUILD, 'killfeed.embed', false, { actorId: ALICE });
+
+  const storedKillId = recordKillfeedEvent({
+    guildId: GUILD,
+    serverId: 'server-smoke',
+    serverLabel: 'Smoke',
+    event: kill,
+  });
+  patchGuildSetting(GUILD, 'channels.globalKillfeed', 'global-killfeed-smoke');
+  patchGuildSetting(GUILD, 'killfeed.globalEnabled', true);
+  const globalSent = [];
+  const globalClient = {
+    channels: {
+      fetch: async (id) => ({
+        id,
+        isTextBased: () => true,
+        send: async (payload) => globalSent.push(payload),
+      }),
+    },
+  };
+  const globalResult = await processGlobalKillfeed({ client: globalClient });
+  const storedKill = getKillfeedEvent(storedKillId);
+  ok(
+    'local kills are stored and published by the 5-second global feed',
+    GLOBAL_KILLFEED_INTERVAL_MS === 5_000 &&
+      globalResult.posted === 1 &&
+      globalSent[0]?.content?.includes('Smoke') &&
+      storedKill?.status === 'posted',
+    JSON.stringify({ globalResult, storedKill }),
+  );
+  ok(
+    'global killfeed rejects malformed and stale rows',
+    Boolean(validateKillfeedEvent({ ...storedKill, killer_name: '' })) &&
+      Boolean(validateKillfeedEvent({ ...storedKill, occurred_at: Date.now() - 25 * 60 * 60 * 1000 })),
+  );
+
+  // The killfeed is formatted after stats are written, so the same kill shows
+  // the new PvP totals and the wallet amount it is about to take.
+  patchGuildSetting(GUILD, 'channels.killfeed', 'killfeed-placeholder', { actorId: ALICE });
+  patchGuildSetting(
+    GUILD,
+    'killfeed.layout',
+    '{KillerPlayerName} eliminated {VictimPlayerName} · {KillerPvPKills} PvP kills · {VictimPvPDeaths} PvP deaths · {Stolen} stolen · {Distance}',
+    { actorId: ALICE },
+  );
+  const placeholderFeed = [];
+  const placeholderRouter = new TelemetryRouter({
+    client: {
+      channels: {
+        fetch: async (id) => ({ id, isTextBased: () => true, send: async (payload) => placeholderFeed.push(payload) }),
+      },
+      guilds: { cache: new Map() },
+    },
+    rconManager: {},
+  });
+  await placeholderRouter.handleKill({ id: 'placeholder-server', label: 'Placeholder' }, feedKill);
+  ok(
+    'telemetry fills placeholders after recording the kill',
+    placeholderFeed[0]?.content?.includes('FeedKiller') &&
+      placeholderFeed[0]?.content?.includes('FeedVictim') &&
+      !placeholderFeed[0]?.content?.includes('{verb}') &&
+      placeholderFeed[0]?.content?.includes('2 PvP kills') &&
+      placeholderFeed[0]?.content?.includes('2 PvP deaths') &&
+      placeholderFeed[0]?.content?.includes('100 stolen') &&
+      placeholderFeed[0]?.content?.includes('Mystery Box'),
+    placeholderFeed[0]?.content,
+  );
+
+  const telemetry = new TelemetryRouter({
+    client: { channels: { fetch: async () => null }, guilds: { cache: new Map() } },
+    rconManager: {},
+  });
+  await telemetry.handleKill(
+    { id: 'telemetry-smoke', label: 'Telemetry' },
+    {
+      ...kill,
+      killer: { name: 'TelemetryKiller' },
+      victim: { name: 'TelemetryVictim' },
+      coordinates: null,
+    },
+  );
+  const telemetryRow = getDb()
+    .prepare('SELECT * FROM killfeed_events WHERE server_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get('telemetry-smoke');
+  ok(
+    'telemetry persists every local kill before display filters',
+    telemetryRow?.killer_name === 'TelemetryKiller' && telemetryRow?.status === 'pending',
+    JSON.stringify(telemetryRow),
+  );
+
+  // --- protection --------------------------------------------------------
+  ok('circle zones contain a point', withinZone({ type: 'circle', x: 0, z: 0, radius: 50 }, { x: 10, z: 10 }));
+  ok('circle zones reject outside points', !withinZone({ type: 'circle', x: 0, z: 0, radius: 50 }, { x: 90, z: 10 }));
+
+  const srpSettings = {
+    orp: { srpEnabled: true, srpWindows: [{ days: [new Date().getUTCDay()], startHour: 0, endHour: 24 }], zorpEnabled: true, zorpDamageReduction: 75 },
+  };
+  ok('SRP window is evaluated', isSrpActive(srpSettings, new Date()));
+
+  const zorp = evaluateProtection({
+    settings: srpSettings,
+    team: { id: 't1' },
+    onlineMembers: 0,
+    zone: { type: 'circle', x: 0, z: 0, radius: 100 },
+    damage: 200,
+    point: { x: 5, z: 5 },
+  });
+  ok('ZORP reduces damage while offline', zorp.reductionPercent === 75 && zorp.appliedDamage === 50, JSON.stringify(zorp));
+
+  // --- games -------------------------------------------------------------
+  const shoe = [];
+  const bj = startRound({ wager: 100, shoe });
+  ok('blackjack deals two cards each', bj.player.length === 2 && bj.dealer.length === 2);
+  if (bj.status === 'player') hit(bj);
+  const bjView = renderState(bj);
+  ok('blackjack renders totals', typeof bjView.playerTotal === 'number' && bjView.dealerTotal !== undefined);
+
+  const dice = rollDice({ wager: 50, choice: 'seven' });
+  ok('dice produces a valid total', dice.total >= 2 && dice.total <= 12);
+  ok('dice payout follows the seven multiplier', dice.won === (dice.total === 7));
+
+  const slots = spinSlots({ wager: 25 });
+  ok('slots spin three reels', slots.reels.length === 3);
+
+  const wheel = spinWheel({ wager: 25 });
+  ok('wheel returns a known segment', typeof wheel.multiplier === 'number' && wheel.segment.length > 0);
+
+  const tower = startTower({ wager: 100 });
+  climb(tower);
+  if (tower.status === 'climbing' && tower.floor > 0) cashOut(tower);
+  ok('tower advances or ends deterministically', tower.floor >= 0 && ['climbing', 'fell', 'cashed_out', 'summit'].includes(tower.status));
+
+  const clash = startColorClash({ wager: 100 });
+  ok('clash deals seven cards', clash.player.length === 7 && clash.bot.length === 7);
+  ok('clash exposes playable cards', Array.isArray(playableIndexes(clash)));
+
+  const mines = startMines({ wager: 100, mines: 3 });
+  ok(
+    'mines starts with a 20-tile board and three mines',
+    MINES_TILES === 20 && mines.minePositions.length === 3 && mines.status === 'playing',
+  );
+  const safeTile = [...Array(MINES_TILES).keys()].find((index) => !mines.minePositions.includes(index));
+  revealMine(mines, safeTile);
+  ok('mines raises the multiplier after a safe reveal', mines.safeRevealed === 1 && mines.multiplier > 1);
+  cashOutMines(mines);
+  ok('mines cash-out locks a payout', mines.status === 'cashed_out' && mines.payout > 0);
+
+  const crash = startCrash({ wager: 100 });
+  ok('crash starts at 1x with a valid crash point', crash.status === 'running' && crash.multiplier === 1 && crash.crashPoint >= 1);
+  ok('crash multiplier rises over time', crashMultiplierAt(5_000) > 1);
+  tickCrash(crash, crash.startedAt + CRASH_MAX_MS);
+  ok('crash ends by crash or timeout', crash.status === 'crashed', crash.status);
+
+  ok(
+    'roulette parses outside, dozen and straight-number bets',
+    parseRouletteBet('red').type === 'red' &&
+      parseRouletteBet('dozen2').value === 2 &&
+      parseRouletteBet('17').value === 17,
+  );
+  const roulette = spinRoulette({ wager: 100, bet: 'red' });
+  ok(
+    'roulette returns a valid European wheel result',
+    roulette.number >= 0 && roulette.number <= 36 && ['red', 'black', 'green'].includes(roulette.color) && typeof roulette.won === 'boolean',
+  );
+
+  const plinko = dropPlinko({ wager: 100 });
+  ok(
+    'plinko follows an eight-row path into a known bucket',
+    PLINKO_ROWS === 8 && plinko.path.length === 8 && plinko.bucket >= 0 && plinko.bucket < PLINKO_MULTIPLIERS.length && PLINKO_MULTIPLIERS.includes(plinko.multiplier),
+  );
+
+  const jackpot = getJackpot(GUILD);
+  const contributedJackpot = contributeJackpot({ guildId: GUILD, wager: 1_000, game: 'slots' });
+  ok('progressive jackpot accrues a two-percent rake', contributedJackpot.balance === jackpot.balance + 20);
+  const jackpotWin = awardJackpot({ guildId: GUILD, userId: ALICE, game: 'slots' });
+  ok(
+    'progressive jackpot pays out and reseeds',
+    jackpotWin?.amount === contributedJackpot.balance && getJackpot(GUILD).balance === JACKPOT_SEED,
+  );
+  const jackpotHistory = getJackpotHistory(GUILD, 5);
+  ok(
+    'jackpot history records the winner, game and amount',
+    JACKPOT_ODDS.slots > 2_500 &&
+      jackpotHistory[0]?.userId === ALICE &&
+      jackpotHistory[0]?.game === 'slots' &&
+      jackpotHistory[0]?.amount === jackpotWin?.amount,
+  );
+
+  const milestoneMessages = [];
+  const milestoneClient = {
+    channels: {
+      fetch: async (id) => ({
+        id,
+        send: async (payload) => milestoneMessages.push(payload),
+      }),
+    },
+  };
+  patchGuildSetting(GUILD, 'games.jackpot.milestoneThreshold', 2_510, { actorId: ALICE });
+  patchGuildSetting(GUILD, 'games.jackpot.milestoneChannelId', '900000000000000010', { actorId: ALICE });
+  const milestoneContribution = contributeJackpot({
+    guildId: GUILD,
+    wager: 1_000,
+    game: 'slots',
+    client: milestoneClient,
+  });
+  const milestoneAnnouncement = await milestoneContribution.milestoneAnnouncement;
+  ok(
+    'jackpot milestone announces when the pool crosses the threshold',
+    milestoneContribution.milestone?.threshold === 2_510 &&
+      milestoneAnnouncement?.announced === true &&
+      milestoneMessages.length === 1,
+  );
+  const aboveMilestone = contributeJackpot({
+    guildId: GUILD,
+    wager: 1_000,
+    game: 'slots',
+    client: milestoneClient,
+  });
+  ok('jackpot milestone does not repeat while above the threshold', !aboveMilestone.milestone);
+
+  credit({ guildId: GUILD, userId: ALICE, amount: 1_000 });
+  credit({ guildId: GUILD, userId: BOB, amount: 1_000 });
+  credit({ guildId: GUILD, userId: CAROL, amount: 1_000 });
+  buyJackpotTicket({ guildId: GUILD, userId: ALICE, tierId: 'gold' });
+  buyJackpotTicket({ guildId: GUILD, userId: BOB, tierId: 'silver' });
+  buyJackpotTicket({ guildId: GUILD, userId: CAROL, tierId: 'bronze' });
+  const raffleState = getJackpotDrawState(GUILD, ALICE);
+  ok(
+    'jackpot raffle ticket tiers add configured entries and pool',
+    raffleState.balance === 850 &&
+      raffleState.tickets === 3 &&
+      raffleState.entries === 11 &&
+      raffleState.participants === 3 &&
+      raffleState.userEntries === 7,
+    JSON.stringify(raffleState),
+  );
+
+  const raffleDraw = drawJackpot({ guildId: GUILD, actorId: ALICE });
+  const raffleHistory = getJackpotDrawHistory(GUILD, 1)[0];
+  ok(
+    'jackpot raffle draws three unique winners and pays pool shares',
+    raffleDraw.winners.length === 3 &&
+      new Set(raffleDraw.winners.map((winner) => winner.userId)).size === 3 &&
+      raffleDraw.winners.reduce((sum, winner) => sum + winner.amount, 0) === 850 &&
+      raffleDraw.remaining === 0 &&
+      raffleHistory?.winners.length === 3,
+    JSON.stringify({ raffleDraw, raffleHistory }),
+  );
+
+  const plainEmbed = buildEmbed({ title: 'Brand check', description: 'No default author' }).toJSON();
+  ok('embeds omit the default ASTROBOT author', !plainEmbed.author && plainEmbed.title === 'Brand check');
+
+  const pools = structuredClone(getGameConfig(GUILD).prizePools);
+  pools.blackjack = { enabled: true, prizes: [321, 654] };
+  patchGuildSetting(GUILD, 'games.prizePools', pools, { actorId: ALICE });
+  const prizeBefore = balances(GUILD, ALICE).wallet;
+  const gamePrize = awardGamePrize({ guildId: GUILD, userId: ALICE, game: 'blackjack', won: true });
+  ok(
+    'game prize pools award a random configured amount',
+    Boolean(gamePrize) &&
+      [321, 654].includes(gamePrize.amount) &&
+      balances(GUILD, ALICE).wallet === prizeBefore + gamePrize.amount,
+    JSON.stringify(gamePrize),
+  );
+  ok(
+    'game prize pools stay optional per game',
+    awardGamePrize({ guildId: GUILD, userId: ALICE, game: 'dice', won: true }) === null,
+  );
+  pools.blackjack = { enabled: false, prizes: [] };
+  patchGuildSetting(GUILD, 'games.prizePools', pools, { actorId: ALICE });
+
+  await okAsync('new casino games produce valid state and card views', async () => {
+    const loot = openLootbox({ wager: 100 });
+    const defuse = startDefuse({ wager: 100 });
+    cutWire(defuse, defuse.bombIndex);
+    const field = startMinefield({ wager: 100 });
+    revealMinefield(field, 0);
+    const recycler = spinRecycler({ wager: 100 });
+    const range = fireRange({ wager: 100, weapon: 'rifle' });
+    const scratchTheme = SCRATCH_THEMES['scratch-radiation'];
+    const scratch = startScratch({ wager: 100, themeId: scratchTheme.id });
+
+    if (loot.game !== 'lootbox' || !loot.loot?.label) throw new Error('lootbox result is incomplete');
+    if (defuse.status !== 'exploded') throw new Error(`defuse did not resolve: ${defuse.status}`);
+    if (!['playing', 'blown'].includes(field.status)) throw new Error(`minefield did not resolve: ${field.status}`);
+    if (recycler.reels.length !== 3 || recycler.game !== 'recycler') throw new Error('recycler result is incomplete');
+    if (range.game !== 'range' || range.shots.length !== 5) throw new Error('range result is incomplete');
+    if (!Object.keys(RANGE_WEAPONS).includes(range.weapon)) throw new Error('range weapon is invalid');
+    if (scratch.grid.length !== 9 || scratch.grid.filter((symbol) => symbol === scratchTheme.target).length !== 3) {
+      throw new Error('scratch card does not contain exactly three targets');
+    }
+
+    const [firstTarget, secondTarget, thirdTarget] = scratch.targetPositions;
+    scratchCell(scratch, firstTarget);
+    scratchCell(scratch, secondTarget);
+    const junkIndex = scratch.grid.findIndex(
+      (symbol, index) => symbol !== scratchTheme.target && !scratch.revealed[index],
+    );
+    scratchCell(scratch, junkIndex);
+    scratchCell(scratch, thirdTarget);
+    if (
+      scratch.status !== 'matched' ||
+      scratch.clickCount !== 4 ||
+      scratch.multiplier !== scratchTheme.multipliers[1] ||
+      scratch.payout !== 700 ||
+      !scratch.won
+    ) {
+      throw new Error(`scratch card did not settle correctly: ${JSON.stringify(scratch)}`);
+    }
+
+    for (const theme of Object.values(SCRATCH_THEMES)) {
+      const card = startScratch({ wager: 100, themeId: theme.id });
+      if (card.grid.filter((symbol) => symbol === theme.target).length !== 3 || card.revealed.length !== 9) {
+        throw new Error(`scratch theme ${theme.id} generated an invalid card`);
+      }
+    }
+
+    const payloads = [
+      lootboxView(loot),
+      defuseView(defuse, 'smoke-defuse'),
+      minefieldView(field, 'smoke-minefield'),
+      recyclerView(recycler),
+      rangeView(range),
+      scratchView(scratch, 'smoke-scratch'),
+    ];
+    for (const payload of payloads) {
+      if (!payload.embeds?.length) throw new Error('new game view has no embed');
+      if ((payload.components ?? []).length > 5) throw new Error('new game view exceeds five action rows');
+    }
+
+    const blackjack = await blackjackView(startRound({ wager: 100 }), 'smoke-blackjack');
+    if (!blackjack.files?.length || blackjack.embeds[0].data.image?.url !== 'attachment://blackjack-board.png') {
+      throw new Error('blackjack did not render its playing-card board');
+    }
+
+    const clash = startColorClash({ wager: 100 });
+    clash.turn = 'player';
+    clash.status = 'playing';
+    clash.activeColor = 'red';
+    clash.discard = [{ color: 'red', value: '9', wild: false }];
+    clash.player = [{ color: 'red', value: '5', wild: false }];
+    const clashPayload = await colorClashView(clash, 'smoke-clash');
+    const selectId = String(clashPayload.components?.[0]?.components?.[0]?.data?.custom_id ?? '');
+    if (!selectId.includes(':card:')) throw new Error('Color Clash did not expose a card selector');
+    if (!clashPayload.files?.length || clashPayload.embeds[0].data.image?.url !== 'attachment://colorclash-board.png') {
+      throw new Error('Color Clash did not render its card board');
+    }
+
+    clash.pendingWildIndex = 0;
+    clash.player = [{ color: 'wild', value: 'wild', wild: true }];
+    const wildPayload = await colorClashView(clash, 'smoke-clash-wild');
+    const colorButtons = wildPayload.components?.[0]?.components ?? [];
+    if (colorButtons.length !== 5 || !String(colorButtons[0].data.custom_id).includes(':color-red:')) {
+      throw new Error('Color Clash did not expose wild-color controls');
+    }
+  });
+
+  await okAsync('scratch card buttons reveal cells and pay out through the game router', async () => {
+    const sessionId = 'smoke-scratch-router';
+    const theme = SCRATCH_THEMES['scratch-voltage'];
+    const state = startScratch({ wager: 100, themeId: theme.id });
+    createSession(sessionId, { userId: ALICE, guildId: GUILD, game: theme.id, state, wager: 100, settled: false });
+
+    const ctxFor = (index) => ({
+      args: ['scratch', `scratch${index}`, sessionId],
+      userId: ALICE,
+      guildId: GUILD,
+      update: (payload) => payload,
+    });
+
+    for (const index of state.targetPositions.slice(0, 2)) await gamePanel.execute(ctxFor(index));
+    if (state.targetsFound !== 2 || state.status !== 'playing') {
+      throw new Error(`scratch router did not reveal targets: ${state.status}/${state.targetsFound}`);
+    }
+
+    const before = balances(GUILD, ALICE).wallet;
+    await gamePanel.execute(ctxFor(state.targetPositions[2]));
+    if (state.status !== 'matched' || state.clickCount !== 3 || state.payout !== 1_000) {
+      throw new Error(`scratch router did not settle correctly: ${state.status}/${state.clickCount}/${state.payout}`);
+    }
+    if (balances(GUILD, ALICE).wallet !== before + state.payout) {
+      throw new Error('scratch payout was not credited by the game router');
+    }
+  });
+
+  const statsNow = Date.now();
+  recordLiveStats({ serverId: 'smoke-live-a', guildId: GUILD, players: 6, queue: 2, updatedAt: statsNow });
+  recordLiveStats({ serverId: 'smoke-live-b', guildId: GUILD, players: 4, queue: 1, updatedAt: statsNow });
+  recordLiveStats({ serverId: 'smoke-live-stale', guildId: GUILD, players: 99, queue: 99, updatedAt: statsNow - 300_000 });
+  const totals = liveTotals({ guildId: GUILD, now: statsNow, staleMs: 60_000 });
+  ok(
+    'global player/queue totals come from fresh database snapshots',
+    totals.players === 10 && totals.queue === 3,
+    JSON.stringify(totals),
+  );
+  ok('global stats line uses player and queue counts', statsLine(totals.players, totals.queue) === '10-online-3-queue');
+  ok(
+    'stats channel name keeps its label and adds the plain counts',
+    statsChannelName(10, 3, 'players-queue') === '10-online-3-queue・players-queue' &&
+      statsChannelName(10, 3, '10-online-1-queue・players-queue') === '10-online-3-queue・players-queue' &&
+      statsChannelName(10, 3, '🌐2｜⏰1・players-queue') === '10-online-3-queue・players-queue' &&
+      statsChannelName(10, 3, '🌐-2｜⏰-1・players-queue') === '10-online-3-queue・players-queue',
+  );
+  ok(
+    'a bare stats channel takes its scope from a styled category name',
+    isGlobalStats({ name: '0-online-0-queue', parent: { name: '𝐆𝐋𝐎𝐁𝐀𝐋-𝐒𝐓𝐀𝐓𝐔𝐒' } }) === true &&
+      isGlobalStats({ name: '0-online-0-queue', parent: { name: '𝐑𝐔𝐒𝐓-𝐒𝐄𝐑𝐕𝐄𝐑' } }) === false &&
+      isGlobalStats({ name: '5-online-1-queue・global-players-queue' }) === true,
+  );
+  ok(
+    'the stats loop never claims a player channel that only looks like a counter',
+    claimsStatsChannel({ name: '5-online-2-queue・general', parent: { name: 'COMMUNITY' } }, 'regional') === false &&
+      claimsStatsChannel({ name: '5-online-2-queue・players-queue', parent: { name: 'RUST' } }, 'regional') === true &&
+      claimsStatsChannel({ name: '5-online-2-queue・global-players-queue', parent: { name: 'STATUS' } }, 'global') === true &&
+      claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'GLOBAL-STATUS' } }, 'global') === true &&
+      claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'RUST-SERVER' } }, 'regional') === true &&
+      claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'COMMUNITY' } }, 'global') === false &&
+      claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'COMMUNITY' } }, 'regional') === false,
+  );
+  ok(
+    'a stats channel that lost its label gets the default one back',
+    statsChannelName(0, 0, '0-online-0-queue', { scope: 'global' }) === '0-online-0-queue・global-players-queue' &&
+      statsChannelName(0, 0, '0-online-0-queue', { scope: 'regional' }) === '0-online-0-queue・players-queue' &&
+      statsChannelName(4, 2, '0-online-0-queue') === '4-online-2-queue・players-queue',
+  );
+
+  // --- panels ------------------------------------------------------------
+
+  // --- rust item catalog -------------------------------------------------
+  const catalog = allRustItems();
+  ok('Rust item catalog loads', catalog.length >= 1300, `loaded ${catalog.length}`);
+  ok(
+    'catalog has no duplicate shortnames',
+    new Set(catalog.map((item) => item.shortname)).size === catalog.length,
+    'duplicate shortname found',
+  );
+  ok(
+    'catalog names are readable',
+    catalog.every((item) => !item.name.startsWith('#') && item.name.trim().length > 0),
+    'a localisation key is used as a display name',
+  );
+
+  const rifle = getRustItem('rifle.ak');
+  ok('catalog resolves shortnames', rifle?.name === 'Assault Rifle', JSON.stringify(rifle));
+  ok('catalog carries item images', String(rifle?.image ?? '').startsWith('https://'), rifle?.image ?? 'none');
+  ok('catalog search matches display names', searchRustItems('assault rifle')[0]?.shortname === 'rifle.ak');
+  ok('catalog search ignores case and partial words', searchRustItems('ASSAULT RIF')[0]?.shortname === 'rifle.ak');
+
+  const deliveryCommand = buildItemCommand({ gamertag: 'Bob "The Builder"', shortname: 'rifle.ak', quantity: 2 });
+  ok(
+    'item delivery command quotes player and shortname',
+    deliveryCommand === 'inventory.giveto "Bob The Builder" "rifle.ak" 2',
+    deliveryCommand,
+  );
+
+  const kitCommand = buildKitCommand({ kitName: 'Starter Kit', gamertag: 'AliceXbox' });
+  ok(
+    'kit delivery uses the documented givetoplayer order',
+    kitCommand === 'kit givetoplayer "Starter Kit" "AliceXbox"',
+    kitCommand,
+  );
+  ok(
+    'kit list parser drops the header and duplicate names',
+    parseKitList('[KITMANAGER] Kit list\ntest\nfreekit\nFreekit\n').join(',') === 'test,freekit',
+  );
+
+  ok(
+    'stock helpers handle limited and unlimited products',
+    stockOf({ stock: 3 }) === 3 &&
+      stockOf({}) === null &&
+      isSoldOut({ stock: 0 }) &&
+      !isSoldOut({}) &&
+      stockLabel({ stock: 3 }) === '3 left' &&
+      stockLabel({}) === 'unlimited',
+  );
+
+  const categoryGroups = groupByCategory([{ id: 'a', category: 'Weapons' }, { id: 'b' }, { id: 'c', category: 'Weapons' }]);
+  ok(
+    'products group by category',
+    categoryGroups.length === 2 &&
+      categoryGroups[0].category === 'Weapons' &&
+      categoryGroups[0].entries.length === 2 &&
+      categoryGroups[1].category === 'General',
+    JSON.stringify(categoryGroups.map((group) => group.category)),
+  );
+
+  const quickBase = quickSetupPreview({ tier: 'mid', currency: 'coins', roleId: null, tier3: false, explosives: false });
+  const quickFull = quickSetupPreview({ tier: 'mid', currency: 'coins', roleId: null, tier3: true, explosives: true });
+  ok(
+    'quick setup hides Tier 3 and explosives by default',
+    !quickBase.products.some((product) => product.shortname === 'rifle.ak') &&
+      !quickBase.products.some((product) => product.category === 'Explosives'),
+    JSON.stringify({ base: quickBase.products.length, full: quickFull.products.length }),
+  );
+  ok(
+    'quick setup builds the full catalog shop when enabled',
+    quickBase.categories.length >= 10 &&
+      quickBase.products.length >= 900 &&
+      quickFull.products.length > quickBase.products.length,
+    JSON.stringify({ base: quickBase.products.length, full: quickFull.products.length }),
+  );
+  ok(
+    'quick setup keeps every catalog item priced and categorised',
+    quickBase.products.every((product) => product.category && product.price > 0),
+    quickBase.products.filter((product) => !product.category || product.price <= 0).map((product) => product.shortname).join(', '),
+  );
+  ok(
+    'quick setup resolves real catalog items with images',
+    quickFull.products.every((product) => product.shortname && product.name && product.image),
+    quickFull.products.filter((product) => !product.image).map((product) => product.shortname).join(', '),
+  );
+  ok(
+    'quick setup includes weapons, ammo and explosives categories',
+    ['Weapons', 'Ammo', 'Explosives'].every((category) =>
+      quickFull.categories.some((entry) => entry.category === category),
+    ),
+    JSON.stringify(quickFull.categories.map((entry) => entry.category)),
+  );
+
+  const quickCheap = quickSetupPreview({ tier: 'cheap', roleId: null, tier3: false, explosives: false });
+  const quickExpensive = quickSetupPreview({ tier: 'expensive', roleId: null, tier3: false, explosives: false });
+  ok(
+    'price tiers scale the generated prices',
+    quickCheap.products[0].price < quickBase.products[0].price &&
+      quickExpensive.products[0].price > quickBase.products[0].price,
+    JSON.stringify([quickCheap.products[0].price, quickBase.products[0].price, quickExpensive.products[0].price]),
+  );
+  ok(
+    'quick setup covers the whole Rust item catalog when enabled',
+    quickFull.products.length >= 1000 && quickFull.products.some((product) => product.shortname === 'rifle.ak'),
+    `${quickFull.products.length}`,
+  );
+
+  ok(
+    'auto pricing values scarce high-tier items above resources',
+    autoPrice(getRustItem('rifle.ak'), 'Weapons') > autoPrice(getRustItem('wood'), 'Resources'),
+    JSON.stringify([autoPrice(getRustItem('rifle.ak'), 'Weapons'), autoPrice(getRustItem('wood'), 'Resources')]),
+  );
+  ok(
+    'price multipliers default from settings',
+    priceMultipliers(getGuildSettings(GUILD)).mid === 1,
+    JSON.stringify(priceMultipliers(getGuildSettings(GUILD))),
+  );
+  ok(
+    'clan ranks use icon style v1 and personal ranks use style v2',
+    clanRankIcon('leader') === 'leader' &&
+      clanRankIcon('unknown') === 'member' &&
+      personalRank(5).key === 'stone' &&
+      personalRank(100).key === 'elite' &&
+      personalBadgeIcon('hunter') === 'hunter',
+  );
+
+  ok(
+    'every rank and badge icon ships as a real PNG',
+    BADGE_ICON_KEYS.every((key) => {
+      const file = badgeIconPath(key);
+      return badgeExists(file) && readBadgeFile(file).subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    }),
+    `${BADGE_ICON_KEYS.length} icons`,
+  );
+
+  await okAsync('clan leaders can create, edit and delete ranks', async () => {
+    const created = createClanRank(GUILD, { label: 'Warlord', icon: 'raider' }, { actorId: ALICE });
+    if (created.key !== 'warlord') throw new Error(JSON.stringify(created));
+
+    updateClanRank(GUILD, 'warlord', { label: 'Warlord Prime', icon: 'veteran' }, { actorId: ALICE });
+    const edited = clanRanks(GUILD).find((rank) => rank.key === 'warlord');
+    if (edited?.label !== 'Warlord Prime' || edited?.icon !== 'veteran') throw new Error(JSON.stringify(edited));
+
+    deleteClanRank(GUILD, 'warlord', { actorId: ALICE });
+    if (clanRanks(GUILD).some((rank) => rank.key === 'warlord')) throw new Error('rank was not deleted');
+    if (!clanRanks(GUILD).some((rank) => rank.key === 'leader')) throw new Error('default ranks were lost');
+
+    let blocked = false;
+    try {
+      deleteClanRank(GUILD, 'leader', { actorId: ALICE });
+    } catch {
+      blocked = true;
+    }
+    if (!blocked) throw new Error('the leader rank was deleted');
+  });
+
+  await okAsync('staff can award and revoke badges', async () => {
+    const definition = badgeDefinition(GUILD, 'hunter');
+    if (!definition) throw new Error('built-in badge missing');
+
+    awardBadge({ guildId: GUILD, userId: ALICE, badgeId: definition.id, awardedBy: BOB });
+    if (!badgesFor(GUILD, ALICE).some((badge) => badge.badge_id === 'hunter')) throw new Error('badge was not awarded');
+
+    revokeBadge({ guildId: GUILD, userId: ALICE, badgeId: definition.id });
+    if (badgesFor(GUILD, ALICE).some((badge) => badge.badge_id === 'hunter')) throw new Error('badge was not revoked');
+  });
+
+  ok(
+    'badge uploads reject non-images and oversized files',
+    (() => {
+      const rejects = (input) => {
+        try {
+          validateBadgeUpload(input);
+          return false;
+        } catch {
+          return true;
+        }
+      };
+      return (
+        rejects({ contentType: 'text/plain', size: 100 }) &&
+        rejects({ contentType: 'image/png', size: 5_000_000 }) &&
+        !rejects({ contentType: 'image/png', size: 1000 })
+      );
+    })(),
+  );
+
+  await okAsync('clan badge icons upload, list and delete', async () => {
+    const guildId = `${GUILD}9`;
+    const badge = addClanBadge({
+      guildId,
+      label: 'Test emblem',
+      buffer: readBadgeFile(badgeIconPath('gold')),
+      contentType: 'image/png',
+      actorId: ALICE,
+    });
+    if (!badgeExists(badge.file)) throw new Error('badge file missing');
+    if (!listClanBadges(guildId).some((entry) => entry.id === badge.id)) throw new Error('badge not listed');
+
+    removeClanBadge(guildId, badge.id, { actorId: ALICE });
+    if (listClanBadges(guildId).some((entry) => entry.id === badge.id)) throw new Error('badge not deleted');
+  });
+
+  ok(
+    'built-in templates ship complete roles, categories and channels',
+    TEMPLATE_PRESETS.length >= 2 &&
+      new Set(TEMPLATE_PRESETS.map((entry) => entry.id)).size === TEMPLATE_PRESETS.length &&
+      new Set(TEMPLATE_PRESETS.map((entry) => entry.name)).size === TEMPLATE_PRESETS.length &&
+      TEMPLATE_PRESETS.every((entry) => {
+        const payload = entry.payload;
+        const categories = new Set(payload.categories.map((category) => category.name.toLowerCase()));
+        return (
+          entry.id.startsWith('preset:') &&
+          payload.roles.length > 0 &&
+          payload.categories.length > 0 &&
+          payload.channels.length > 0 &&
+          payload.roles.every((item) => item.name && /^\d+$/.test(item.permissions)) &&
+          payload.channels.every(
+            (channel) =>
+              channel.name &&
+              [0, 2, 5, 15].includes(channel.type) &&
+              categories.has(String(channel.parentName ?? '').toLowerCase()),
+          )
+        );
+      }),
+  );
+
+  ok(
+    'every built-in template includes the essential roles, categories, channels and panels',
+    TEMPLATE_PRESETS.every((entry) => {
+      const payload = entry.payload;
+      const roleNames = (payload.roles ?? []).map((item) => String(item.name ?? ''));
+      const categoryNames = (payload.categories ?? []).map((item) => String(item.name ?? ''));
+      const channelNames = (payload.channels ?? []).map((item) => String(item.name ?? ''));
+      const hasRole = (pattern) => roleNames.some((name) => pattern.test(name));
+      const hasCategory = (pattern) => categoryNames.some((name) => pattern.test(name));
+      const hasChannel = (pattern) => channelNames.some((name) => pattern.test(name));
+      const panelTypes = new Set(planTemplatePanels(payload).map((panel) => panel.type));
+      const supportCategory = categoryNames.find(
+        (name) => /\bsupport\b/i.test(name) && !/open|closed/i.test(name),
+      );
+      const supportChannel = (payload.channels ?? []).find(
+        (channel) => channel.type === 0 && /^(?!.*bot.owner).*\b(support|tickets?)\b/i.test(String(channel.name ?? '')),
+      );
+      const supportCategoryEntry = (payload.categories ?? []).find(
+        (category) => String(category.name) === supportCategory,
+      );
+      const overwriteNames = (entry) =>
+        (entry?.overwrites ?? []).map((overwrite) => String(overwrite.name ?? ''));
+      const supportRoleNames = (payload.roles ?? [])
+        .map((role) => String(role.name ?? ''))
+        .filter((name) => /\b(owner|admin|moderator|mod|staff|support team|support|manager|producer)\b/i.test(name));
+      const supportOverwrites = new Set([
+        ...overwriteNames(supportCategoryEntry),
+        ...overwriteNames(supportChannel),
+      ]);
+      const hasStaffOverwrite = supportRoleNames.some((name) => supportOverwrites.has(name));
+      const botOwnerChannel = (payload.channels ?? []).find((channel) =>
+        /bot.owner.support/i.test(String(channel.name ?? '')),
+      );
+      const ownerRoleNames = (payload.roles ?? [])
+        .map((role) => String(role.name ?? ''))
+        .filter((name) => /\bowner\b/i.test(name));
+      const ownerOverwrites = new Set(overwriteNames(botOwnerChannel));
+      const hasOwnerOverwrite =
+        !botOwnerChannel || ownerRoleNames.some((name) => ownerOverwrites.has(name));
+
+      return (
+        roleNames.length >= 4 &&
+        hasRole(/\b(admin|administrator)s?\b/i) &&
+        hasRole(/\b(moderator|mod)s?\b/i) &&
+        hasRole(/\b(staff|support team|support|manager|producer)\b/i) &&
+        hasRole(/\bmember\b/i) &&
+        categoryNames.length >= 3 &&
+        hasCategory(/info|information|start|welcome|rules|announcement|official/i) &&
+        hasCategory(/community|general|chat|lobby|talk/i) &&
+        hasCategory(/staff|moderation|management|team|operations/i) &&
+        channelNames.length >= 9 &&
+        hasChannel(/welcome|start.here|introductions?/i) &&
+        hasChannel(/rules|guidelines/i) &&
+        hasChannel(/announcement|news|updates/i) &&
+        hasChannel(/\b(general|talk)\b|main.chat|community.chat/i) &&
+        hasChannel(/\b(support|tickets?)\b/i) &&
+        Boolean(supportCategory) &&
+        Boolean(supportChannel) &&
+        supportChannel?.parentName === supportCategory &&
+        hasStaffOverwrite &&
+        hasOwnerOverwrite &&
+        hasChannel(/\b(shop|store)\b/i) &&
+        hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
+        hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
+        ['support', 'shop'].every((type) => panelTypes.has(type))
+      );
+    }),
+  );
+
+  ok('read-only template categories block threads', () => {
+    const official = getPresetTemplate('astro-official').payload;
+    const info = official.categories.find((category) => /info/i.test(category.name));
+    const everyone = info?.overwrites?.find((entry) => entry.name === '@everyone');
+    if (!everyone) return false;
+    const deny = BigInt(everyone.deny ?? 0);
+    return [
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.CreatePublicThreads,
+      PermissionFlagsBits.CreatePrivateThreads,
+      PermissionFlagsBits.SendMessagesInThreads,
+    ].every((bit) => (deny & bit) === bit);
+  });
+
+  ok(
+    'every template ships staff tiers and kit roles, and the official layout exists',
+    (() => {
+      const required = ['server owner', 'server admin', 'server moderator', 'freekit', 'elitekit1', 'elitekit44'];
+      const official = getPresetTemplate('astro-official');
+      return (
+        official?.name === 'AstroBot Official' &&
+        getPresetTemplate('preset-astro-official')?.id === 'preset:astro-official' &&
+        TEMPLATE_PRESETS.every((entry) => {
+          const names = new Set((entry.payload.roles ?? []).map((role) => String(role.name ?? '').toLowerCase()));
+          return required.every((name) => names.has(name));
+        })
+      );
+    })(),
+  );
+
+  ok(
+    'template sections filter what an apply creates and keep parents for channels',
+    (() => {
+      const preset = getPresetTemplate('minimal');
+      const channelsOnly = filterTemplateParts(preset.payload, ['channels']);
+      const rolesOnly = filterTemplateParts(preset.payload, ['roles']);
+      return (
+        channelsOnly.roles.length === 0 &&
+        channelsOnly.categories.length === preset.payload.categories.length &&
+        channelsOnly.channels.length === preset.payload.channels.length &&
+        channelsOnly.panels.length === 0 &&
+        rolesOnly.channels.length === 0 &&
+        decodeTemplateSections(encodeTemplateSections(['roles', 'channels'])).join(',') === 'roles,channels'
+      );
+    })(),
+  );
+
+  await okAsync('confirmed apply wipes channels, categories and removable roles first', async () => {
+    const deleted = [];
+    const guild = {
+      id: 'wipe-guild',
+      members: { me: { roles: { highest: { position: 5 } } } },
+      channels: {
+        fetch: async () =>
+          new Collection([
+            ['c1', { id: 'c1', name: 'general', type: ChannelType.GuildText, delete: async () => deleted.push('channel') }],
+            ['cat', { id: 'cat', name: 'Info', type: ChannelType.GuildCategory, delete: async () => deleted.push('category') }],
+          ]),
+      },
+      roles: {
+        fetch: async () =>
+          new Collection([
+            ['r1', { id: 'r1', name: 'Member', position: 1, managed: false, delete: async () => deleted.push('role') }],
+            ['r2', { id: 'r2', name: 'AstroBot', position: 5, managed: false, delete: async () => deleted.push('bot-role') }],
+            ['r3', { id: 'r3', name: 'Integration', position: 2, managed: true, delete: async () => deleted.push('managed') }],
+          ]),
+      },
+    };
+
+    const result = await wipeGuildStructure(guild);
+    if (result.channelsDeleted !== 2) throw new Error(`channels ${result.channelsDeleted}`);
+    if (result.rolesDeleted !== 1) throw new Error(`roles ${result.rolesDeleted}`);
+    if (deleted.includes('bot-role') || deleted.includes('managed')) throw new Error('a protected role was deleted');
+  });
+
+  ok(
+    'built-in template ids resolve with and without the preset prefix',
+    Boolean(getPresetTemplate('preset:rust-community')) &&
+      getPresetTemplate('rust-community')?.name === 'Rust Console Community' &&
+      getPresetTemplate('preset-rust-community')?.name === 'Rust Console Community' &&
+      getPresetTemplate('preset-astrobot-network')?.name === 'AstroBot Network' &&
+      getPresetTemplate('missing') === null,
+  );
+
+  ok(
+    'astrobot network layout ships staff hubs, VIP rooms and support areas',
+    (() => {
+      const preset = getPresetTemplate('astrobot-network');
+      if (!preset) return false;
+      const channels = preset.payload.channels;
+      const byName = (name) => channels.find((channel) => channel.name === name);
+      return (
+        Boolean(byName('killfeed')) &&
+        Boolean(byName('global-players-queue')) &&
+        Boolean(byName('staff-commands')) &&
+        Boolean(byName('admin-feed')) &&
+        Boolean(byName('admin-chat')) &&
+        Boolean(byName('player-support')) &&
+        Boolean(byName('bot-owner-support')) &&
+        byName('vip-chat')?.overwrites.some((entry) => entry.name === '@everyone') &&
+        byName('admin-chat')?.overwrites.some((entry) => entry.name === 'AstroBot Moderator') &&
+        !preset.payload.roles.some((entry) => entry.name === 'AstroBot Owner' && entry.permissions === '8')
+      );
+    })(),
+  );
+
+  ok(
+    'official library ships all six server-owner and creator layouts',
+    ['rust-standard', 'rust-professional', 'rust-network', 'gaming-streamer', 'content-creator', 'brand-community'].every(
+      (id) => Boolean(getPresetTemplate(id)),
+    ) && TEMPLATE_PRESETS.length >= 9,
+  );
+
+  await okAsync('owners can build and save a template in the bot', async () => {
+    const guildId = `${GUILD}5`;
+    resetTemplateDraft(guildId, ALICE);
+
+    addDraftCategory(guildId, ALICE, { name: 'Test Category' });
+    addDraftRole(guildId, ALICE, { name: 'Test Role', color: '#8b5cf6', permissions: 'kick_members', hoist: 'yes' });
+    addDraftChannel(guildId, ALICE, { name: 'test-chat', type: 'text', category: 'Test Category' });
+    addDraftChannel(guildId, ALICE, { name: 'Test VC', type: 'voice', category: 'Test Category' });
+
+    const draft = templateDraft(guildId, ALICE);
+    if (draft.roles[0].permissions !== '2' || !draft.roles[0].hoist) throw new Error(JSON.stringify(draft.roles[0]));
+
+    const payload = buildTemplatePayload(draft);
+    if (payload.categories.length !== 1 || payload.channels.length !== 2) throw new Error(JSON.stringify(payload));
+    if (payload.channels[0].parentName !== 'Test Category') throw new Error('channel category was not linked');
+
+    const saved = saveTemplateDraft({ guildId, userId: ALICE, actorId: ALICE, name: 'Owner Built', description: 'Built in Discord' });
+    if (!listTemplates(guildId).some((template) => template.id === saved.id)) throw new Error('template was not saved');
+    deleteTemplate(guildId, saved.id);
+  });
+
+  await okAsync('saved templates can be reopened, edited and saved in place', async () => {
+    const guildId = `${GUILD}6`;
+    resetTemplateDraft(guildId, ALICE);
+    addDraftCategory(guildId, ALICE, { name: 'Edit Cat' });
+    addDraftChannel(guildId, ALICE, { name: 'edit-chat', type: 'text', category: 'Edit Cat' });
+    const first = saveTemplateDraft({ guildId, userId: ALICE, actorId: ALICE, name: 'Editable' });
+
+    const draft = loadTemplateDraft(guildId, ALICE, first);
+    if (draft.editingId !== first.id) throw new Error('draft was not linked to the saved template');
+
+    addDraftRole(guildId, ALICE, { name: 'Edit Role', permissions: 'ViewChannel' });
+    addDraftOverwrite(guildId, ALICE, {
+      targetType: 'channel',
+      target: 'edit-chat',
+      role: 'Edit Role',
+      allow: 'ViewChannel',
+      deny: 'SendMessages',
+    });
+
+    const removed = removeDraftOverwrite(guildId, ALICE, 'channel', 0, 0);
+    if (removed.name !== 'Edit Role') throw new Error('overwrite was not removed');
+    addDraftOverwrite(guildId, ALICE, {
+      targetType: 'category',
+      target: 'Edit Cat',
+      role: 'Edit Role',
+      allow: 'ViewChannel',
+      deny: 'SendMessages',
+    });
+
+    const updated = saveTemplateDraft({ guildId, userId: ALICE, actorId: ALICE, name: 'Editable v2' });
+    if (updated.id !== first.id) throw new Error('editing created a second template');
+
+    const stored = getTemplate(guildId, first.id);
+    if (stored.name !== 'Editable v2') throw new Error('name was not updated');
+    if (stored.payload.roles?.[0]?.name !== 'Edit Role') throw new Error('role was not saved');
+    if (stored.payload.categories?.[0]?.overwrites?.[0]?.deny !== String(PermissionFlagsBits.SendMessages)) {
+      throw new Error('category overwrite was not saved');
+    }
+    deleteTemplate(guildId, first.id);
+  });
+
+  ok(
+    'template preview separates new structure from what already exists',
+    (() => {
+      const guild = { channels: { cache: new Collection() }, roles: { cache: new Collection() } };
+      guild.roles.cache.set('role-1', { name: 'Member' });
+      guild.channels.cache.set('cat-1', { id: 'cat-1', name: 'Info', type: ChannelType.GuildCategory });
+      guild.channels.cache.set('chan-1', { id: 'chan-1', name: 'welcome', type: ChannelType.GuildText, parentId: 'cat-1' });
+
+      const plan = planGuildTemplate(guild, {
+        roles: [{ name: 'Member' }, { name: 'Admin' }],
+        categories: [{ name: 'Info' }, { name: 'Staff' }],
+        channels: [
+          { name: 'welcome', type: ChannelType.GuildText, parentName: 'Info' },
+          { name: 'rules', type: ChannelType.GuildText, parentName: 'Info' },
+        ],
+      });
+
+      return (
+        plan.roles.length === 1 &&
+        plan.categories.length === 1 &&
+        plan.channels.length === 1 &&
+        plan.existing.roles === 1 &&
+        plan.existing.categories === 1 &&
+        plan.existing.channels === 1
+      );
+    })(),
+  );
+
+  let smokeDetail = '';
+  ok(
+    'every template panel card uses an icon instead of a raw emoji',
+    (() => {
+      const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
+      // Walk both builder objects and their toJSON() form, so emoji inside
+      // select options are seen as well as embed text.
+      const collect = (value, out = new Set()) => {
+        if (typeof value === 'string') {
+          for (const emoji of value.match(emojiRe) ?? []) out.add(emoji);
+          return out;
+        }
+        if (Array.isArray(value)) {
+          for (const entry of value) collect(entry, out);
+          return out;
+        }
+        if (value && typeof value === 'object') {
+          if (typeof value.toJSON === 'function') collect(value.toJSON(), out);
+          else for (const entry of Object.values(value)) collect(entry, out);
+        }
+        return out;
+      };
+      const offenders = [];
+      for (const [type, definition] of Object.entries(PANEL_DEFINITIONS)) {
+        for (const emoji of collect(definition.payload())) {
+          if (!EMOJI_TO_ICON[emoji]) offenders.push(`${type}:${emoji}`);
+        }
+      }
+      smokeDetail = offenders.join(' ');
+      return offenders.length === 0;
+    })(),
+    smokeDetail,
+  );
+
+  ok(
+    'every registered panel uses mapped icons, not raw emoji',
+    (() => {
+      const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
+      const offenders = [];
+      for (const file of readdirSync('src/panels')) {
+        if (!file.endsWith('.js')) continue;
+        const text = readBadgeFile(`src/panels/${file}`, 'utf8');
+        for (const emoji of new Set(text.match(emojiRe) ?? [])) {
+          if (!EMOJI_TO_ICON[emoji]) offenders.push(`${file}:${emoji}`);
+        }
+      }
+      smokeDetail = offenders.join(' ');
+      return offenders.length === 0;
+    })(),
+    smokeDetail,
+  );
+
+  await okAsync('every preset ships a read-only bot-updates channel', async () => {
+    const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
+    const { UPDATE_CHANNEL } = await import('../src/services/changelog-service.js');
+    for (const preset of TEMPLATE_PRESETS) {
+      const channel = (preset.payload?.channels ?? []).find((entry) => entry.name === UPDATE_CHANNEL);
+      if (!channel) throw new Error(`${preset.name}: no ${UPDATE_CHANNEL}`);
+      const everyone = (channel.overwrites ?? []).find((entry) => entry.name === '@everyone');
+      if (!everyone || BigInt(everyone.deny ?? 0) === 0n) throw new Error(`${preset.name}: channel is not read-only`);
+    }
+  });
+
+  await okAsync('preview uploads accept images only and cover six panels', async () => {
+    const { PREVIEW_PANELS, isPreviewImage } = await import('../src/services/preview-service.js');
+    if (PREVIEW_PANELS.length !== 6) throw new Error(`expected 6 panels, got ${PREVIEW_PANELS.length}`);
+    if (isPreviewImage({ contentType: 'application/pdf', size: 1000 })) throw new Error('accepted a PDF');
+    if (isPreviewImage({ contentType: 'image/png', size: 9 * 1024 * 1024 })) throw new Error('accepted a 9 MB image');
+    if (!isPreviewImage({ contentType: 'image/png', size: 100 * 1024 })) throw new Error('rejected a PNG');
+  });
+
+  await okAsync('/deploy-panels answers before it scans channels', async () => {
+    const command = (await import('../src/commands/deploy-panels.js')).default;
+    const order = [];
+    const ctx = {
+      guildId: GUILD,
+      guild: { channels: { cache: new Map() } },
+      option: () => false,
+      defer: async () => order.push('defer'),
+      reply: async () => order.push('reply'),
+    };
+    await command.execute(ctx);
+    if (order[0] !== 'defer' || order[1] !== 'reply') throw new Error(order.join(','));
+  });
+
+  await okAsync('install updates an existing role once, then stays put', async () => {
+    const { applyGuildTemplate, planGuildTemplate } = await import('../src/services/template-service.js');
+    const { getPresetTemplate } = await import('../src/config/server-templates.js');
+    const { CORE_ROLES } = await import('../src/config/role-catalog.js');
+    const fresh = makeTemplateGuild('Role update guild');
+    const owner = CORE_ROLES.find((role) => role.name === 'Server Owner');
+    const existing = {
+      id: 'role-existing-owner',
+      name: 'Server Owner',
+      managed: false,
+      color: 0xff4500,
+      hoist: false,
+      mentionable: false,
+      permissions: { bitfield: 0n },
+      position: 5,
+      edit: async (options) => {
+        if (options.colors) existing.color = options.colors.primaryColor;
+        if (options.hoist !== undefined) existing.hoist = options.hoist;
+        if (options.mentionable !== undefined) existing.mentionable = options.mentionable;
+        if (options.permissions !== undefined) existing.permissions.bitfield = BigInt(options.permissions);
+        return existing;
+      },
+    };
+    fresh.guild.roles.cache.set(existing.id, existing);
+    const preset = getPresetTemplate('minimal').payload;
+    const planned = planGuildTemplate(fresh.guild, preset);
+    if (!planned.roleUpdates.includes('Server Owner')) throw new Error('preview does not warn about the role update');
+    const first = await applyGuildTemplate(fresh.guild, preset, { parts: ['roles'] });
+    if (first.rolesUpdated < 1) throw new Error('existing role was not updated');
+    if (existing.color !== owner.color) throw new Error(`color stayed ${existing.color}`);
+    const second = await applyGuildTemplate(fresh.guild, preset, { parts: ['roles'] });
+    if (second.rolesUpdated !== 0) throw new Error(`second install changed ${second.rolesUpdated} role(s)`);
+  });
+
+  await okAsync('one preset per id and no duplicate role names', async () => {
+    const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
+    const ids = new Set();
+    const names = new Set();
+    for (const preset of TEMPLATE_PRESETS) {
+      if (ids.has(preset.id)) throw new Error(`duplicate preset id ${preset.id}`);
+      if (names.has(preset.name)) throw new Error(`duplicate preset name ${preset.name}`);
+      ids.add(preset.id);
+      names.add(preset.name);
+      const roles = (preset.payload?.roles ?? []).map((role) => String(role.name ?? '').toLowerCase());
+      if (new Set(roles).size !== roles.length) throw new Error(`${preset.name} has duplicate roles`);
+    }
+  });
+
+  await okAsync('every app icon is white line art with no red tint', async () => {
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+    const keys = Object.keys(ICON_ART);
+    if (keys.length !== 51) throw new Error(`expected 51 icons, got ${keys.length}`);
+    const appMap = JSON.parse(fs.readFileSync('data/app-emojis.json', 'utf8'));
+    if (Object.keys(appMap).length !== keys.length) throw new Error('app emoji map is not 51 entries');
+    const missing = keys.filter((key) => !appMap[key]);
+    if (missing.length > 0) throw new Error(`app emoji map misses ${missing.join(', ')}`);
+    for (const key of keys) {
+      const art = ICON_ART[key];
+      if (!art?.body || !art?.fallback) throw new Error(`${key} has no body or fallback`);
+      if (/#(ff3b5c|e74c3c|c0392b|ff0000)/i.test(art.body) || /crimson/i.test(art.body)) throw new Error(`${key} uses red`);
+      if (/rgba?\(\s*255\s*,\s*59\s*,\s*92/i.test(art.body)) throw new Error(`${key} uses the crimson tint`);
+      if (/fill="#(?!fff|ffffff)/i.test(art.body)) throw new Error(`${key} uses a non-white fill`);
+
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art.body}</svg>`;
+      const canvas = createCanvas(32, 32);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(await loadImage(Buffer.from(svg)), 0, 0, 32, 32);
+      const pixels = ctx.getImageData(0, 0, 32, 32).data;
+      let painted = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 24) continue;
+        painted += 1;
+        const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+        if (r < 200 || g < 200 || b < 200) throw new Error(`${key} has a colored pixel (${r},${g},${b})`);
+      }
+      if (painted === 0) throw new Error(`${key} drew nothing at 32 px`);
+    }
+  });
+
+  await okAsync('the profile card answers with a private profile', async () => {
+    const { playerProfile } = await import('../src/services/player-profile-service.js');
+    const profileComponent = (await import('../src/components/player-profile.js')).default;
+    const empty = playerProfile(GUILD, 'profile-smoke-user');
+    if (empty.linked !== false || empty.level !== 0) throw new Error('unlinked profile is wrong');
+
+    const calls = [];
+    const ctx = {
+      guildId: GUILD,
+      userId: 'profile-smoke-user',
+      guild: { name: 'Smoke' },
+      grants: new Set(['player']),
+      args: ['mine'],
+      reply: async (body) => calls.push(body),
+    };
+    await profileComponent.execute(ctx);
+    if (calls[0]?.flags !== MessageFlags.Ephemeral) throw new Error('profile reply is not private');
+    const fields = calls[0]?.embeds?.[0]?.data?.fields ?? calls[0]?.embeds?.[0]?.fields ?? [];
+    if (!fields.some((field) => field.name === 'Gamertag' && /No linked account/.test(field.value))) {
+      throw new Error('unlinked text is missing');
+    }
+  });
+
+  const panelContext = ({ ephemeral }) => {
+    const calls = [];
+    const ctx = {
+      isComponent: true,
+      isModal: false,
+      deferred: false,
+      replied: false,
+      interaction: {
+        message: { flags: { has: () => ephemeral } },
+        update: async (body) => calls.push(['update', body]),
+      },
+      reply: async (body) => calls.push(['reply', body]),
+      update: async (body) => calls.push(['update', body]),
+      edit: async (body) => calls.push(['edit', body]),
+    };
+    return { ctx, calls };
+  };
+
+  await okAsync('a click on a posted card replies privately and keeps the card', async () => {
+    const { ctx, calls } = panelContext({ ephemeral: false });
+    await openPanel(ctx, 'hub');
+    const [kind, body] = calls[0] ?? [];
+    if (kind !== 'reply') throw new Error(`expected a private reply, got ${kind ?? 'no response'}`);
+    if (body?.flags !== MessageFlags.Ephemeral) throw new Error('the reply is not ephemeral');
+  });
+
+  await okAsync('a click inside a private panel updates it in place', async () => {
+    const { ctx, calls } = panelContext({ ephemeral: true });
+    await openPanel(ctx, 'hub');
+    const [kind] = calls[0] ?? [];
+    if (kind !== 'update') throw new Error(`expected an in-place update, got ${kind ?? 'no response'}`);
+  });
+
+  ok(
+    'the wiki card opens the player hub with its button',
+    (() => {
+      const payload = PANEL_DEFINITIONS.wiki.payload();
+      const buttons = (payload.components ?? []).flatMap((row) => row.components ?? []);
+      const raw = (component) => component?.data?.custom_id ?? component?.customId ?? null;
+      return (
+        buttons.length === 1 &&
+        raw(buttons[0]) === customId('openpanel', 'hub') &&
+        PUBLIC_PANELS.has('hub')
+      );
+    })(),
+  );
+
+  ok(
+    'template panels cover every panel mapped to a template channel',
+    (() => {
+      const plan = planTemplatePanels({
+        panels: [
+          { type: 'shop', channelName: 'store' },
+          { type: 'tickets', channelName: 'support' },
+        ],
+        channels: [
+          { name: 'store' },
+          { name: 'support' },
+          { name: 'lfg' },
+          { name: 'games' },
+          { name: 'clans' },
+          { name: 'daily-rewards' },
+          { name: 'kits' },
+          { name: 'battle-pass' },
+          { name: 'leaderboards' },
+          { name: 'bounties' },
+        ],
+      });
+      const types = new Set(plan.map((entry) => entry.type));
+      const falseMatches = planTemplatePanels({
+        channels: [{ name: 'how-to-play' }, { name: 'players-queue' }, { name: 'supporter-recognition' }],
+      });
+      return (
+        types.size === 10 &&
+        types.has('support') &&
+        !types.has('tickets') &&
+        falseMatches.length === 0 &&
+        plan.find((entry) => entry.type === 'shop')?.channelName === 'store'
+      );
+    })(),
+  );
+
+  ok('closed ticket list filters by owner before the limit', () => {
+    const guildId = `${GUILD}8`;
+    for (let index = 0; index < 20; index += 1) {
+      const ticket = createTicket({
+        guildId,
+        ownerId: index % 2 === 0 ? ALICE : BOB,
+        subject: `closed ticket ${index}`,
+        category: 'bug',
+      });
+      closeTicket(ticket.id, { closedBy: ALICE });
+    }
+    const alice = listTickets(guildId, { status: 'closed', limit: 15, ownerId: ALICE });
+    return alice.length === 10 && alice.every((ticket) => ticket.owner_id === ALICE);
+  });
+
+  await okAsync('support setup assigns Bot Owner to the server owner and setup user', async () => {
+    const role = { id: 'role-bot-owner' };
+    const member = (id) => {
+      const cache = new Map();
+      return { id, roles: { cache, add: async (roleId) => cache.set(roleId, role) } };
+    };
+    const owner = member('owner');
+    const actor = member('actor');
+    const bot = member('bot');
+    const guild = {
+      ownerId: 'owner',
+      members: {
+        me: bot,
+        fetch: async (id) => ({ owner, actor, bot })[id] ?? null,
+      },
+    };
+
+    const first = await assignBotOwnerRoles(guild, role, { actorId: 'actor' });
+    if (!first.ownerAssigned || !first.actorAssigned || !first.ownerHasRole || !first.actorHasRole) {
+      throw new Error(JSON.stringify(first));
+    }
+    if (bot.roles.cache.has(role.id)) throw new Error('the bot received the human role');
+
+    const second = await assignBotOwnerRoles(guild, role, { actorId: 'actor' });
+    if (second.ownerAssigned || second.actorAssigned || !second.ownerHasRole || !second.actorHasRole) {
+      throw new Error(JSON.stringify(second));
+    }
+  });
+
+  await okAsync('/support-setup reuses a styled support category', async () => {
+    const fake = makeTemplateGuild('Styled Support');
+    const styled = await fake.guild.channels.create({ name: '🎫・𝐒𝐔𝐏𝐏𝐎𝐑𝐓', type: ChannelType.GuildCategory });
+    const setup = await ensureSupportStructure(fake.guild);
+    if (setup.categories.support.channel.id !== styled.id) {
+      throw new Error('a second support category was created');
+    }
+    const supportCategories = [...fake.channels.values()].filter(
+      (channel) => channel.type === ChannelType.GuildCategory && /support/i.test(channel.name.normalize('NFKD')),
+    );
+    if (supportCategories.length !== 1) throw new Error(`expected 1 support category, got ${supportCategories.length}`);
+  });
+
+  await okAsync('the closed-ticket archive is private to bot owners and admins', async () => {
+    const fake = makeTemplateGuild('Closed Archive');
+    const setup = await ensureSupportStructure(fake.guild);
+    const closed = setup.categories.closed.channel;
+    // The mock keeps the raw allow/deny arrays; Discord.js turns them into a bitfield.
+    const denyBits = (value) =>
+      Array.isArray(value) ? value.reduce((sum, bit) => sum | BigInt(bit), 0n) : BigInt(value ?? 0);
+    const everyone = closed.permissionOverwrites.cache.get(fake.guild.roles.everyone.id);
+    if (!everyone || !(denyBits(everyone.deny) & PermissionFlagsBits.ViewChannel)) {
+      throw new Error('closed archive is not hidden from everyone');
+    }
+    if (!closed.permissionOverwrites.cache.get(setup.roles.botOwner.role.id)) {
+      throw new Error('closed archive lacks bot owner view');
+    }
+    if (closed.permissionOverwrites.cache.get(setup.roles.staff.role.id)) {
+      throw new Error('closed archive is visible to staff');
+    }
+    const labels = (payload) => payload.components.flatMap((row) => row.components).map((button) => button.data.label);
+    if (labels(supportPayload({ audience: 'player' })).includes('Closed Tickets')) {
+      throw new Error('the player panel still shows a closed-ticket button');
+    }
+
+    const ticket = { id: 'closed-archive-ticket', owner_id: 'ticket-creator', subject: 'Closed archive' };
+    const channel = await fake.guild.channels.create({ name: 'bug-creator', type: ChannelType.GuildText });
+    await archiveTicketChannel({
+      guild: fake.guild,
+      channel,
+      ticket,
+      closedBy: 'staff-member',
+      settings: getGuildSettings(fake.guild.id),
+    });
+    const creator = channel.permissionOverwrites.cache.get(ticket.owner_id);
+    if (creator && !(denyBits(creator.deny) & PermissionFlagsBits.ViewChannel)) {
+      throw new Error('the ticket creator can still see the closed ticket');
+    }
+    if (channel.permissionOverwrites.cache.get(setup.roles.staff.role.id)) {
+      throw new Error('staff can still see the closed ticket');
+    }
+    if (!channel.permissionOverwrites.cache.get(setup.roles.botOwner.role.id)) {
+      throw new Error('a bot owner cannot see the closed ticket');
+    }
+    if (!channel.name.startsWith('closed-')) throw new Error(`the closed ticket was not renamed: ${channel.name}`);
+  });
+
+  await okAsync('player support button opens the bug ticket modal', async () => {
+    const ctx = makeCtx();
+    ctx.guildId = `${GUILD}9`;
+    ctx.userId = '200000000000000099';
+    ctx.args = ['open', 'bug'];
+    ctx.isModal = false;
+    ctx.modal = (payload) => payload;
+    const payload = await ticketPanel.execute(ctx);
+    if (!String(payload.data.custom_id).includes('ticket:open:bug')) throw new Error('wrong modal id');
+    if (payload.data.title !== 'Bug Report') throw new Error(`wrong title ${payload.data.title}`);
+    const fields = payload.components.flatMap((row) => row.components);
+    if (fields.length !== 3) throw new Error(`wrong field count ${fields.length}`);
+  });
+
+  await okAsync('a ticket without an open category creates a text channel, not a thread', async () => {
+    const guild = makeTemplateGuild('No Category Ticket');
+    const member = { id: 'ticket-no-category-user', user: { username: 'NoCategory' } };
+    const ticket = { id: 'ticket-no-category', owner_id: member.id, subject: 'No category' };
+    const channel = await openTicketChannel({
+      guild: guild.guild,
+      member,
+      ticket,
+      meta: { label: 'Bug report', title: 'Bug Report', emoji: '❗' },
+      answers: { server: 'Astro 3X', gamertag: 'NoCategory', details: 'No category test' },
+      settings: { tickets: {}, channels: {} },
+    });
+    if (!channel) throw new Error('no ticket channel was created');
+    if (channel.type !== ChannelType.GuildText) throw new Error(`wrong channel type ${channel.type}`);
+    if ([...guild.channels.values()].some((entry) => entry.type === ChannelType.PrivateThread)) {
+      throw new Error('a thread was created');
+    }
+  });
+
+  await okAsync('ticket modal submit creates a private ticket channel', async () => {
+    const guildId = 'ticket-button-guild';
+    const guild = makeTemplateGuild('Ticket Button Guild');
+    guild.guild.id = guildId;
+    guild.guild.roles.everyone.id = guildId;
+    patchGuildSetting(guildId, 'tickets', {
+      ...(getGuildSettings(guildId).tickets ?? {}),
+      openCategoryId: 'ticket-button-category',
+      staffRoleId: 'ticket-button-staff',
+      supportRoleIds: ['ticket-button-staff'],
+    });
+
+    const ctx = makeCtx();
+    ctx.guildId = guildId;
+    ctx.userId = '200000000000000098';
+    ctx.guild = guild.guild;
+    ctx.member = { id: ctx.userId, user: { username: 'TicketUser' }, roles: { cache: new Map() } };
+    ctx.args = ['open', 'bug'];
+    ctx.isModal = true;
+    ctx.option = (name) => ({ server: 'Astro 3X', gamertag: 'TicketUser', details: 'Button test' })[name];
+    ctx.reply = async (payload) => {
+      ctx.replyPayload = payload;
+    };
+
+    await ticketPanel.execute(ctx);
+    const channel = [...guild.channels.values()].find(
+      (entry) => entry.type === ChannelType.GuildText && entry.name.includes('ticketuser'),
+    );
+    if (!channel) throw new Error('ticket channel was not created');
+    const description = String(ctx.replyPayload?.embeds?.[0]?.data?.description ?? '');
+    if (!description.includes(channel.id)) throw new Error('reply has no channel link');
+    const card = guild.sent.find((entry) => entry.channelId === channel.id);
+    if (!card) throw new Error('ticket card was not sent');
+    const close = card.payload.components
+      .flatMap((row) => row.components)
+      .find((button) => String(button.data.custom_id).includes('ticket:close:'));
+    if (!close) throw new Error('ticket card has no close button');
+  });
+
+  ok('support panel exposes the player categories but no closed-ticket option', () => {
+    const player = supportPayload({ audience: 'player' });
+    const owner = supportPayload({ audience: 'owner' });
+    const labels = (payload) => payload.components.flatMap((entry) => entry.components.map((component) => component.data.label));
+    const playerLabels = labels(player);
+    const ownerLabels = labels(owner);
+    const embed = player.embeds[0].data;
+    const options = embed.fields?.[0]?.value ?? '';
+    return (
+      JSON.stringify(playerLabels) ===
+        JSON.stringify(['Bug Report', 'Ban Appeal', 'Refund', 'Tech Help', 'OPEN TICKET']) &&
+      JSON.stringify(ownerLabels) === JSON.stringify(['Bug Report', 'Ban Appeal', 'Refund', 'Tech Help', 'Bot Help']) &&
+      options.includes('Bug Report') &&
+      options.includes('OPEN TICKET') &&
+      !options.includes('Closed Tickets') &&
+      String(embed.footer?.text ?? '').includes('can see your ticket.')
+    );
+  });
+
+  ok('support panel lookup finds the card by footer or ticket buttons', () => {
+    const player = supportPayload({ audience: 'player' });
+    const footer = String(player.embeds[0].data.footer?.text ?? '');
+    const byFooter = { embeds: [{ footer: { text: footer } }], components: [] };
+    const byButtons = {
+      embeds: [{ footer: { text: 'an older footer' } }],
+      components: [{ components: [{ customId: 'ticket:open:bug' }] }],
+    };
+    const plain = { embeds: [{ footer: { text: 'nothing here' } }], components: [] };
+    return isSupportPanelMessage(byFooter) && isSupportPanelMessage(byButtons) && !isSupportPanelMessage(plain);
+  });
+
+  ok('developer panel is limited to the developer server', () => {
+    const devGuild = env.discord.devGuildId;
+    if (!devGuild) return false;
+    let rejected = false;
+    let accepted = true;
+    try {
+      assertDevGuild({ guildId: '100000000000000999' });
+    } catch {
+      rejected = true;
+    }
+    try {
+      assertDevGuild({ guildId: devGuild });
+    } catch {
+      accepted = false;
+    }
+    return isDevGuild(devGuild) && !isDevGuild('100000000000000999') && rejected && accepted;
+  });
+
+  await okAsync('developer panel handlers reject another guild', async () => {
+    for (const handler of [panelOpenDev, devPanel]) {
+      let rejected = false;
+      try {
+        await handler.execute({ guildId: '100000000000000999', grants: new Set(['developer']), args: ['dev'] });
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) throw new Error(`${handler.id} opened outside the developer server`);
+    }
+  });
+
+  await okAsync('template panel deployment posts buttons that open the panel', async () => {
+    const sent = [];
+    const channel = {
+      id: 'panel-games',
+      name: 'games',
+      type: ChannelType.GuildText,
+      messages: { fetch: async () => new Collection() },
+      send: async (payload) => sent.push(payload),
+    };
+    const guild = { channels: { cache: new Collection([['panel-games', channel]]) } };
+    const result = await deployTemplatePanels({
+      guild,
+      template: { panels: [{ type: 'games', channelName: 'games' }] },
+    });
+    if (result.posted !== 1 || sent.length !== 1) throw new Error(`posted ${result.posted}, sent ${sent.length}`);
+    const entry = sent[0]?.components?.[0]?.components?.[0];
+    if (!String(entry?.data?.custom_id ?? '').includes('openpanel')) throw new Error('panel has no entry button');
+  });
+
+  await okAsync('layout scan reports missing roles, categories, channels and panels', async () => {
+    const channels = new Collection();
+    const roles = new Collection();
+    const info = { id: 'cat-info', name: 'Info', type: ChannelType.GuildCategory };
+    channels.set('cat-info', info);
+    channels.set('c-welcome', { id: 'c-welcome', name: 'welcome', type: ChannelType.GuildText, parentId: 'cat-info' });
+    channels.set('c-shop', {
+      id: 'c-shop',
+      name: 'shop',
+      type: ChannelType.GuildText,
+      parentId: null,
+      messages: {
+        fetch: async () =>
+          new Collection([
+            ['m1', { embeds: [{ footer: { text: 'AstroBot panel · shop' } }], components: new Collection([['row', {}]]) }],
+          ]),
+      },
+    });
+    roles.set('r-member', { name: 'Member' });
+    const guild = {
+      id: 'scan-guild',
+      channels: { cache: channels, fetch: async () => channels },
+      roles: { cache: roles, fetch: async () => roles },
+    };
+
+    const scan = await scanGuildLayout(guild, {
+      payload: {
+        roles: [{ name: 'Member' }, { name: 'Admin' }],
+        categories: [{ name: 'Info' }, { name: 'Staff' }],
+        channels: [
+          { name: 'welcome', type: ChannelType.GuildText, parentName: 'Info' },
+          { name: 'rules', type: ChannelType.GuildText, parentName: 'Info' },
+        ],
+        panels: [{ type: 'shop', channelName: 'shop' }],
+      },
+    });
+
+    if (scan.roles.join() !== 'Admin') throw new Error(`roles ${scan.roles.join()}`);
+    if (scan.categories.join() !== 'Staff') throw new Error(`categories ${scan.categories.join()}`);
+    if (scan.channels.map((entry) => entry.name).join() !== 'rules') throw new Error('channels were not scanned');
+    if (scan.panels.length !== 0) throw new Error(`existing panel flagged: ${scan.panels.length}`);
+    if (scan.missing !== 3) throw new Error(`missing ${scan.missing}`);
+  });
+
+  ok(
+    'wipe countdown stages announce once and in order',
+    (() => {
+      const now = 1_700_000_000_000;
+      const base = { next_wipe_at: now + 45 * 60_000, countdowns: '60,30,10', announced_stages: '' };
+      const first = dueStage(base, now);
+      const second = dueStage({ ...base, announced_stages: '60' }, now + 16 * 60_000);
+      const last = dueStage({ ...base, announced_stages: '60,30' }, now + 36 * 60_000);
+      return first === 60 && second === 30 && last === 10 && parseCountdowns('10, 60, 30, 60').join(',') === '60,30,10';
+    })(),
+  );
+
+  ok(
+    'wipe plan applies the next map rotation entry and restart command',
+    (() => {
+      const plan = planWipe({
+        auto_restart: 1,
+        rotate_map: 1,
+        rotation_index: 1,
+        restart_command: 'restart 120',
+        map_rotation: JSON.stringify([{ seed: 111, worldsize: 3000 }, { seed: 222 }]),
+      });
+      return plan.commands.join('|') === 'server.seed 222|restart 120' && plan.nextIndex === 0 && plan.map.seed === 222;
+    })(),
+  );
+
+  await okAsync('wipe profiles are scoped per guild and server', async () => {
+    const guildA = `${GUILD}7`;
+    const guildB = `${GUILD}8`;
+    const first = createWipeProfile({
+      guildId: guildA,
+      serverId: 'srv-a',
+      name: 'A wipe',
+      intervalHours: 24,
+      nextWipeAt: nextWipeAt(Date.now(), 24),
+    });
+    createWipeProfile({
+      guildId: guildB,
+      serverId: 'srv-b',
+      name: 'B wipe',
+      intervalHours: 48,
+      nextWipeAt: nextWipeAt(Date.now(), 48),
+    });
+
+    const listA = listWipeProfiles(guildA);
+    if (listA.length !== 1 || listA[0].name !== 'A wipe') throw new Error('guild scoping failed');
+    deleteWipeProfile(first.id);
+    if (listWipeProfiles(guildA).length !== 0) throw new Error('delete failed');
+  });
+
+  await okAsync('an imported wipe date advances after a wipe', async () => {
+    const now = Date.now();
+    const d1 = now + 86_400_000;
+    const d2 = now + 2 * 86_400_000;
+    const profile = createWipeProfile({
+      guildId: `${GUILD}w`,
+      serverId: 'srv-w',
+      name: 'Import wipe',
+      intervalHours: 1,
+      nextWipeAt: d1,
+      autoRestart: false,
+      schedule: [d1, d2],
+    });
+    const client = { channels: { fetch: async () => ({ send: async () => ({}) }) } };
+    await executeWipe(profile, { client, rconManager: null });
+    const after = getWipeProfile(profile.id);
+    deleteWipeProfile(profile.id);
+    if (after.next_wipe_at !== d2 || JSON.parse(after.schedule).length !== 1) {
+      throw new Error(`next=${after.next_wipe_at} left=${after.schedule}`);
+    }
+  });
+
+  await okAsync('run now asks for a second click and a test profile sends no commands', async () => {
+    const profile = createWipeProfile({
+      guildId: `${GUILD}r`,
+      serverId: 'srv-r',
+      name: 'Confirm wipe',
+      intervalHours: 24,
+      nextWipeAt: Date.now() + 3_600_000,
+      channelId: 'wipe-channel',
+      autoRestart: true,
+      isTest: true,
+    });
+    const component = (await import('../src/components/wipe.js')).default;
+    let asked = null;
+    const ctx = {
+      args: ['run', profile.id],
+      isModal: false,
+      guildId: profile.guild_id,
+      userId: '1',
+      guild: { id: profile.guild_id, channels: { cache: { has: () => true } } },
+      panel: (panel, params) => {
+        asked = params;
+        return params;
+      },
+    };
+    await component.execute(ctx);
+    const sent = [];
+    const client = { channels: { fetch: async () => ({ send: async (payload) => sent.push(payload) }) } };
+    const result = await executeWipe(getWipeProfile(profile.id), { client, rconManager: null });
+    deleteWipeProfile(profile.id);
+    const title = sent[0]?.embeds?.[0]?.data?.title ?? sent[0]?.embeds?.[0]?.title ?? '';
+    if (asked?.confirm !== profile.id) throw new Error('no confirm card');
+    if (result.commands.length !== 0) throw new Error(`test profile sent ${result.commands.length} command(s)`);
+    if (!String(title).includes('Test wipe')) throw new Error(`title=${title}`);
+  });
+
+  await okAsync('the countdown widget posts once and edits the same message', async () => {
+    const base = Date.now();
+    const profile = createWipeProfile({
+      guildId: `${GUILD}wd`,
+      serverId: 'srv-wd',
+      name: 'Widget wipe',
+      intervalHours: 24,
+      nextWipeAt: base + 9 * 60_000,
+      channelId: 'wipe-channel',
+      countdowns: [10, 5],
+      autoRestart: false,
+      announceInGame: false,
+      announceInDiscord: true,
+      widget: true,
+    });
+    let sends = 0;
+    let edits = 0;
+    let pins = 0;
+    const client = {
+      channels: {
+        fetch: async () => ({
+          send: async () => {
+            sends += 1;
+            return { id: 'widget-msg', pin: async () => { pins += 1; } };
+          },
+          messages: { fetch: async () => ({ edit: async () => { edits += 1; } }) },
+        }),
+      },
+    };
+    let after = null;
+    try {
+      await tickWipes({ client, rconManager: { connections: new Map() }, now: base });
+      await tickWipes({ client, rconManager: { connections: new Map() }, now: base + 5 * 60_000 });
+      after = getWipeProfile(profile.id);
+    } finally {
+      deleteWipeProfile(profile.id);
+    }
+    if (sends !== 1 || edits !== 1 || pins !== 1) throw new Error(`sends=${sends} edits=${edits} pins=${pins}`);
+    if (after.widget_message_id !== 'widget-msg') throw new Error(`widget id=${after.widget_message_id}`);
+  });
+
+  await okAsync('template roles keep distinct colors and important roles are colored', async () => {
+    const { LIBRARY_PRESETS } = await import('../src/config/template-library.js');
+    const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
+    const important = /owner|admin|moderator|bot|donator|verified|staff|manager/i;
+    const families = [
+      ...LIBRARY_PRESETS.map((preset) => [preset.name, preset.payload?.roles ?? []]),
+      ...TEMPLATE_PRESETS.map((preset) => [preset.name, preset.payload?.roles ?? []]),
+    ];
+    for (const [name, roles] of families) {
+      const seen = new Map();
+      for (const role of roles) {
+        const color = Number(role.color) || 0;
+        if (color < 0 || color > 0xffffff) throw new Error(`${name}: ${role.name} color ${color}`);
+        if (!important.test(String(role.name ?? ''))) continue;
+        if (!color) throw new Error(`${name}: ${role.name} has no color`);
+        if (seen.has(color)) throw new Error(`${name}: ${seen.get(color)} and ${role.name} share a color`);
+        seen.set(color, role.name);
+      }
+    }
+  });
+
+  await okAsync('every template carries the same core role list', async () => {
+    const { LIBRARY_PRESETS } = await import('../src/config/template-library.js');
+    const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
+    const { CORE_ROLES } = await import('../src/config/role-catalog.js');
+    for (const preset of [...LIBRARY_PRESETS, ...TEMPLATE_PRESETS]) {
+      const roles = preset.payload?.roles ?? [];
+      for (const role of CORE_ROLES) {
+        const found = roles.find((entry) => String(entry.name ?? '').toLowerCase() === role.name.toLowerCase());
+        if (!found) throw new Error(`${preset.name}: missing ${role.name}`);
+        if (Number(found.color) !== role.color) throw new Error(`${preset.name}: ${role.name} has color ${found.color}`);
+        if (String(found.permissions) !== String(role.permissions)) throw new Error(`${preset.name}: ${role.name} has wrong permissions`);
+      }
+    }
+  });
+
+  await okAsync('a test wipe profile posts no countdown', async () => {
+    const now = Date.now();
+    const profile = createWipeProfile({
+      guildId: `${GUILD}t`,
+      serverId: 'srv-t',
+      name: 'Silent test wipe',
+      intervalHours: 24,
+      nextWipeAt: now + 5 * 60_000,
+      channelId: 'wipe-channel',
+      countdowns: [10],
+      isTest: true,
+    });
+    const sent = [];
+    try {
+      await tickWipes({
+        client: { channels: { fetch: async () => ({ send: async (payload) => sent.push(payload) }) } },
+        rconManager: { connections: new Map() },
+        now,
+      });
+    } finally {
+      deleteWipeProfile(profile.id);
+    }
+    if (sent.length !== 0) throw new Error(`sent=${sent.length}`);
+  });
+
+  ok('wipe messages accept plain text and HTML', () => {
+    const vars = { server: 'Main', minutes: 10, wipe: 'BP wipe', time: '2026-12-01 20:30 UTC' };
+    const discord = renderWipeMessage('<b>{server}</b><br>Wipe in <i>{minutes}</i> min', vars, 'discord');
+    const game = renderWipeMessage('<b>{server}</b><br>Wipe in <i>{minutes}</i> min', vars, 'game');
+    const parsed = parseWipeMessages(JSON.stringify({ first: 'First {minutes}', second: '', third: 'Third', online: 'Online' }));
+    return (
+      discord === '**Main**\nWipe in *10* min' &&
+      game === 'Main Wipe in 10 min' &&
+      parsed.first === 'First {minutes}' &&
+      parsed.second.includes('{minutes}') &&
+      parsed.third === 'Third'
+    );
+  });
+
+  await okAsync('wipe posts custom Discord and in-game warnings, then announces back online', async () => {
+    const now = Date.now();
+    const serverId = 'wipe-smoke-server';
+    const profile = createWipeProfile({
+      guildId: `${GUILD}9`,
+      serverId,
+      name: 'Smoke wipe',
+      intervalHours: 1,
+      nextWipeAt: now + 5 * 60_000,
+      channelId: 'wipe-channel',
+      countdowns: [10],
+      restartCommand: 'restart 0',
+      wipeMessages: {
+        first: '<b>First</b> in {minutes}m',
+        second: 'Second',
+        third: 'Third',
+        online: '<b>{server}</b> back online',
+      },
+      announceInGame: true,
+    });
+
+    const sent = [];
+    const commands = [];
+    const client = {
+      channels: {
+        fetch: async () => ({
+          send: async (payload) => {
+            sent.push(payload);
+            return { id: 'wipe-message' };
+          },
+        }),
+      },
+    };
+    const connection = { serverId, connected: true, send: async (command) => commands.push(command) };
+    const rconManager = { connections: new Map([[serverId, connection]]) };
+
+    await tickWipes({ client, rconManager, now });
+    if (!sent.some((payload) => String(payload.content).includes('**First** in 10m'))) throw new Error('custom Discord warning missing');
+    if (!commands.includes('global.say "First in 10m"')) throw new Error(`in-game warning missing: ${commands.join('|')}`);
+
+    const result = await executeWipe(profile, { client, rconManager, now: now + 6 * 60_000 });
+    if (!result.awaitingOnline) throw new Error('wipe did not mark the server as awaiting online');
+    if (!commands.includes('restart 0')) throw new Error('restart command not sent');
+
+    const early = await announceServerOnline({ connection, client, now: now + 6 * 60_000 });
+    if (early !== 0) throw new Error('announced before the restart delay elapsed');
+
+    const announced = await announceServerOnline({ connection, client, now: now + 7 * 60_000 });
+    if (announced !== 1) throw new Error(`online announcement count ${announced}`);
+    if (!sent.some((payload) => String(payload.content).includes('back online'))) throw new Error('online message missing');
+    if (!commands.some((command) => command.startsWith('global.say "') && command.includes('back online'))) throw new Error('in-game online message missing');
+
+    deleteWipeProfile(profile.id);
+  });
+
+  await okAsync('wipe restart command and delay are editable', async () => {
+    const profile = createWipeProfile({
+      guildId: `${GUILD}10`,
+      serverId: 'restart-smoke',
+      name: 'Restart smoke',
+      intervalHours: 24,
+      nextWipeAt: nextWipeAt(Date.now(), 24),
+      restartCommand: 'restart 300',
+    });
+    const ctx = {
+      guildId: profile.guild_id,
+      guild: { channels: { cache: new Map() } },
+      args: ['restart', profile.id],
+      isModal: true,
+      option: (key) => ({ command: 'restart', delay: '45' })[key],
+      panel: (id, params) => ({ id, params }),
+    };
+
+    const result = await wipeComponent.execute(ctx);
+    const updated = getWipeProfile(profile.id);
+    if (result?.params?.selected !== profile.id) throw new Error('panel not returned');
+    if (updated.restart_command !== 'restart' || updated.restart_delay !== 45) {
+      throw new Error(`saved ${updated.restart_command}/${updated.restart_delay}`);
+    }
+    if (!planWipe(updated).commands.includes('restart 45')) throw new Error('delay not applied to restart command');
+    deleteWipeProfile(profile.id);
+  });
+
+  ok(
+    'retention summary separates new and returning players',
+    (() => {
+      const now = 1_700_000_000_000;
+      const D = 86_400_000;
+      const rows = [
+        { gamertag: 'Alice', started_at: now - 2 * D, duration_seconds: 3600 },
+        { gamertag: 'Alice', started_at: now - 9 * D, duration_seconds: 1800 },
+        { gamertag: 'Bob', started_at: now - 1 * D, duration_seconds: 600 },
+        { gamertag: 'Bob', started_at: now - 10 * D, duration_seconds: 600 },
+        { gamertag: 'Cara', started_at: now - 3 * D, duration_seconds: 1200 },
+      ];
+      const summary = summarizeSessions(rows, now, 28);
+      return (
+        summary.currentWeekPlayers === 3 &&
+        summary.returningPlayers === 2 &&
+        summary.newPlayers === 1 &&
+        summary.retentionPercent === 100 &&
+        summary.averageDurationSeconds === 1560 &&
+        summary.daily.length === 28
+      );
+    })(),
+  );
+
+  ok(
+    'uptime reports online share and incidents',
+    (() => {
+      const now = 1_700_000_000_000;
+      const H = 3_600_000;
+      const uptime = computeUptime(
+        [
+          { status: 'online', created_at: now - 10 * H },
+          { status: 'offline', created_at: now - 6 * H },
+          { status: 'online', created_at: now - 2 * H },
+        ],
+        now,
+        24 * H,
+      );
+      return uptime.uptimePercent === 25 && uptime.incidents === 1 && uptime.current === 'online';
+    })(),
+  );
+
+  await okAsync('RCON presence opens and closes player sessions', async () => {
+    const guildId = `${GUILD}9`;
+    const started = Date.now() - 120_000;
+    const opened = openSession({ guildId, serverId: 'srv-session', gamertag: 'AliceXbox', startedAt: started });
+    const closed = closeSession({ guildId, gamertag: 'AliceXbox', endedAt: started + 90_000 });
+    if (!opened || !closed) throw new Error('session was not recorded');
+    if (closed.duration_seconds !== 90) throw new Error(`duration was ${closed.duration_seconds}`);
+    if (listSessions(guildId, 0).length !== 1) throw new Error('session list is wrong');
+  });
+
+  await okAsync('server status events drive uptime reporting', async () => {
+    const guildId = `${GUILD}10`;
+    recordStatus({ guildId, serverId: 'srv-status', status: 'online', players: 4, createdAt: Date.now() - 3_600_000 });
+    recordStatus({ guildId, serverId: 'srv-status', status: 'offline', createdAt: Date.now() });
+    const events = listStatusEvents(guildId, 0);
+    if (events.length !== 2) throw new Error('status events not stored');
+    const uptime = computeUptime(events, Date.now());
+    if (uptime.current !== 'offline' || uptime.incidents !== 1) throw new Error('status summary wrong');
+  });
+
+  await okAsync('tickets carry assignment, SLA and feedback', async () => {
+    const guildId = `${GUILD}11`;
+    const ticket = createTicket({ guildId, ownerId: ALICE, subject: 'Crash on wipe', priority: 'high', category: 'bug' });
+    const assigned = updateTicket(ticket.id, { assigned_to: BOB, sla_due_at: Date.now() + 3_600_000 });
+    if (assigned.assigned_to !== BOB || !assigned.sla_due_at) throw new Error('assignment not saved');
+    const rated = rateTicket(ticket.id, 5);
+    if (rated.rating !== 5) throw new Error('rating not saved');
+  });
+
+  await okAsync('cases support evidence, appeals and staff stats', async () => {
+    const guildId = `${GUILD}12`;
+    const record = createCase({
+      guildId,
+      targetId: BOB,
+      moderatorId: ALICE,
+      action: 'ban',
+      reason: 'cheating',
+      scope: 'network',
+      serverId: 'srv-1',
+      evidence: 'clip.mp4',
+    });
+    updateCase(record.id, { appeal_status: 'pending', appeal_ticket_id: 'ticket-1' });
+
+    const [pending] = appealQueue(guildId);
+    if (!pending || pending.id !== record.id) throw new Error('appeal queue missed the case');
+
+    const [stats] = staffCaseStats(guildId, 0);
+    if (!stats || Number(stats.total) !== 1 || Number(stats.bans) !== 1) throw new Error('staff stats wrong');
+  });
+
+  await okAsync('template builder rejects bad entries and removes cleanly', async () => {
+    const guildId = `${GUILD}4`;
+    resetTemplateDraft(guildId, ALICE);
+    addDraftCategory(guildId, ALICE, { name: 'Cat' });
+    addDraftRole(guildId, ALICE, { name: 'Role', permissions: '' });
+
+    let rejected = false;
+    try {
+      addDraftChannel(guildId, ALICE, { name: 'orphan', type: 'text', category: 'Missing' });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw new Error('channel with a missing category was accepted');
+
+    removeDraftEntry(guildId, ALICE, 'role', 0);
+    removeDraftEntry(guildId, ALICE, 'category', 0);
+    if (templateDraft(guildId, ALICE).roles.length !== 0) throw new Error('role was not removed');
+
+    let badPermission = false;
+    try {
+      parsePermissions('not_a_permission');
+    } catch {
+      badPermission = true;
+    }
+    if (!badPermission) throw new Error('unknown permission was accepted');
+  });
+
+  await okAsync('quick setup applies configured price multipliers', async () => {
+    patchGuildSetting(GUILD, 'shop.priceTiers', { mid: 3 }, { actorId: ALICE });
+    const multipliers = priceMultipliers(getGuildSettings(GUILD));
+    const scaled = quickSetupPreview({ tier: 'mid', tier3: false, explosives: false }, multipliers);
+    const base = quickSetupPreview({ tier: 'mid', tier3: false, explosives: false });
+    if (scaled.products[0].price !== base.products[0].price * 3) {
+      throw new Error(`${base.products[0].price} -> ${scaled.products[0].price}`);
+    }
+    patchGuildSetting(GUILD, 'shop.priceTiers', {}, { actorId: ALICE });
+  });
+
+  ok('bare /play routes as a standalone command', isStandaloneCommand(registry.commands.get('play')));
+  ok('bare /give routes as a standalone command', isStandaloneCommand(registry.commands.get('give')));
+  ok('parent /config still routes through subcommands', !isStandaloneCommand(registry.commands.get('config')));
+
+  await okAsync('play panel renders 1v1 mode', async () => {
+    const payload = await registry.panels.get('play').render({ ctx: makeCtx(), params: { mode: 'multiplayer' } });
+    if (!payload?.embeds?.length) throw new Error('no embed returned');
+  });
+
+  await okAsync('play panel uses the game-first layout', async () => {
+    const payload = await registry.panels.get('play').render({ ctx: makeCtx(), params: {} });
+    const data = payload.embeds[0].toJSON();
+    if (!String(data.title).includes('Games & Casino')) throw new Error(`title ${data.title}`);
+    if ((data.fields ?? []).some((field) => field.name === 'Solo')) throw new Error('old mode layout');
+    if (!payload.components.some((actionRow) => actionRow.components.some((component) => component.data?.type === 3))) {
+      throw new Error('game selector missing');
+    }
+  });
+
+  await okAsync('invalid Discord button emoji is rejected locally', () => {
+    let rejected = false;
+    try {
+      button({ id: 'ab:test:emoji', label: 'Bad', emoji: '↺' });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw new Error('invalid emoji was accepted');
+  });
+
+  for (const [id, panel] of registry.panels) {
+    await okAsync(`panel ${id} renders`, async () => {
+      const ctx = makeCtx();
+      // The developer panel has its own guild guard, so render it in its guild.
+      if (id === 'dev') ctx.guildId = env.discord.devGuildId;
+      const payload = await panel.render({ ctx, params: {} });
+      if (!payload || !Array.isArray(payload.embeds) || payload.embeds.length === 0) {
+        throw new Error('no embed returned');
+      }
+    });
+  }
+
+  for (const sectionId of Object.keys(CONFIG_SECTIONS)) {
+    await okAsync(`config section ${sectionId} renders`, async () => {
+      const payload = await registry.panels.get('config').render({ ctx: makeCtx(), params: { section: sectionId } });
+      if (!payload?.embeds?.length) throw new Error('no embed returned');
+    });
+  }
+
+  for (const sectionId of Object.keys(QUICK_SECTIONS)) {
+    await okAsync(`quick setting ${sectionId} renders`, async () => {
+      const payload = await registry.panels.get('set').render({ ctx: makeCtx(), params: { section: sectionId } });
+      if (!payload?.embeds?.length) throw new Error('no embed returned');
+    });
+  }
+
+  // --- premium battle pass (real money) ----------------------------------
+  patchGuildSetting(GUILD, 'battlePass.premium.checkoutUrl', '', { actorId: ALICE });
+  patchGuildSetting(GUILD, 'battlePass.premium.tip4servProductId', '', { actorId: ALICE });
+  patchGuildSetting(GUILD, 'battlePass.premium.enableCoinPurchase', false, { actorId: ALICE });
+
+  const bpHandler = registry.components.get('bp');
+  const premiumBlockedCtx = makeCtx();
+  premiumBlockedCtx.userId = BOB;
+  premiumBlockedCtx.isComponent = true;
+  premiumBlockedCtx.args = ['premium'];
+  let premiumBlocked = null;
+  try {
+    await bpHandler.execute(premiumBlockedCtx);
+  } catch (error) {
+    premiumBlocked = error.message;
+  }
+  ok(
+    'premium needs a real-money store link and cannot be unlocked with coins',
+    Boolean(premiumBlocked?.includes('not configured')) && !(getProgress(GUILD, BOB)?.premium ?? 0),
+    premiumBlocked,
+  );
+
+  patchGuildSetting(GUILD, 'battlePass.premium.checkoutUrl', 'https://example.com/store/premium', { actorId: ALICE });
+  const premiumReplies = [];
+  const premiumCtx = makeCtx();
+  premiumCtx.userId = BOB;
+  premiumCtx.interaction.user = { id: BOB, username: 'bob' };
+  premiumCtx.isComponent = true;
+  premiumCtx.args = ['premium'];
+  premiumCtx.reply = async (payload) => premiumReplies.push(payload);
+  await bpHandler.execute(premiumCtx);
+  ok(
+    'premium button links the owner checkout and grants nothing up front',
+    premiumReplies[0]?.embeds?.[0]?.data?.description?.includes('https://example.com/store/premium') &&
+      !(getProgress(GUILD, BOB)?.premium ?? 0),
+    JSON.stringify(premiumReplies),
+  );
+
+  const battlePassPayload = await registry.panels.get('battle-pass').render({ ctx: makeCtx(), params: {} });
+  const battlePassButtons = battlePassPayload.components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'battle pass panel exposes the premium checkout link',
+    battlePassButtons.some(
+      (component) => component.data?.style === 5 && String(component.data?.url ?? '').includes('store/premium'),
+    ),
+    JSON.stringify(battlePassButtons.map((component) => component.data)),
+  );
+
+  patchGuildSetting(GUILD, 'battlePass.premium.tip4servProductId', 'premium-pass-499', { actorId: ALICE });
+  const premiumProduct = findProduct(GUILD, 'premium-pass-499');
+  const premiumDelivery = await deliverPurchase({
+    client: { guilds: { fetch: async () => null } },
+    rconManager: null,
+    guildId: GUILD,
+    userId: CAROL,
+    product: premiumProduct,
+    transactionId: 'tip4serv-premium-smoke',
+  });
+  ok(
+    'tip4serv premium product delivery activates the premium track',
+    premiumProduct?.premium === true &&
+      premiumDelivery.includes('premium battle pass') &&
+      getProgress(GUILD, CAROL)?.premium === 1,
+    JSON.stringify({ premiumProduct, premiumDelivery }),
+  );
+
+  // --- card backs + rules embed ------------------------------------------
+  ok(
+    'card style offers the real card back artwork',
+    ['classic', 'astro', 'nebula', 'custom'].every((key) => key in CARD_BACKS) &&
+      cardBackPath('classic').endsWith('cardBackRed.png') &&
+      cardBackPath('astro').endsWith('cardBackBlue.png') &&
+      cardBackPath('nebula').endsWith('cardBackGreen.png'),
+  );
+
+  const cardCtx = makeCtx();
+  cardCtx.isComponent = true;
+  cardCtx.args = ['set', 'astro'];
+  await registry.components.get('card').execute(cardCtx);
+  ok('card back choice is saved per player', getPref(GUILD, ALICE, 'cardBack', null) === 'astro');
+
+  const rulesMessages = [];
+  const rulesCtx = makeCtx();
+  rulesCtx.option = (name) => (name === 'channel' ? 'rules-channel' : null);
+  rulesCtx.client = {
+    ...rulesCtx.client,
+    channels: {
+      fetch: async (id) => ({ id, isTextBased: () => true, send: async (payload) => rulesMessages.push(payload) }),
+    },
+  };
+  await registry.commands.get('rules').execute(rulesCtx);
+  const rulesData = rulesMessages[0]?.embeds?.[0]?.data;
+  ok(
+    'rules command posts a branded rules embed',
+    rulesData?.title === 'Rules' &&
+      String(rulesData?.description).includes('**Be respectful.**') &&
+      String(rulesData?.description).includes('#support') &&
+      String(rulesData?.footer?.text).includes('KOBA GAMES') &&
+      Boolean(rulesData?.timestamp),
+    JSON.stringify(rulesData),
+  );
+
+  patchGuildSetting(GUILD, 'messages.rules.supportChannelId', '900000000000000099', { actorId: ALICE });
+  rulesMessages.length = 0;
+  await registry.commands.get('rules').execute(rulesCtx);
+  ok(
+    'rules embed links the configured support channel',
+    String(rulesMessages[0]?.embeds?.[0]?.data?.description).includes('<#900000000000000099>') &&
+      !String(rulesMessages[0]?.embeds?.[0]?.data?.description).includes('#support'),
+    JSON.stringify(rulesMessages[0]?.embeds?.[0]?.data),
+  );
+  patchGuildSetting(GUILD, 'messages.rules.supportChannelId', null, { actorId: ALICE });
+
+  setEmbedChannelLookup(
+    () =>
+      new Map([
+        ['astro-rules', '900000000000000001'],
+        ['💰・shop', '900000000000000002'],
+      ]),
+  );
+  const formatted = buildEmbed({
+    description: 'Run /link then read #astro-rules. Existing `/play` stays as it is.',
+    fields: [{ name: 'Next /shop', value: 'Open #💰・shop or /battle-pass.' }],
+  });
+  ok(
+    'embeds code slash commands and link known channels',
+    formatted.data.description === 'Run `/link` then read <#900000000000000001>. Existing `/play` stays as it is.' &&
+      formatted.data.fields[0].name === 'Next `/shop`' &&
+      formatted.data.fields[0].value === 'Open <#900000000000000002> or `/battle-pass`.',
+    JSON.stringify({ description: formatted.data.description, fields: formatted.data.fields }),
+  );
+  setEmbedChannelLookup(null);
+
+  // --- shop item purchases -----------------------------------------------
+  await okAsync('shop item purchase delivers to the linked gamertag', async () => {
+    upsertLink({ guildId: GUILD, userId: ALICE, platform: 'xbox', gamertag: 'AliceXbox' });
+    const sent = [];
+    runtime.rconManager = {
+      connectionFor: () => ({ connected: true, send: async (command) => sent.push(command) }),
+    };
+
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [{ id: 'rifle.ak', name: 'Assault Rifle', shortname: 'rifle.ak', quantity: 2, price: 250 }],
+      { actorId: ALICE },
+    );
+
+    const before = balances(GUILD, ALICE).wallet;
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['buy', 'rifle.ak'];
+
+    await registry.components.get('shop').execute(ctx);
+
+    const after = balances(GUILD, ALICE).wallet;
+    if (after !== before - 250) throw new Error(`wallet ${before} -> ${after}`);
+    if (sent[0] !== 'inventory.giveto "AliceXbox" "rifle.ak" 2') throw new Error(`command ${sent[0]}`);
+  });
+
+  await okAsync('shop item purchase refunds a failed delivery', async () => {
+    runtime.rconManager = {
+      connectionFor: () => ({
+        connected: true,
+        send: async () => {
+          throw new Error('socket closed');
+        },
+      }),
+    };
+
+    const before = balances(GUILD, ALICE).wallet;
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['buy', 'rifle.ak'];
+
+    let message = null;
+    try {
+      await registry.components.get('shop').execute(ctx);
+    } catch (error) {
+      message = error.message;
+    }
+
+    if (balances(GUILD, ALICE).wallet !== before) throw new Error('wallet was not refunded');
+    if (!message?.includes('refunded')) throw new Error(`message: ${message}`);
+  });
+
+  await okAsync('shop item purchase requires a linked gamertag', async () => {
+    runtime.rconManager = {
+      connectionFor: () => ({ connected: true, send: async () => null }),
+    };
+
+    const before = balances(GUILD, BOB).wallet;
+    const ctx = makeCtx();
+    ctx.userId = BOB;
+    ctx.interaction.user = { id: BOB, username: 'bob' };
+    ctx.isComponent = true;
+    ctx.args = ['buy', 'rifle.ak'];
+
+    let message = null;
+    try {
+      await registry.components.get('shop').execute(ctx);
+    } catch (error) {
+      message = error.message;
+    }
+
+    if (!message?.includes('/link')) throw new Error(`message: ${message}`);
+    if (balances(GUILD, BOB).wallet !== before) throw new Error('charged an unlinked buyer');
+  });
+
+  await okAsync('shop admin adds a catalog item by display name', async () => {
+    patchGuildSetting(GUILD, 'shop.products', [], { actorId: ALICE });
+
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['add'];
+    ctx.fields = {
+      fields: new Map([['query', {}], ['price', {}], ['quantity', {}], ['category', {}], ['stock', {}]]),
+      getTextInputValue: (field) =>
+        ({ query: 'medical syringe', price: '500', quantity: '1', category: 'Medical', stock: '10' })[field] ?? null,
+    };
+
+    await registry.components.get('shopadm').execute(ctx);
+
+    const products = getGuildSettings(GUILD).shop.products;
+    if (products.length !== 1) throw new Error(`products: ${products.length}`);
+    if (products[0].shortname !== 'syringe.medical' || !products[0].image) throw new Error(JSON.stringify(products[0]));
+    if (products[0].price !== 500 || products[0].quantity !== 1) throw new Error(JSON.stringify(products[0]));
+    if (products[0].category !== 'Medical' || products[0].stock !== 10) throw new Error(JSON.stringify(products[0]));
+  });
+
+  await okAsync('shop manager edits price, category and stock', async () => {
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['edit', 'syringe.medical'];
+    ctx.fields = {
+      fields: new Map([['price', {}], ['quantity', {}], ['category', {}], ['stock', {}]]),
+      getTextInputValue: (field) => ({ price: '750', quantity: '3', category: 'Consumables', stock: '4' })[field] ?? null,
+    };
+
+    await registry.components.get('shopmgr').execute(ctx);
+
+    const product = getGuildSettings(GUILD).shop.products[0];
+    if (product.price !== 750 || product.quantity !== 3) throw new Error(JSON.stringify(product));
+    if (product.category !== 'Consumables' || product.stock !== 4) throw new Error(JSON.stringify(product));
+  });
+
+  await okAsync('shop manager sets a required role with a native picker', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['role', 'syringe.medical'];
+    ctx.values = [ROLE];
+
+    await registry.components.get('shopmgr').execute(ctx);
+
+    const product = getGuildSettings(GUILD).shop.products[0];
+    if (product.requiredRoleId !== ROLE) throw new Error(JSON.stringify(product));
+  });
+
+  await okAsync('shop stock decrements and then sells out', async () => {
+    runtime.rconManager = {
+      connectionFor: () => ({ connected: true, send: async () => null }),
+    };
+
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [
+        {
+          id: 'syringe.medical',
+          name: 'Medical Syringe',
+          shortname: 'syringe.medical',
+          quantity: 1,
+          price: 0,
+          stock: 1,
+          category: 'Medical',
+        },
+      ],
+      { actorId: ALICE },
+    );
+
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['buy', 'syringe.medical'];
+
+    await registry.components.get('shop').execute(ctx);
+    if (getGuildSettings(GUILD).shop.products[0].stock !== 0) throw new Error('stock did not decrement');
+
+    let message = null;
+    try {
+      await registry.components.get('shop').execute(ctx);
+    } catch (error) {
+      message = error.message;
+    }
+    if (!message?.includes('sold out')) throw new Error(`message: ${message}`);
+  });
+
+  await okAsync('quick setup creates categories, currency and a role requirement', async () => {
+    patchGuildSetting(GUILD, 'shop.products', [], { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.currencies', ['coins', 'scrap'], { actorId: ALICE });
+
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+
+    ctx.args = ['currency'];
+    ctx.values = ['scrap'];
+    await registry.components.get('shopqs').execute(ctx);
+
+    ctx.args = ['role'];
+    ctx.values = [ROLE];
+    await registry.components.get('shopqs').execute(ctx);
+
+    ctx.args = ['tier3'];
+    await registry.components.get('shopqs').execute(ctx);
+    ctx.args = ['explosives'];
+    await registry.components.get('shopqs').execute(ctx);
+
+    ctx.args = ['create'];
+    ctx.values = [];
+    await registry.components.get('shopqs').execute(ctx);
+
+    const settings = getGuildSettings(GUILD);
+    const products = settings.shop.products;
+    if (products.length < 1000) throw new Error(`products: ${products.length}`);
+    if (!products.some((product) => product.shortname === 'rifle.ak')) throw new Error('catalog weapons missing');
+    if (!products.every((product) => product.requiredRoleId === ROLE)) throw new Error('role requirement missing');
+    if (settings.economy.currency !== 'scrap') throw new Error(`currency: ${settings.economy.currency}`);
+  });
+
+  await okAsync('shop manager applies a role to every product', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['role', 'all'];
+    ctx.values = [ROLE];
+
+    await registry.components.get('shopmgr').execute(ctx);
+
+    const products = getGuildSettings(GUILD).shop.products;
+    if (products.length === 0 || !products.every((product) => product.requiredRoleId === ROLE)) {
+      throw new Error('role was not applied to every product');
+    }
+  });
+
+  await okAsync('shop browse switches category', async () => {
+    const category = getGuildSettings(GUILD).shop.products[0].category;
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['cat'];
+    ctx.values = [category];
+
+    await registry.components.get('shop').execute(ctx);
+    if (ctx.panelCalls[0]?.params?.category !== category) throw new Error(JSON.stringify(ctx.panelCalls[0]));
+  });
+
+  await okAsync('shop manager stores purchase limits and restock timers', async () => {
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['limits', 'rifle.ak'];
+    ctx.fields = {
+      fields: new Map([['limit', {}], ['window', {}], ['restock', {}], ['restockAmount', {}], ['stockMax', {}]]),
+      getTextInputValue: (field) =>
+        ({ limit: '2', window: '12', restock: '30', restockAmount: '1', stockMax: '5' })[field] ?? null,
+    };
+
+    await registry.components.get('shopmgr').execute(ctx);
+
+    const product = getGuildSettings(GUILD).shop.products.find((entry) => entry.shortname === 'rifle.ak');
+    if (product.limitPerMember !== 2 || product.limitWindowHours !== 12) throw new Error(JSON.stringify(product));
+    if (product.restockMinutes !== 30 || product.restockAmount !== 1 || product.stockMax !== 5) {
+      throw new Error(JSON.stringify(product));
+    }
+  });
+
+  ok(
+    'restock adds stock on its interval and caps at max stock',
+    (() => {
+      const now = 1_000_000_000_000;
+      const next = restockProduct(
+        { stock: 0, restockMinutes: 10, restockAmount: 2, stockMax: 3, restockAnchorAt: now - 25 * 60_000 },
+        now,
+      );
+      return next.stock === 3 && restockProduct(next, now).stock === 3;
+    })(),
+  );
+
+  ok(
+    'restock countdown reports the next refill',
+    (() => {
+      const now = 1_000_000_000_000;
+      const product = { stock: 0, restockMinutes: 10, restockAmount: 2, restockAnchorAt: now - 4 * 60_000 };
+      return (
+        restockCountdown(product, now) === 6 &&
+        restockAt(product, now) === now + 6 * 60_000 &&
+        restockCountdown({ stock: 1 }, now) === null &&
+        restockAt({ stock: 1 }, now) === null
+      );
+    })(),
+  );
+
+  await okAsync('low stock alerts fire once at the threshold', async () => {
+    const savedProducts = getGuildSettings(GUILD).shop.products;
+    patchGuildSetting(GUILD, 'shop.stockAlertChannelId', '900000000000000001', { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.lowStockThreshold', 2, { actorId: ALICE });
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [{ id: 'alert-item', name: 'Alert Item', stock: 2, price: 10, category: 'Test' }],
+      { actorId: ALICE },
+    );
+
+    const sent = [];
+    const client = { channels: { fetch: async () => ({ send: async (payload) => sent.push(payload) }) } };
+
+    await maybeAlertLowStock({ client, guildId: GUILD, product: getGuildSettings(GUILD).shop.products[0], stock: 2 });
+    await maybeAlertLowStock({ client, guildId: GUILD, product: getGuildSettings(GUILD).shop.products[0], stock: 2 });
+    if (sent.length !== 1) throw new Error(`sent ${sent.length}`);
+    if (!JSON.stringify(sent[0].embeds[0].toJSON()).includes('No restock timer')) {
+      throw new Error('stalled restock warning missing');
+    }
+
+    // A muted product stays silent; a forced manual-edit alert bypasses the stamp.
+    await maybeAlertLowStock({ client, guildId: GUILD, product: { ...getGuildSettings(GUILD).shop.products[0], alertMuted: true }, stock: 1 });
+    if (sent.length !== 1) throw new Error('a muted product alerted');
+    await maybeAlertLowStock({
+      client,
+      guildId: GUILD,
+      product: { ...getGuildSettings(GUILD).shop.products[0], alertMuted: false },
+      stock: 1,
+      force: true,
+    });
+    if (sent.length !== 2) throw new Error('a forced alert did not send');
+
+    patchGuildSetting(GUILD, 'shop.stockAlertChannelId', null, { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.products', savedProducts, { actorId: ALICE });
+  });
+
+  ok(
+    'default stock mode resolves unlimited or a starting count',
+    defaultStockValue({ shop: { defaultStock: null } }) === null &&
+      defaultStockValue({ shop: { defaultStock: '12' } }) === 12 &&
+      defaultStockValue({ shop: { defaultStock: 'unlimited' } }) === null &&
+      defaultStockValue({ shop: { defaultStock: '' } }) === null,
+  );
+
+  await okAsync('sales report ranks products by revenue', async () => {
+    const guildId = `${GUILD}7`;
+    recordPurchase({ guildId, userId: ALICE, productId: 'report-a', quantity: 2, price: 100 });
+    recordPurchase({ guildId, userId: BOB, productId: 'report-a', quantity: 1, price: 50 });
+    recordPurchase({ guildId, userId: ALICE, productId: 'report-b', quantity: 1, price: 200 });
+
+    const top = topSellers(guildId, 0, 5);
+    const totals = salesTotals(guildId, 0);
+    if (top[0]?.product_id !== 'report-b' || Number(top[0].revenue) !== 200) throw new Error(JSON.stringify(top[0]));
+    if (Number(totals.revenue) !== 350 || Number(totals.units) !== 4) throw new Error(JSON.stringify(totals));
+  });
+
+  await okAsync('shop maintenance prunes history and alerts stalled timers', async () => {
+    const savedProducts = getGuildSettings(GUILD).shop.products;
+    patchGuildSetting(GUILD, 'shop.stockAlertChannelId', '900000000000000002', { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.stallAlertHours', 1, { actorId: ALICE });
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [
+        {
+          id: 'stall-item',
+          name: 'Stall Item',
+          stock: 0,
+          price: 5,
+          category: 'Test',
+          restockMinutes: 30,
+          restockAmount: 1,
+          restockAnchorAt: Date.now() - 5 * 3_600_000,
+        },
+      ],
+      { actorId: ALICE },
+    );
+
+    const sent = [];
+    const client = { channels: { fetch: async () => ({ send: async (payload) => sent.push(payload) }) } };
+    const result = await runShopMaintenance({ client, guildIds: [GUILD] });
+    if (result.alerted !== 1 || sent.length !== 1) throw new Error(JSON.stringify(result));
+    if (!getGuildSettings(GUILD).shop.products[0].stallAlertAt) throw new Error('stall alert was not stamped');
+
+    // A second sweep must stay quiet until the stock moves again.
+    await runShopMaintenance({ client, guildIds: [GUILD] });
+    if (sent.length !== 1) throw new Error('stalled alert repeated');
+
+    const pruneGuild = `${GUILD}6`;
+    recordStockEvent({ guildId: pruneGuild, productId: 'p', delta: 1, stockAfter: 1, kind: 'restock' });
+    if (pruneStockEvents(pruneGuild, Date.now() + 1000) !== 1) throw new Error('stock event was not pruned');
+
+    patchGuildSetting(GUILD, 'shop.stockAlertChannelId', null, { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.stallAlertHours', 72, { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.products', savedProducts, { actorId: ALICE });
+  });
+
+  await okAsync('stock changes are written to the product history', async () => {
+    const savedProducts = getGuildSettings(GUILD).shop.products;
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [{ id: 'history-item', name: 'History Item', stock: 5, price: 1, category: 'Test' }],
+      { actorId: ALICE },
+    );
+
+    adjustStock(GUILD, 'history-item', -2, { kind: 'sale', actorId: ALICE });
+    const events = listStockEvents(GUILD, 'history-item', 5);
+    if (events.length === 0 || events[0].kind !== 'sale' || events[0].delta !== -2 || events[0].stock_after !== 3) {
+      throw new Error(JSON.stringify(events[0]));
+    }
+
+    patchGuildSetting(GUILD, 'shop.products', savedProducts, { actorId: ALICE });
+  });
+
+  await okAsync('shop role requirement blocks buyers without the role', async () => {
+    credit({ guildId: GUILD, userId: ALICE, amount: 100_000, respectCap: false });
+    runtime.rconManager = { connectionFor: () => ({ connected: true, send: async () => null }) };
+
+    const product = getGuildSettings(GUILD).shop.products.find((entry) => entry.shortname === 'rifle.ak');
+    if (!product) throw new Error('tier 3 rifle missing');
+
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['buy', product.id];
+    ctx.guild.members.fetch = async () => ({ roles: { cache: { has: () => false } } });
+
+    let message = null;
+    try {
+      await registry.components.get('shop').execute(ctx);
+    } catch (error) {
+      message = error.message;
+    }
+    if (!message?.includes('requires')) throw new Error(`message: ${message}`);
+
+    ctx.guild.members.fetch = async () => ({ roles: { cache: { has: () => true } } });
+    await registry.components.get('shop').execute(ctx);
+  });
+
+  await okAsync('shop per-member purchase limit blocks repeats', async () => {
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [{ id: 'bandage', name: 'Bandage', shortname: 'bandage', quantity: 1, price: 0, limitPerMember: 1, limitWindowHours: 24 }],
+      { actorId: ALICE },
+    );
+
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['buy', 'bandage'];
+
+    await registry.components.get('shop').execute(ctx);
+
+    let message = null;
+    try {
+      await registry.components.get('shop').execute(ctx);
+    } catch (error) {
+      message = error.message;
+    }
+    if (!message?.includes('limit')) throw new Error(`message: ${message}`);
+  });
+
+  patchGuildSetting(GUILD, 'shop.products', [], { actorId: ALICE });
+  runtime.rconManager = null;
+
+  // --- admin game setup -------------------------------------------------
+  await okAsync('game setup toggles a solo game', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['toggle', 'solo', 'blackjack'];
+
+    await registry.components.get('setup').execute(ctx);
+    if (getGameConfig(GUILD).solo.blackjack !== false) throw new Error('game was not disabled');
+
+    ctx.args = ['toggle', 'solo', 'blackjack'];
+    await registry.components.get('setup').execute(ctx);
+    if (getGameConfig(GUILD).solo.blackjack !== true) throw new Error('game was not re-enabled');
+
+    ctx.args = ['casino', 'close'];
+    await registry.components.get('setup').execute(ctx);
+    if (getGameConfig(GUILD).enabled !== false) throw new Error('casino was not closed');
+
+    ctx.args = ['casino', 'open'];
+    await registry.components.get('setup').execute(ctx);
+    if (getGameConfig(GUILD).enabled !== true) throw new Error('casino was not reopened');
+  });
+
+  await okAsync('game setup saves per-server jackpot controls', async () => {
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['save-jackpot'];
+    ctx.fields = {
+      getTextInputValue: (field) =>
+        ({
+          seed: '6000',
+          min: '5500',
+          rake: '4',
+          milestone: '12000',
+          odds: JSON.stringify({ slots: 5000, wheel: 4500, crash: 4000 }),
+        })[field] ?? null,
+    };
+
+    await registry.components.get('setup').execute(ctx);
+    const jackpot = getGameConfig(GUILD).jackpot;
+    if (jackpot.seed !== 6000 || jackpot.min !== 5500 || jackpot.rakePercent !== 4 || jackpot.milestoneThreshold !== 12000) {
+      throw new Error(`unexpected jackpot config: ${JSON.stringify(jackpot)}`);
+    }
+    if (jackpot.odds.slots !== 5000 || jackpot.odds.wheel !== 4500 || jackpot.odds.crash !== 4000) {
+      throw new Error(`unexpected jackpot odds: ${JSON.stringify(jackpot.odds)}`);
+    }
+  });
+
+  await okAsync('game setup saves custom raffle tiers and prizes', async () => {
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['save-jackpot-raffle'];
+    ctx.fields = {
+      getTextInputValue: (field) =>
+        ({
+          enabled: 'true',
+          mode: 'fixed',
+          prizes: JSON.stringify({ first: 900, second: 400, third: 100 }),
+          shares: JSON.stringify({ first: 50, second: 30, third: 20 }),
+          tiers: JSON.stringify([{ id: 'platinum', label: 'Platinum', cost: 1_000, entries: 10 }]),
+        })[field] ?? null,
+    };
+
+    await registry.components.get('setup').execute(ctx);
+    const raffle = getGameConfig(GUILD).jackpot.raffle;
+    if (
+      raffle.prizeMode !== 'fixed' ||
+      raffle.prizes.first !== 900 ||
+      raffle.prizes.second !== 400 ||
+      raffle.prizes.third !== 100 ||
+      raffle.tiers.length !== 1 ||
+      raffle.tiers[0].id !== 'platinum' ||
+      raffle.tiers[0].entries !== 10
+    ) {
+      throw new Error(`unexpected raffle config: ${JSON.stringify(raffle)}`);
+    }
+  });
+
+  await okAsync('jackpot alert channel shortcut saves the selected channel', async () => {
+    setManualPlan({ guildId: GUILD, tier: 'pro' });
+    try {
+      const ctx = makeCtx();
+      ctx.grants = new Set(['admin']);
+      ctx.isComponent = true;
+      ctx.args = ['channel-save'];
+      ctx.values = ['900000000000000011'];
+
+      await registry.components.get('jackpot').execute(ctx);
+      if (getGameConfig(GUILD).jackpot.milestoneChannelId !== '900000000000000011') {
+        throw new Error('milestone channel was not saved');
+      }
+    } finally {
+      setManualPlan({ guildId: GUILD, tier: 'basic' });
+    }
+  });
+
+  // --- component-level settings edit ------------------------------------
+  await okAsync('config editor toggles a boolean setting', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['field', 'config', 'misc', 'misc.playtimeCoinsEnabled'];
+    ctx.values = ['misc.playtimeCoinsEnabled'];
+
+    const before = getGuildSettings(GUILD).misc.playtimeCoinsEnabled;
+    await registry.components.get('cfg').execute(ctx);
+    const after = getGuildSettings(GUILD).misc.playtimeCoinsEnabled;
+
+    if (before === after) throw new Error('value did not change');
+  });
+
+  await okAsync('shop manager deletes one product after confirmation', async () => {
+    patchGuildSetting(
+      GUILD,
+      'shop.products',
+      [{ id: 'delete-me', name: 'Delete me', price: 1, quantity: 1, category: 'Test' }],
+      { actorId: ALICE },
+    );
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['delete', 'delete-me'];
+    ctx.fields = { getTextInputValue: () => 'DELETE' };
+    await registry.components.get('shopmgr').execute(ctx);
+    if ((getGuildSettings(GUILD).shop.products ?? []).length !== 0) throw new Error('product was not deleted');
+  });
+
+  await okAsync('shop admin deletes the whole shop after confirmation', async () => {
+    patchGuildSetting(GUILD, 'shop.products', [{ id: 'shop-delete', name: 'Shop delete', price: 1, category: 'Test' }], { actorId: ALICE });
+    patchGuildSetting(GUILD, 'shop.enabled', true, { actorId: ALICE });
+    const ctx = makeCtx();
+    ctx.isModal = true;
+    ctx.args = ['deleteshop'];
+    ctx.fields = { getTextInputValue: () => 'DELETE' };
+    await registry.components.get('shopadm').execute(ctx);
+    const settings = getGuildSettings(GUILD);
+    if ((settings.shop.products ?? []).length !== 0 || settings.shop.enabled !== false) throw new Error('shop was not cleared');
+  });
+
+  ok(
+    'feature switches cover the remaining major systems',
+    ['tickets.enabled', 'moderation.enabled', 'bounties.enabled', 'leaderboards.enabled', 'challenges.enabled', 'referrals.enabled', 'events.enabled'].every(
+      (path) => CONFIG_SECTIONS.features.fields.some((field) => field.path === path),
+    ),
+  );
+  let gateBlocked = false;
+  try {
+    assertFeatureEnabled({ bounties: { enabled: false } }, 'bounties.enabled');
+  } catch {
+    gateBlocked = true;
+  }
+  ok(
+    'feature gates block disabled player features',
+    gateBlocked && featureForCommand('mod') === 'moderation.enabled' && featureForCommand('bounty') === 'bounties.enabled',
+  );
+
+  // --- recommendation regressions -------------------------------------
+  {
+    const { zonedTimeToUtc } = await import('../src/utils/timezone.js');
+    const newYork = zonedTimeToUtc({ year: 2026, month: 7, day: 1, hour: 20, minute: 30 }, 'America/New_York');
+    ok('announcement wall clock converts through IANA zones', newYork === Date.UTC(2026, 6, 2, 0, 30));
+
+    const { default: announcementBuilder } = await import('../src/components/announcements.js');
+    const builderModal = await announcementBuilder.execute({
+      guildId: GUILD,
+      userId: ALICE,
+      args: ['create'],
+      isModal: false,
+      modal: (payload) => payload,
+    });
+    const modalJson = builderModal.toJSON();
+    const zoneField = modalJson.components[4]?.component;
+    ok(
+      'announcement builder offers a timezone selector',
+      modalJson.components.length === 5 &&
+        zoneField?.type === 3 &&
+        zoneField?.custom_id === 'timezone' &&
+        zoneField.options.some((option) => option.value === '__guild__') &&
+        zoneField.options.length <= 25,
+    );
+
+    const { weightedDraw } = await import('../src/utils/random.js');
+    let bonusWins = 0;
+    for (let i = 0; i < 300; i += 1) {
+      if (weightedDraw([{ id: 'base', weight: 1 }, { id: 'bonus', weight: 9 }], 1)[0] === 'bonus') bonusWins += 1;
+    }
+    ok('weighted draw favours bonus tickets', bonusWins > 200 && weightedDraw([], 3).length === 0);
+
+    const { beginPayment, abortPayment, finishPayment, getPayment } = await import('../src/db/repositories/payments.js');
+    ok(
+      'payment ledger claims a transaction once',
+      beginPayment({ transactionId: 'smoke-tx-1', guildId: GUILD, userId: ALICE, productId: 'pro' }) === true &&
+        beginPayment({ transactionId: 'smoke-tx-1', guildId: GUILD, userId: ALICE, productId: 'pro' }) === false,
+    );
+    finishPayment('smoke-tx-1', { delivered: ['pro'] });
+    ok('payment ledger records delivery', getPayment('smoke-tx-1')?.status === 'delivered');
+    beginPayment({ transactionId: 'smoke-tx-2', guildId: GUILD, userId: ALICE });
+    abortPayment('smoke-tx-2', 'rcon down');
+    ok('aborted payment can be retried', beginPayment({ transactionId: 'smoke-tx-2', guildId: GUILD, userId: ALICE }) === true);
+
+    const { createAnnouncement, removeAnnouncement } = await import('../src/db/repositories/announcements.js');
+    const { sweepAnnouncements, sweepAnnouncementRetries } = await import('../src/services/announcement-service.js');
+    const { listDeliveries } = await import('../src/db/repositories/announcement-deliveries.js');
+    const announcement = createAnnouncement({
+      guildId: GUILD,
+      name: 'Smoke retry',
+      message: 'Retry me',
+      channelId: 'missing-channel',
+      inGame: true,
+      schedule: 'once',
+      runAt: Date.now() - 1000,
+    });
+    await sweepAnnouncements({ client: { channels: { fetch: async () => null } }, rconManager: null, now: Date.now() });
+    const pending = listDeliveries(announcement.id, 1)[0];
+    ok(
+      'failed announcement delivery is queued for both targets',
+      pending?.status === 'pending' && Number(pending.need_discord) === 1 && Number(pending.need_game) === 1,
+    );
+    await sweepAnnouncementRetries({
+      client: { channels: { fetch: async () => ({ isTextBased: () => true, send: async () => ({ id: 'retry-msg' }) }) } },
+      rconManager: { connectionFor: () => ({ send: async () => true }) },
+      now: Date.now() + 120_000,
+    });
+    ok('announcement retry records a successful delivery', listDeliveries(announcement.id, 1)[0]?.status === 'sent');
+    removeAnnouncement(announcement.id);
+
+    const { createPoll, getPoll } = await import('../src/db/repositories/polls.js');
+    const { closeExpiredPolls } = await import('../src/services/poll-service.js');
+    const poll = createPoll({
+      id: `smoke-poll-${Date.now()}`,
+      guildId: GUILD,
+      channelId: 'smoke-channel',
+      creatorId: ALICE,
+      question: 'Auto close?',
+      options: ['Yes', 'No'],
+      hours: 1,
+    });
+    getDb().prepare('UPDATE polls SET ends_at = ? WHERE id = ?').run(Date.now() - 1000, poll.id);
+    await closeExpiredPolls({ channels: { fetch: async () => ({ isTextBased: () => true, send: async () => ({ id: 'poll-msg' }) }) } });
+    ok('poll automation closes an expired poll', getPoll(poll.id)?.status === 'ended');
+
+  }
+
+  // --- marketplace double-sale guard -------------------------------------
+  await okAsync('a second concurrent buyer cannot pay the seller twice', async () => {
+    const MARKET_GUILD = `${GUILD}5`;
+    const SELLER = '200000000000000201';
+    const BUYER_A = '200000000000000202';
+    const BUYER_B = '200000000000000203';
+    const TRADER_ROLE = '300000000000000901';
+
+    ensureGuild({ id: MARKET_GUILD, name: 'Market Guild' });
+    patchGuildSetting(MARKET_GUILD, 'marketplace.enabled', true, { actorId: ALICE });
+    patchGuildSetting(MARKET_GUILD, 'marketplace.feePercent', 0, { actorId: ALICE });
+    credit({ guildId: MARKET_GUILD, userId: BUYER_A, amount: 1_000 });
+    credit({ guildId: MARKET_GUILD, userId: BUYER_B, amount: 1_000 });
+
+    const role = { id: TRADER_ROLE, name: 'Trader', managed: false, position: 1 };
+    const makeMember = (id, roleIds = []) => {
+      const roleCache = new Map(roleIds.map((roleId) => [roleId, { id: roleId }]));
+      return {
+        id,
+        user: { username: id },
+        guild: { id: MARKET_GUILD, roles: { cache: new Map([[TRADER_ROLE, role]]) } },
+        roles: {
+          cache: roleCache,
+          add: async (roleId) => roleCache.set(roleId, { id: roleId }),
+          remove: async (roleId) => roleCache.delete(roleId),
+        },
+      };
+    };
+    const members = new Map([
+      [SELLER, makeMember(SELLER, [TRADER_ROLE])],
+      [BUYER_A, makeMember(BUYER_A)],
+      [BUYER_B, makeMember(BUYER_B)],
+    ]);
+
+    // Both buyers suspend on the member lookup, so both pass the status check
+    // before either of them reaches the sale transaction.
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const guild = {
+      id: MARKET_GUILD,
+      roles: { cache: new Map([[TRADER_ROLE, role]]) },
+      members: {
+        fetch: async (id) => {
+          await gate;
+          return members.get(id) ?? null;
+        },
+      },
+    };
+    const client = { guilds: { cache: new Map([[MARKET_GUILD, guild]]) }, channels: { fetch: async () => null } };
+
+    const listing = createMarketplaceListing({
+      guildId: MARKET_GUILD,
+      sellerId: SELLER,
+      member: members.get(SELLER),
+      kind: 'role',
+      assetKey: TRADER_ROLE,
+      assetLabel: 'Role · Trader',
+      price: 100,
+    });
+
+    const sellerBefore = balances(MARKET_GUILD, SELLER).wallet;
+    const buys = [
+      buyMarketListing({ client, guildId: MARKET_GUILD, buyerId: BUYER_A, listingId: listing.id }),
+      buyMarketListing({ client, guildId: MARKET_GUILD, buyerId: BUYER_B, listingId: listing.id }),
+    ];
+    release();
+    const settledBuys = await Promise.allSettled(buys);
+    const fulfilled = settledBuys.filter((entry) => entry.status === 'fulfilled').length;
+    const sellerPaid = balances(MARKET_GUILD, SELLER).wallet - sellerBefore;
+    const sales = marketDashboard(MARKET_GUILD, getGuildSettings(MARKET_GUILD)).sales;
+
+    if (fulfilled !== 1 || sales !== 1 || sellerPaid !== 100) {
+      throw new Error(`double sale: fulfilled=${fulfilled} sales=${sales} sellerPaid=${sellerPaid}`);
+    }
+  });
+
+  // --- marketplace double-click from one buyer ---------------------------
+  await okAsync('a double-click from the same buyer keeps the role and charges once', async () => {
+    const CLICK_GUILD = '100000000000000404';
+    const SELLER = '200000000000000301';
+    const BUYER = '200000000000000302';
+    const TRADER_ROLE = '300000000000000902';
+
+    ensureGuild({ id: CLICK_GUILD, name: 'Click Guild' });
+    patchGuildSetting(CLICK_GUILD, 'marketplace.enabled', true, { actorId: ALICE });
+    patchGuildSetting(CLICK_GUILD, 'marketplace.feePercent', 0, { actorId: ALICE });
+    credit({ guildId: CLICK_GUILD, userId: BUYER, amount: 1_000 });
+
+    const role = { id: TRADER_ROLE, name: 'Trader', managed: false, position: 1 };
+    // Both clicks must pass the "already has the role" check before either grant
+    // lands, which is what two real Discord API calls do.
+    let releaseAdd;
+    const addGate = new Promise((resolve) => {
+      releaseAdd = resolve;
+    });
+    // Safety release so a future change cannot hang the whole smoke run.
+    const addDeadline = setTimeout(() => releaseAdd(), 5_000);
+    addDeadline.unref?.();
+    let addCalls = 0;
+    const makeMember = (id, roleIds = []) => {
+      const roleCache = new Map(roleIds.map((roleId) => [roleId, { id: roleId }]));
+      const member = {
+        id,
+        user: { username: id },
+        guild: { id: CLICK_GUILD, roles: { cache: new Map([[TRADER_ROLE, role]]) } },
+        stats: { added: 0, removed: 0 },
+        roles: {
+          cache: roleCache,
+          add: async (roleId) => {
+            addCalls += 1;
+            if (addCalls >= 2) releaseAdd();
+            await addGate;
+            member.stats.added += 1;
+            roleCache.set(roleId, { id: roleId });
+          },
+          remove: async (roleId) => {
+            member.stats.removed += 1;
+            roleCache.delete(roleId);
+          },
+        },
+      };
+      return member;
+    };
+    const members = new Map([
+      [SELLER, makeMember(SELLER, [TRADER_ROLE])],
+      [BUYER, makeMember(BUYER)],
+    ]);
+
+    // Hold both clicks on the member lookup so both pass the status check.
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const fetchDeadline = setTimeout(() => release(), 5_000);
+    fetchDeadline.unref?.();
+    let fetches = 0;
+    const guild = {
+      id: CLICK_GUILD,
+      roles: { cache: new Map([[TRADER_ROLE, role]]) },
+      members: {
+        fetch: async (id) => {
+          fetches += 1;
+          if (fetches <= 4) await gate;
+          return members.get(id) ?? null;
+        },
+      },
+    };
+    const client = { guilds: { cache: new Map([[CLICK_GUILD, guild]]) }, channels: { fetch: async () => null } };
+
+    const listing = createMarketplaceListing({
+      guildId: CLICK_GUILD,
+      sellerId: SELLER,
+      member: members.get(SELLER),
+      kind: 'role',
+      assetKey: TRADER_ROLE,
+      assetLabel: 'Role · Trader',
+      price: 100,
+    });
+
+    const walletBefore = balances(CLICK_GUILD, BUYER).wallet;
+    const clicks = [
+      buyMarketListing({ client, guildId: CLICK_GUILD, buyerId: BUYER, listingId: listing.id }),
+      buyMarketListing({ client, guildId: CLICK_GUILD, buyerId: BUYER, listingId: listing.id }),
+    ];
+    release();
+    clearTimeout(fetchDeadline);
+    const settledClicks = await Promise.allSettled(clicks);
+    const fulfilledClicks = settledClicks.filter((entry) => entry.status === 'fulfilled').length;
+    const charged = walletBefore - balances(CLICK_GUILD, BUYER).wallet;
+    const buyer = members.get(BUYER);
+
+    if (fulfilledClicks !== 1 || charged !== 100) {
+      throw new Error(`double click: fulfilled=${fulfilledClicks} charged=${charged}`);
+    }
+    clearTimeout(addDeadline);
+    if (!buyer.roles.cache.has(TRADER_ROLE)) throw new Error('the winner lost the role');
+    if (buyer.stats.removed > 0) throw new Error(`the role was removed from the buyer ${buyer.stats.removed} time(s)`);
+    if (addCalls !== 2) throw new Error(`both clicks should have granted the role, saw ${addCalls}`);
+  });
+
+  // --- account linking through playerlist -------------------------------
+  await okAsync('linking verifies the player with playerlist and keeps the server id', async () => {
+    const LINK_GUILD = '100000000000000707';
+    const LINK_USER = '200000000000000707';
+    ensureGuild({ id: LINK_GUILD, name: 'Link Guild' });
+
+    if (normalizeName('  Night\u00a0Owl ') !== 'night owl') throw new Error('name normalisation failed');
+
+    const rows = [
+      { id: 12, DisplayName: 'Night Owl', Ping: 30 },
+      { id: 13, DisplayName: 'second name' },
+    ];
+    const commands = [];
+    const connection = {
+      request: async (command) => {
+        commands.push(command);
+        return JSON.stringify(rows);
+      },
+    };
+
+    if (findOnlinePlayer([{ name: 'Night Owl' }], 'Night') !== null) throw new Error('a partial name must not match');
+
+    const result = await linkOnlinePlayer({
+      guildId: LINK_GUILD,
+      userId: LINK_USER,
+      platform: 'xbox',
+      gamertag: 'night owl',
+      connection,
+    });
+    if (commands[0] !== 'playerlist') throw new Error('the bot must ask for playerlist');
+    if (result.gamertag !== 'Night Owl') throw new Error('the server casing must be stored');
+    if (result.externalId !== '12') throw new Error(`server id was not captured: ${result.externalId}`);
+    if (getLink(LINK_GUILD, LINK_USER)?.gamertag !== 'Night Owl') throw new Error('the link was not saved');
+
+    let rejected = false;
+    try {
+      await linkOnlinePlayer({ guildId: LINK_GUILD, userId: '200000000000000708', platform: 'xbox', gamertag: 'Nobody', connection });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw new Error('an offline gamertag must be rejected');
+    if (getLink(LINK_GUILD, '200000000000000708')) throw new Error('a rejected link must not be written');
+  });
+
+  // --- account linking through console quick chat -----------------------
+  ok(
+    'console quick chat tokens become English lines',
+    canonicalChatText('d11_quick_chat_i_need_phrase_format scrap') === 'i need scrap' &&
+      canonicalChatText('d11_quick_chat_i_need_phrase_format metal.refined') === 'i need metal fragments' &&
+      canonicalChatText('d11_quick_chat_i_need_phrase_format d11_Food') === 'i need food' &&
+      canonicalChatText('d11_quick_chat_i_have_phrase_format bow.hunting') === 'i have hunting bow' &&
+      canonicalChatText('I need Scrap') === 'i need scrap',
+  );
+
+  await okAsync('quick chat token completes a challenge and announces in game', async () => {
+    const guildId = '100000000000000709';
+    const userId = '200000000000000709';
+    ensureGuild({ id: guildId, name: 'Quick Chat Guild' });
+    const { phrase } = beginLinkChallenge({ guildId, userId, platform: 'xbox', gamertag: 'Quick Chat' });
+    const tokens = {
+      'I need Scrap': 'scrap',
+      'I need Metal Fragments': 'metal.refined',
+      'I need Food': 'd11_Food',
+      'I need Wood': 'wood',
+      'I need Stones': 'stones',
+      'I need Water': 'water',
+    };
+    const sent = [];
+    const connection = {
+      connected: true,
+      request: async (command) => {
+        sent.push(command);
+        return 'ok';
+      },
+    };
+    const linked = await completeLinkFromChat({
+      guildId,
+      gamertag: 'Quick Chat',
+      message: `d11_quick_chat_i_need_phrase_format ${tokens[phrase]}`,
+      connection,
+    });
+    if (!linked) throw new Error(`token for ${phrase} did not link`);
+    if (getLink(guildId, userId)?.gamertag !== 'Quick Chat') throw new Error('the link was not saved');
+    if (!sent.some((command) => command.includes('linked to Discord'))) throw new Error('no in-game announcement');
+  });
+
+  // --- RCON delivery confirmation ----------------------------------------
+  ok(
+    'playerlist parser reads every reply shape',
+    (() => {
+      const lower = parsePlayerList('[{"displayname":"Astro Player","steamid":"76561198000000000","ping":42,"posi":"(500, 35, 90)"}]');
+      const wrapped = parsePlayerList('{"players":[{"name":"Night Owl","id":"42"}]}');
+      const table = parsePlayerList('Astro Player   76561198000000000   42');
+      return (
+        lower.length === 1 &&
+        lower[0].name === 'Astro Player' &&
+        lower[0].externalId === '76561198000000000' &&
+        lower[0].ping === 42 &&
+        lower[0].position?.x === 500 &&
+        parsePosition({ X: 1, Y: 2, Z: 3 })?.z === 3 &&
+        parsePosition([1, 2, 3])?.y === 2 &&
+        parsePosition('x=10 y=20 z=30')?.z === 30 &&
+        parseRotationYaw('Rotation: (0, 90, 0)') === 90 &&
+        parseRotationYaw('45.5') === 45.5 &&
+        Math.abs(parseRotationYaw('(0, 0, 0, 1)')) < 0.001 &&
+        wrapped.length === 1 &&
+        wrapped[0].name === 'Night Owl' &&
+        wrapped[0].externalId === '42' &&
+        table.length === 1 &&
+        table[0].name === 'Astro Player' &&
+        parsePlayerList('[]').length === 0 &&
+        parsePlayerList('Command executed').length === 0 &&
+        isPlayerListReply('[]') === false &&
+        isPlayerListReply('[{"DisplayName":"Upper"}]') === true &&
+        isPlayerListReply('{"players":[{"name":"Night Owl","id":"42"}]}') === true &&
+        isPlayerListReply('Astro Player   76561198000000000   42') === true &&
+        isPlayerListReply('Command executed') === false
+      );
+    })(),
+  );
+
+  ok(
+    'delivery replies are pinned',
+    classifyDeliveryReply('') === 'unconfirmed' &&
+      classifyDeliveryReply('Command executed') === 'confirmed' &&
+      classifyDeliveryReply('Given 1 x rifle.ak to Error') === 'confirmed' &&
+      classifyDeliveryReply('Item not found: rifle.ak') === 'failed' &&
+      classifyDeliveryReply('Player not found') === 'failed' &&
+      // Real replies captured from a Rust Console server.
+      classifyDeliveryReply("Couldn't find player!") === 'failed' &&
+      classifyDeliveryReply('[KITMANAGER] The Kit with the name [starter kit] does not exist!') === 'failed' &&
+      // A player name must not move a reply into another bucket.
+      classifyDeliveryReply('Unknown received 1 x rifle.ak') === 'unconfirmed' &&
+      // Unknown text is never assumed to be a success.
+      classifyDeliveryReply('something the build printed') === 'unconfirmed',
+  );
+
+  await okAsync('a refused delivery is reported as failed', async () => {
+    const refused = await sendDelivery({ request: async () => 'Item not found: rifle.ak' }, 'inventory.give', { timeoutMs: 50 });
+    if (refused.status !== 'failed') throw new Error(`expected failed, got ${refused.status}`);
+
+    const answered = await sendDelivery({ request: async () => 'Command executed' }, 'inventory.give', { timeoutMs: 50 });
+    if (answered.status !== 'confirmed') throw new Error(`expected confirmed, got ${answered.status}`);
+
+    const silent = await sendDelivery({ request: async () => { throw new Error('did not answer'); } }, 'inventory.give', { timeoutMs: 50 });
+    if (silent.status !== 'unconfirmed') throw new Error(`expected unconfirmed, got ${silent.status}`);
+
+    let droppedConnection = false;
+    try {
+      await sendDelivery({ request: async () => { throw new Error('RCON srv is not connected.'); } }, 'inventory.give', { timeoutMs: 50 });
+    } catch {
+      droppedConnection = true;
+    }
+    if (!droppedConnection) throw new Error('a dropped connection must reach the refund path');
+  });
+
+  // --- challenge escrow ---------------------------------------------------
+  await okAsync('an accepted challenge that times out refunds both stakes', async () => {
+    const C_GUILD = `${GUILD}6`;
+    const C_A = '200000000000000211';
+    const C_B = '200000000000000212';
+
+    ensureGuild({ id: C_GUILD, name: 'Challenge Guild' });
+    credit({ guildId: C_GUILD, userId: C_A, amount: 500 });
+    credit({ guildId: C_GUILD, userId: C_B, amount: 500 });
+    const beforeA = balances(C_GUILD, C_A).wallet;
+    const beforeB = balances(C_GUILD, C_B).wallet;
+
+    const challenge = createChallenge({
+      guildId: C_GUILD,
+      channelId: 'challenge-channel',
+      challengerId: C_A,
+      opponentId: C_B,
+      wager: 100,
+    });
+    acceptChallenge(challenge.id, C_B);
+
+    if (balances(C_GUILD, C_A).wallet !== beforeA - 100 || balances(C_GUILD, C_B).wallet !== beforeB - 100) {
+      throw new Error('escrow was not taken from both players');
+    }
+
+    // An accepted duel that never resolves must not hold the stakes forever.
+    challenge.acceptedAt = Date.now() - 31 * 60 * 1000;
+    sweepChallenges();
+
+    const afterA = balances(C_GUILD, C_A).wallet;
+    const afterB = balances(C_GUILD, C_B).wallet;
+    if (afterA !== beforeA || afterB !== beforeB || challenge.status !== 'expired') {
+      throw new Error(`timeout refund failed: status=${challenge.status} a=${afterA}/${beforeA} b=${afterB}/${beforeB}`);
+    }
+  });
+
+  await okAsync('challenge escrow left by a restart is refunded', async () => {
+    const C_GUILD = `${GUILD}7`;
+    const C_A = '200000000000000213';
+    const C_B = '200000000000000214';
+
+    ensureGuild({ id: C_GUILD, name: 'Challenge Restart Guild' });
+    credit({ guildId: C_GUILD, userId: C_A, amount: 500 });
+    credit({ guildId: C_GUILD, userId: C_B, amount: 500 });
+    const beforeA = balances(C_GUILD, C_A).wallet;
+    const beforeB = balances(C_GUILD, C_B).wallet;
+
+    // A row written by a previous process: the in-memory map knows nothing
+    // about it, and both stakes are already out of the wallets.
+    getDb()
+      .prepare(
+        `INSERT INTO challenges
+           (id, guild_id, channel_id, challenger_id, opponent_id, wager, game, status, created_at, expires_at, accepted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?)`,
+      )
+      .run(
+        'duel-restart-smoke',
+        C_GUILD,
+        'challenge-channel',
+        C_A,
+        C_B,
+        100,
+        'dice',
+        Date.now() - 60_000,
+        Date.now() + 60_000,
+        Date.now() - 30_000,
+      );
+    debit({ guildId: C_GUILD, userId: C_A, amount: 100, kind: 'challenge_escrow' });
+    debit({ guildId: C_GUILD, userId: C_B, amount: 100, kind: 'challenge_escrow' });
+
+    sweepChallenges();
+
+    const afterA = balances(C_GUILD, C_A).wallet;
+    const afterB = balances(C_GUILD, C_B).wallet;
+    if (afterA !== beforeA || afterB !== beforeB) {
+      throw new Error(`restart escrow was not refunded: a=${afterA}/${beforeA} b=${afterB}/${beforeB}`);
+    }
+  });
+
+  // --- custom zone helpers --------------------------------------------------
+  ok('zone colours accept names, hex and rgb tuples', parseColorList('cyan, #0055FF, 255,0,0').length === 3 && rgbTuple([0, 255, 255]) === '(0,255,255)');
+  ok('zone gradient walks between two colours', new Set([0, 1, 2, 3].map((i) => gradientColor([[255, 255, 255], [0, 0, 255]], i, 4, 'vertical').join(','))).size > 2);
+  ok('5x7 font renders text and rejects unknown glyphs', textToPixels('AB').pixels.length > 20 && textToPixels('\u2603').text === '');
+  const signPlan = buildSignCommands({ signName: 'smoke', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: ['cyan'], gradientMode: 'solid' });
+  ok(
+    'sign plan uses a Sphere, showarea and no chat message',
+    signPlan.commands[0].includes('Sphere 1.05') &&
+      signPlan.commands.some((command) => command.includes('showarea 1')) &&
+      signPlan.commands.some((command) => command.includes('showchatmessage 0')),
+  );
+  const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
+  ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
+  const boothInfo = parseBoothInfo(
+    'Name [booth_q1] Enabled [True] Position [(500.00, 36.50, 900.00)] Size [(3.00, 3.00, 3.00)] Type [Box] Player Damage [False] NPC Damage [False] Radiation Damage [0] Player Building Damage [False] Allow Building [False] Show Area [True] Color [(0.00, 255.00, 255.00)] Show Chat Message [True] Enter Message [[BOOTH:q1]] Leave Message [[BOOTH_LEAVE:q1]]',
+  );
+  ok(
+    'booth info parses position, size and both markers',
+    boothInfo?.position?.y === 36.5 &&
+      boothInfo?.size?.z === 3 &&
+      boothInfo?.type === 'Box' &&
+      boothInfo?.enterMessage === '[BOOTH:q1]' &&
+      boothInfo?.leaveMessage === '[BOOTH_LEAVE:q1]',
+  );
+  ok('missing booth zone is reported as null', parseBoothInfo('[CustomZoneInfo] Could not find zone [booth_q1]') === null);
+  const boothBox = { x: 0, y: 3, z: 0, yaw: 0, sizeX: 3, sizeY: 3, sizeZ: 3 };
+  ok(
+    'booth point test accepts inside and rejects outside',
+    pointInBooth(boothBox, { x: 0, y: 3, z: 0 }) && !pointInBooth(boothBox, { x: 9, y: 3, z: 0 }),
+  );
+  const boothPlan = buildBoothCommands({ boothName: 'q1', playerX: 500, playerY: 35, playerZ: 900, color: '#00FFFF', actionType: 'queue' });
+  ok(
+    'booth plan is a Box with chat entry and exit',
+    boothPlan.commands[0].includes('Box (3,3,3)') &&
+      boothPlan.commands.some((command) => command.includes('entermessage "[BOOTH:q1]"')) &&
+      boothPlan.commands.some((command) => command.includes('leavemessage "[BOOTH_LEAVE:q1]"')),
+  );
+  const domePlan = buildDomeCommands({ domeName: 'smoke', x: 0, y: 50, z: 0, baseRadius: 5, colors: ['#FFFFFF', '#00FFFF', '#0055FF'], ringStep: 2, portal: { name: 'smoke' } });
+  ok(
+    'dome has three shells and one chat-enabled outer shell',
+    domePlan.rings.length === 3 && domePlan.commands.filter((command) => command.includes('showchatmessage 1')).length === 1,
+  );
+
+  const rconBatch = splitRconCommands('say hello; server.save\n/quit\n\n');
+  ok('rcon batch splits lines and semicolons and drops the slash', rconBatch.length === 3 && rconBatch[2] === 'quit');
+  ok(
+    'rcon batch flags only destructive commands',
+    destructiveCommands(rconBatch).join(',') === 'quit' &&
+      destructiveCommands(splitRconCommands('kickall\nclearinventory')).length === 2 &&
+      destructiveCommands(splitRconCommands('say hello\nserver.save')).length === 0,
+  );
+  ok(
+    'rcon flags server and global aliases in any case',
+    ['global.quit', 'server.stop', 'SERVER.KICKALL', 'global.clearinventory', 'server.restart'].every((command) =>
+      destructiveCommands([command]).length === 1,
+    ) && destructiveCommands(['say quit', 'playerlist']).length === 0,
+  );
+  ok(
+    'rcon flags data and player deletes',
+    ['kit delete freekit', 'zones.deletecustomzone "booth1"', 'entity.deleteby Bob', 'global.killplayer Bob', 'construct.nukebuilding 12']
+      .every((command) => destructiveCommands([command]).length === 1) &&
+      destructiveCommands(['kit list', 'zones.listcustomzones', 'entity.spawn', 'say kit delete']).length === 0,
+  );
+  const rconToken = createPendingBatch({ guildId: 'g', userId: 'u', commands: rconBatch });
+  const rconPending = takePendingBatch({ guildId: 'g', userId: 'u', token: rconToken });
+  let rconReuse = false;
+  try {
+    takePendingBatch({ guildId: 'g', userId: 'u', token: rconToken });
+  } catch {
+    rconReuse = true;
+  }
+  ok('rcon confirmation is single use', rconPending.commands.length === 3 && rconReuse);
+
+  await okAsync('booth create, nudge, entry, delete and coord fallback', async () => {
+    // Never touch data/booths.json from a test run.
+    const previousFile = process.env.BOOTHS_FILE;
+    process.env.BOOTHS_FILE = pathJoin(tmpdir(), `astro-booths-smoke-${process.pid}.json`);
+    const zoneCommands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        if (command === 'playerlist') {
+          return JSON.stringify([{ displayname: 'SmokePlayer', posi: '(500,35,900)' }]);
+        }
+        zoneCommands.push(command);
+        return '[CreateCustomZone] Successfully created zone';
+      },
+    };
+
+    try {
+      const booth = await createBoxBooth({
+        guildId: 'smoke-booth',
+        connection: fake,
+        boothName: 'smoke',
+        playerX: 500,
+        playerY: 35,
+        playerZ: 900,
+        color: 'cyan',
+        actionType: 'queue',
+      });
+      if (booth.y !== 36.5 || booth.sizeX !== 3) throw new Error(`bad geometry y=${booth.y} sizeX=${booth.sizeX}`);
+      if (zoneCommands.filter((command) => command.includes('zones.createcustomzone')).length !== 1) {
+        throw new Error('create must send one zone command');
+      }
+
+      const nudged = await nudgeBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', dx: 0.5, dyaw: 1 });
+      if (nudged.x !== 500.5 || nudged.yaw !== 1) throw new Error('nudge was not saved');
+
+      saveHome({ guildId: 'smoke-booth', userId: 'home-user', x: 10.5, y: 20, z: 30.25 });
+      const savedHome = getHome('smoke-booth', 'home-user');
+      if (savedHome?.x !== 10.5 || savedHome?.y !== 20 || savedHome?.z !== 30.25) throw new Error('home was not saved');
+
+      const entry = await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', gamertag: 'SmokePlayer' });
+      if (entry.action !== 'queued' || boothOccupants('smoke-booth', 'smoke')[0] !== 'SmokePlayer') {
+        throw new Error(`queue entry failed: ${entry.action ?? entry.reason}`);
+      }
+      const savedBooth = (await readBooths()).booths.find((booth) => booth.guildId === 'smoke-booth' && booth.name === 'smoke');
+      if (savedBooth?.lastEntry?.action !== 'queued' || savedBooth.lastEntry.gamertag !== 'SmokePlayer') {
+        throw new Error('last entry was not saved');
+      }
+      if ((savedBooth.entryHistory ?? []).length !== 1) throw new Error('entry history was not saved');
+      await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', gamertag: 'SmokePlayer', leaving: true });
+      if (boothOccupants('smoke-booth', 'smoke').length !== 0) throw new Error('leave did not clear the booth');
+      const afterLeave = (await readBooths()).booths.find((booth) => booth.guildId === 'smoke-booth' && booth.name === 'smoke');
+      if (afterLeave?.lastEntry?.action !== 'queued') throw new Error('a leave replaced the last entry');
+
+      const targeted = await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', x: 620.25, y: 35, z: 910.5 });
+      if (targeted.actionType !== 'teleport' || targeted.actionData !== '620.25,35,910.5') {
+        throw new Error(`destination not saved: ${targeted.actionType} ${targeted.actionData}`);
+      }
+
+      const cleared = await clearBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke' });
+      if (cleared.actionType !== 'queue' || cleared.teleportData !== null) {
+        throw new Error(`clear did not remove the teleport: ${cleared.actionType} ${cleared.teleportData}`);
+      }
+
+      const combined = await createBoxBooth({
+        guildId: 'smoke-booth',
+        connection: fake,
+        boothName: 'both',
+        playerX: 500,
+        playerY: 35,
+        playerZ: 900,
+        color: 'green',
+        kitName: 'smoke-kit',
+        teleport: true,
+      });
+      if (combined.actionType !== 'both' || combined.kitName !== 'smoke-kit') {
+        throw new Error(`kit+teleport booth not saved: ${combined.actionType} ${combined.kitName}`);
+      }
+
+      const combinedTarget = await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'both', x: 700, y: 40, z: 800 });
+      if (combinedTarget.actionType !== 'both' || combinedTarget.teleportData !== '700,40,800') {
+        throw new Error(`kit+teleport destination lost the kit: ${combinedTarget.actionType}`);
+      }
+
+      const combinedEntry = await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'both', gamertag: 'SmokePlayer' });
+      if (combinedEntry.action !== 'teleported') throw new Error(`combined entry did not teleport: ${combinedEntry.action ?? combinedEntry.reason}`);
+      if (zoneCommands.filter((command) => command.startsWith('global.teleportpos (') && command.includes('700,40,800')).length !== 1) {
+        throw new Error('combined booth sent no teleport command');
+      }
+
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'both' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke' });
+      if ((await readBooths()).booths.length !== 0) throw new Error('delete did not clear booths.json');
+    } finally {
+      await rm(boothsFilePath(), { force: true }).catch(() => null);
+      if (previousFile === undefined) delete process.env.BOOTHS_FILE;
+      else process.env.BOOTHS_FILE = previousFile;
+    }
+  });
+
+  // --- history and timeline ---------------------------------------------
+  const historyService = await import('../src/services/history-service.js');
+  const historyGuild = 'smoke-history';
+  const nowMs = Date.now();
+
+  historyService.recordWipeSnapshot({
+    guildId: historyGuild,
+    label: 'Smoke wipe',
+    wipedAt: nowMs - 1_000,
+    topPlayers: [
+      { userId: 'smoke-top-1', score: 1200 },
+      { userId: 'smoke-top-2', score: 900 },
+      { userId: 'smoke-top-3', score: 700 },
+      { userId: 'smoke-top-4', score: 500 },
+    ],
+    topClan: { name: 'Smoke Clan', tag: 'SMK' },
+    topScore: 1200,
+    totalKills: 4321,
+  });
+
+  const wipePage = historyService.historyPage({ guildId: historyGuild, filter: 'wipe', days: 365 });
+  ok(
+    'wipe snapshot lands on the server timeline with clan, score and kills',
+    wipePage.total === 1 &&
+      wipePage.entries[0].title.includes('Smoke wipe') &&
+      wipePage.entries[0].summary.includes('SMK') &&
+      wipePage.entries[0].summary.includes('4,321'),
+    JSON.stringify(wipePage.entries),
+  );
+
+  const personalPage = historyService.historyPage({ guildId: historyGuild, userId: 'smoke-top-1', filter: 'all', days: 365 });
+  ok(
+    'player card keeps the podium and the peak Astro Score',
+    personalPage.summary.podiums === 1 && personalPage.summary.peakAstroScore === 1200,
+    JSON.stringify(personalPage.summary),
+  );
+
+  historyService.recordEventWin({
+    guildId: historyGuild,
+    type: 'jackpot',
+    title: 'Jackpot smoke win',
+    summary: 'Won the smoke jackpot.',
+    userId: 'smoke-top-1',
+    prize: 5000,
+    occurredAt: nowMs,
+  });
+  historyService.recordMilestone({
+    guildId: historyGuild,
+    userId: 'smoke-top-1',
+    kind: 'badge',
+    title: 'Old badge',
+    summary: 'Older than 30 days.',
+    occurredAt: nowMs - 40 * 86_400_000,
+  });
+
+  const jackpotPage = historyService.historyPage({ guildId: historyGuild, filter: 'jackpot', days: 90 });
+  const shortPage = historyService.historyPage({ guildId: historyGuild, filter: 'all', days: 30 });
+  ok(
+    'filters and timeframes select the right rows',
+    jackpotPage.entries.some((entry) => entry.title === 'Jackpot smoke win') &&
+      shortPage.entries.every((entry) => entry.title !== 'Old badge'),
+    JSON.stringify({ jackpot: jackpotPage.total, short: shortPage.total }),
+  );
+
+  const stale = historyService.recordMilestone({
+    guildId: historyGuild,
+    userId: 'smoke-top-1',
+    title: 'Stale entry',
+    summary: 'Outside the one-year window.',
+  });
+  getDb()
+    .prepare('UPDATE history_entries SET created_at = ? WHERE id = ?')
+    .run(nowMs - 400 * 86_400_000, stale.id);
+  const pruned = historyService.pruneHistory({ now: nowMs });
+  const staleLeft = historyService.historyPage({ guildId: historyGuild, filter: 'all', days: 365 }).entries;
+  ok(
+    'daily cleanup drops records older than one year',
+    pruned >= 1 && !staleLeft.some((entry) => entry.title === 'Stale entry'),
+    `pruned=${pruned}`,
+  );
+
+  for (let index = 0; index < 7; index += 1) {
+    historyService.recordMilestone({
+      guildId: GUILD,
+      userId: 'smoke-hist-user',
+      kind: 'milestone',
+      title: `Smoke milestone ${index}`,
+      summary: 'Test milestone.',
+      occurredAt: nowMs - index * 1_000,
+    });
+  }
+
+  const historyPanel = await registry.panels.get('history').render({ ctx: makeCtx(), params: { userId: 'smoke-hist-user' } });
+  const historyEmbed = historyPanel.embeds[0].data ?? historyPanel.embeds[0];
+  const historyComponents = historyPanel.components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'history panel shows the summary, six rows and its controls',
+    historyEmbed.fields?.length === 4 &&
+      (historyEmbed.description.match(/Smoke milestone/g) ?? []).length === 6 &&
+      historyComponents.filter((component) => component.data?.type === 2).length === 5,
+    JSON.stringify({
+      fields: historyEmbed.fields,
+      rows: (historyEmbed.description.match(/Smoke milestone/g) ?? []).length,
+      buttons: historyComponents.filter((component) => component.data?.type === 2).length,
+    }),
+  );
+
+  const timelinePanel = await registry.panels.get('timeline').render({ ctx: makeCtx(), params: {} });
+  const timelineButtons = timelinePanel.components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'timeline panel offers filters, three timeframes and pages',
+    timelineButtons.some((component) => component.data?.type === 3 && component.data?.placeholder === 'Filter this history') &&
+      timelineButtons.filter((component) => component.data?.type === 2).length === 5 &&
+      timelineButtons.some((component) => String(component.data?.custom_id ?? '').includes('ab:history:server:')),
+    JSON.stringify(timelineButtons.map((component) => component.data?.custom_id)),
+  );
+
+  const historyHandler = registry.components.get('history');
+  const pageCtx = makeCtx();
+  pageCtx.isComponent = true;
+  pageCtx.args = ['server', '', 'page', '365', 'all', '2'];
+  await historyHandler.execute(pageCtx);
+  ok(
+    'page button opens the requested page of the server view',
+    pageCtx.panelCalls[0]?.id === 'timeline' && pageCtx.panelCalls[0]?.params?.page === 2,
+    JSON.stringify(pageCtx.panelCalls),
+  );
+
+  const { featuresPayload } = await import('../src/services/panel-deploy.js');
+  const featureButtons = featuresPayload().components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'features hub has a History & Timeline button',
+    featureButtons.some(
+      (component) =>
+        component.data?.label === 'History & Timeline' && String(component.data?.custom_id ?? '').includes('timeline'),
+    ),
+    JSON.stringify(featureButtons.map((component) => component.data?.label)),
+  );
+
+  // --- analytics --------------------------------------------------------
+  const tracker = await import('../src/services/analytics-tracker.js');
+  const insights = await import('../src/services/analytics-insights.js');
+  const { analyticsCsv } = await import('../src/services/analytics-csv.js');
+
+  tracker.trackAction({ guildId: GUILD, module: 'Economy', action: '/shop', userId: ALICE });
+  tracker.trackAction({ guildId: GUILD, module: 'Economy', action: '/shop', userId: BOB });
+  tracker.trackAction({ guildId: GUILD, module: 'Games', action: '/play', userId: ALICE });
+  const flushed = tracker.flushAnalytics();
+  ok(
+    'analytics buffers clicks and flushes them once',
+    flushed.rows === 2 && tracker.pendingAnalyticsCount() === 0,
+    JSON.stringify(flushed),
+  );
+
+  tracker.trackAction({ guildId: GUILD, module: 'Economy', action: '/shop', userId: ALICE });
+  tracker.flushAnalytics();
+  const economyUsers = insights
+    .moduleStats({ guildId: GUILD, start: Date.now() - 7 * 86_400_000 })
+    .modules.find((entry) => entry.module === 'Economy')?.users;
+  ok('analytics counts the same user once', economyUsers === 2, `users=${economyUsers}`);
+
+  tracker.trackPopulationSample({ guildId: GUILD, players: 12, queue: 2, linked: 5, unlinked: 7 });
+  tracker.trackPopulationSample({ guildId: GUILD, players: 20, queue: 0, linked: 8, unlinked: 12 });
+  const analyticsData = insights.collectAnalytics({ guildId: GUILD, timeframe: '7d' });
+  ok(
+    'analytics aggregates modules and population samples',
+    analyticsData.features.modules[0]?.module === 'Economy' &&
+      analyticsData.population.peakPlayers === 20 &&
+      analyticsData.population.avgPlayers === 16 &&
+      analyticsData.kpis.topModule.value === 'Economy',
+    JSON.stringify({ modules: analyticsData.features.modules, pop: analyticsData.population }),
+  );
+
+  const analyticsNow = Date.now();
+  const txKinds = ['wager_slots', 'challenge_win', 'jackpot_win', 'bounty_claim'];
+  for (const [index, kind] of txKinds.entries()) {
+    getDb()
+      .prepare('INSERT INTO transactions (guild_id, user_id, kind, amount, balance_after, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .run(GUILD, ALICE, kind, kind === 'jackpot_win' ? 500 : -100, analyticsNow - 1000);
+  }
+  getDb()
+    .prepare("INSERT INTO onboarding_verifications (id, guild_id, user_id, expires_at, verified_at, created_at) VALUES ('ver-smoke', ?, ?, ?, ?, ?)")
+    .run(GUILD, BOB, analyticsNow + 60_000, analyticsNow - 500, analyticsNow - 1000);
+  const splitData = insights.collectAnalytics({ guildId: GUILD, timeframe: '7d', now: analyticsNow });
+  ok(
+    'all six KPIs carry a trend and money splits by system',
+    ['linkedPlayers', 'population', 'activeRatio', 'multiWipeReturn', 'topModule', 'netEconomy'].every(
+      (key) => typeof splitData.kpis[key].trend === 'number',
+    ) &&
+      Number.isFinite(splitData.economy.casinoNet) &&
+      splitData.economy.duelsNet <= -100 &&
+      splitData.economy.jackpotsNet >= 500 &&
+      splitData.economy.bountiesNet <= -100 &&
+      splitData.base.borderwall >= 1 &&
+      typeof splitData.kpis.topModule.trend === 'number',
+    JSON.stringify({ kpis: splitData.kpis, economy: splitData.economy, borderwall: splitData.base.borderwall }),
+  );
+
+  const dropPlayer = 'smoke-drop-user';
+  getDb()
+    .prepare('UPDATE players SET last_playtime_at = ? WHERE guild_id = ? AND user_id = ?')
+    .run(analyticsNow - 3 * 86_400_000, GUILD, dropPlayer);
+  getDb()
+    .prepare('INSERT OR IGNORE INTO players (guild_id, user_id, wallet, bank, xp, level, astro_score, kills, deaths, playtime_seconds, streak, created_at, last_playtime_at) VALUES (?, ?, 0, 0, 0, 1, 0, 0, 0, 0, 0, ?, ?)')
+    .run(GUILD, dropPlayer, analyticsNow - 30 * 86_400_000, analyticsNow - 3 * 86_400_000);
+  getDb()
+    .prepare("INSERT OR IGNORE INTO player_links (guild_id, user_id, platform, gamertag, verified_at) VALUES (?, ?, 'xbox', 'Drop Smoke', ?)")
+    .run(GUILD, dropPlayer, analyticsNow - 20 * 86_400_000);
+  patchGuildSetting(GUILD, 'staff.reviewChannelId', 'staff-alert-channel', { actorId: ALICE });
+  const alerts = await import('../src/services/analytics-alerts.js');
+  const sentMessages = [];
+  const alertClient = {
+    guilds: {
+      cache: new Map([
+        [
+          GUILD,
+          {
+            id: GUILD,
+            channels: { fetch: async () => ({ isTextBased: () => true, send: async (payload) => sentMessages.push(payload) }) },
+          },
+        ],
+      ]),
+    },
+  };
+  const firstAlert = await alerts.runDropOffAlerts({ client: alertClient, now: analyticsNow });
+  const secondAlert = await alerts.runDropOffAlerts({ client: alertClient, now: analyticsNow + 1000 });
+  ok(
+    'weekly drop-off alert posts once and then waits a week',
+    firstAlert === 1 && secondAlert === 0 && String(sentMessages[0]?.embeds?.[0]?.data?.title).includes('Drop-off watch'),
+    `first=${firstAlert} second=${secondAlert}`,
+  );
+
+  getDb()
+    .prepare(
+      "INSERT INTO addon_grants (id, provider, provider_ref, guild_id, user_id, product_id, kind, seats, created_at) VALUES (?, ?, ?, ?, ?, ?, 'seat', ?, ?)",
+    )
+    .run('grant-smoke', 'smoke', 'ref-smoke', GUILD, ALICE, 'license-pro-5', 2, Date.now());
+  const licenseAnalytics = insights.collectAnalytics({ guildId: GUILD, timeframe: '30d' });
+  const licenseData = licenseAnalytics.licenses;
+  ok(
+    'licence revenue uses real licence rows and catalogue prices',
+    licenseAnalytics.revenue.seats >= 2 &&
+      licenseAnalytics.revenue.mrr === licenseAnalytics.revenue.pro * 12 + licenseAnalytics.revenue.max * 29 + licenseAnalytics.revenue.totalSeats * 6 &&
+      licenseAnalytics.revenue.arr === licenseAnalytics.revenue.mrr * 12 &&
+      Number.isFinite(licenseAnalytics.revenue.periodValue),
+    JSON.stringify(licenseAnalytics.revenue),
+  );
+
+  const goals = await import('../src/services/revenue-goals.js');
+  goals.setRevenueGoal({ period: 'month', amount: 1000, actorId: ALICE });
+  const goalProgress = goals.revenueGoalProgress();
+  const monthGoal = goalProgress.find((goal) => goal.period === 'month');
+  ok(
+    'revenue goal stores, shows progress and clears',
+    monthGoal?.amount === 1000 &&
+      monthGoal.percent >= 0 &&
+      monthGoal.remaining === Math.max(0, 1000 - monthGoal.earned) &&
+      goals.clearRevenueGoal({ period: 'month' }) === true &&
+      goals.listRevenueGoals().length === 0,
+    JSON.stringify(goalProgress),
+  );
+
+  const { ensureGuildIcons } = await import('../src/services/icon-upload.js');
+  const fakeEmoji = (name) => ({ name, id: `id-${name}` });
+  let createCalls = 0;
+  const fullGuild = {
+    id: 'smoke-icon-full',
+    name: 'Smoke icons',
+    premiumTier: 0,
+    emojis: {
+      fetch: async () => new Map(Array.from({ length: 50 }, (_, index) => [String(index), fakeEmoji(`plain_${index}`)])),
+      create: async () => {
+        createCalls += 1;
+        throw new Error('should not upload when slots are full');
+      },
+    },
+  };
+  const iconResult = await ensureGuildIcons(fullGuild);
+  ok('icon upload stops when the guild has no emoji slots', iconResult.uploaded === 0 && createCalls === 0, JSON.stringify(iconResult));
+
+  const existingGuild = {
+    id: 'smoke-icon-existing',
+    name: 'Smoke icons',
+    premiumTier: 0,
+    emojis: {
+      fetch: async () => {
+        const { ICON_ART } = await import('../src/ui/icon-art.js');
+        return new Map(Object.keys(ICON_ART).map((key) => [`astro_${key}`, fakeEmoji(`astro_${key}`)]));
+      },
+      create: async () => {
+        createCalls += 1;
+        throw new Error('should not re-upload existing icons');
+      },
+    },
+  };
+  const existingResult = await ensureGuildIcons(existingGuild);
+  ok('icon upload skips icons the guild already has', existingResult.uploaded === 0 && createCalls === 0, JSON.stringify(existingResult));
+
+  // The fake guild must not stay in the real icon map.
+  const iconMapPath = new URL('../data/icon-emojis.json', import.meta.url);
+  const iconMap = JSON.parse(fs.readFileSync(iconMapPath, 'utf8'));
+  delete iconMap['smoke-icon-existing'];
+  delete iconMap['smoke-icon-full'];
+  fs.writeFileSync(iconMapPath, `${JSON.stringify(iconMap, null, 2)}\n`);
+  ok(
+    'analytics counts licence and add-on sales',
+    licenseData.issued >= 1 &&
+      licenseData.seats >= 2 &&
+      licenseData.tiers.some((entry) => entry.productId === 'license-pro-5'),
+    JSON.stringify(licenseData),
+  );
+
+  const csv = analyticsCsv(analyticsData, { view: 'overview', timeframeLabel: 'Last 7 Days' });
+  ok(
+    'analytics CSV has a BOM, KPI rows and sections',
+    csv.startsWith('\ufeff') && csv.includes('Linked players') && csv.includes('## Economy') && csv.includes('## Insights'),
+    csv.slice(0, 60),
+  );
+
+  const analyticsPanel = await registry.panels.get('analytics').render({ ctx: makeCtx(), params: {} });
+  const analyticsEmbed = analyticsPanel.embeds[0].data ?? analyticsPanel.embeds[0];
+  const analyticsButtons = analyticsPanel.components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'analytics overview shows six KPIs, a card and every control',
+    analyticsEmbed.fields?.length === 7 &&
+      analyticsButtons.filter((component) => component.data?.type === 2).length >= 6 &&
+      analyticsButtons.some((component) => component.data?.label === 'Export CSV') &&
+      analyticsButtons.some((component) => component.data?.type === 3),
+    JSON.stringify(analyticsEmbed.fields?.map((field) => field.name)),
+  );
+
+  const analyticsHandler = registry.components.get('analytics');
+  const viewCtx = makeCtx();
+  viewCtx.isComponent = true;
+  viewCtx.args = ['view', 'server', '7d'];
+  viewCtx.values = ['economy'];
+  await analyticsHandler.execute(viewCtx);
+  ok(
+    'analytics dropdown switches the deep-dive view',
+    viewCtx.panelCalls[0]?.id === 'analytics' && viewCtx.panelCalls[0]?.params?.view === 'economy',
+    JSON.stringify(viewCtx.panelCalls),
+  );
+
+  const exportCtx = makeCtx();
+  exportCtx.isComponent = true;
+  exportCtx.args = ['csv', 'overview', '30d'];
+  const exportReplies = [];
+  exportCtx.reply = async (payload) => exportReplies.push(payload);
+  await analyticsHandler.execute(exportCtx);
+  ok(
+    'CSV button attaches a report',
+    exportReplies[0]?.files?.length === 1 && exportReplies[0]?.files[0]?.name === 'astrobot-analytics.csv',
+    JSON.stringify(exportReplies.map((reply) => reply.content)),
+  );
+
+  const deniedCtx = makeCtx();
+  deniedCtx.userId = BOB;
+  let denied = null;
+  try {
+    await registry.panels.get('analytics').render({ ctx: deniedCtx, params: {} });
+  } catch (error) {
+    denied = error.message;
+  }
+  ok('analytics is owner and co-owner only', Boolean(denied), denied ?? 'no error');
+
+  const panelDeploy = await import('../src/services/panel-deploy.js');
+  const shopCard = panelDeploy.panelPayload(panelDeploy.PANEL_DEFINITIONS.shop, '1581164219141853186');
+  const shopEmoji = shopCard.components[0].components[0].data.emoji;
+  ok(
+    'template panels use the uploaded SVG icons, not unicode emoji',
+    Boolean(shopEmoji?.id) && shopEmoji.name === 'astro_shop',
+    JSON.stringify(shopEmoji),
+  );
+
+  const staffButtons = (await import('../src/panels/hub.js')).staffHubPayload().components.flatMap((actionRow) => actionRow.components);
+  ok(
+    'staff hub has an Analytics & Insights button',
+    staffButtons.some((component) => String(component.data?.custom_id ?? '').includes('analytics')),
+    JSON.stringify(staffButtons.map((component) => component.data?.label)),
+  );
+
+  // User options arrive as raw ids from ctx.option(); member data needs
+  // ctx.userOption(). This guard fails when a file reads a user option and
+  // then uses member fields on the id string.
+  const userOptionIssues = [];
+  let userOptionNames = 0;
+  for (const root of ['src/commands', 'src/components']) {
+    for (const relative of fs.readdirSync(root, { recursive: true })) {
+      if (!String(relative).endsWith('.js')) continue;
+      const file = pathJoin(root, String(relative));
+      const source = fs.readFileSync(file, 'utf8');
+      if (!source.includes('addUserOption')) continue;
+      for (const match of source.matchAll(/addUserOption\([\s\S]{0,200}?setName\(['"]([^'"]+)['"]\)/g)) {
+        const name = match[1];
+        userOptionNames += 1;
+        const assigned = [...source.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*ctx\\.option\\(['"]${name}['"]\\)`, 'g'))];
+        for (const entry of assigned) {
+          const variable = entry[1];
+          const usage = new RegExp(`\\b${variable}\\??\\.(id|username|displayName|bot)\\b`);
+          if (usage.test(source)) userOptionIssues.push(`${file}: ${variable}.id/.bot`);
+        }
+      }
+    }
+  }
+  ok(
+    'user options are read with userOption, not the raw id',
+    userOptionIssues.length === 0 && userOptionNames > 0,
+    userOptionIssues.join(', ') || `scanned ${userOptionNames} user option(s)`,
+  );
+
+  // A duplicate emoji key silently overrides the first mapping.
+  const iconSource = fs.readFileSync('src/ui/icon-art.js', 'utf8');
+  const mapBlock = iconSource.slice(iconSource.indexOf('EMOJI_TO_ICON'));
+  const emojiKeys = [...mapBlock.matchAll(/^\s*'([^']+)':/gm)].map((entry) => entry[1]);
+  const duplicateEmoji = emojiKeys.filter((key, index) => emojiKeys.indexOf(key) !== index);
+  ok('emoji-to-icon mapping has no duplicate keys', duplicateEmoji.length === 0, [...new Set(duplicateEmoji)].join(', '));
+
+  // Competition wins are not a staff-editable stat: no command or panel
+  // button may add one by hand.
+  const prizePanelSource = fs.readFileSync('src/components/leaderboard-prizes.js', 'utf8');
+  ok(
+    'competition wins cannot be added by staff',
+    !fs.existsSync('src/commands/competition.js') && !prizePanelSource.includes('competition_wins'),
+    'manual competition win entry is still present',
+  );
+
+  const partnerBoard = await import('../src/services/partner-board.js');
+  const offerGuild = { id: 'smoke-offer-guild', name: 'Smoke Offer', ownerId: ALICE };
+  const offer = partnerBoard.createPartnerOffer({
+    guild: offerGuild,
+    userId: ALICE,
+    duration: '1m',
+    currency: 'own',
+    requirements: 'Rust server, weekly wipes',
+    kits: 'starter, vip',
+    roleName: 'Partner',
+  });
+  ok(
+    'partner offers store terms, population and kits',
+    offer.status === 'open' &&
+      offer.duration === '1m' &&
+      offer.currency_mode === 'own' &&
+      JSON.parse(offer.kits).length === 2 &&
+      Number.isFinite(offer.population) &&
+      partnerBoard.listOpenOffers().some((row) => row.id === offer.id),
+    JSON.stringify(offer),
+  );
+  const closed = partnerBoard.declinePartnerOffer({ id: offer.id, guildId: offerGuild.id, userId: ALICE });
+  ok('the posting owner can close a partner offer', closed.status === 'closed', closed.status);
+  getDb().prepare('DELETE FROM partner_offers WHERE id = ?').run(offer.id);
+
+  const partnerGuildId = 'smoke-partner-guild';
+  getDb()
+    .prepare('INSERT INTO players (guild_id, user_id, wallet, bank, xp, level, astro_score, kills, deaths, playtime_seconds, streak, created_at) VALUES (?, ?, 0, 0, 0, 1, 0, 0, 0, 1800, 0, ?)')
+    .run(partnerGuildId, BOB, Date.now());
+  const remaining = partnerBoard.partnerKitRemainingMinutes(partnerGuildId, BOB, {
+    partnerGuildId,
+    partnerMinutes: 60,
+  });
+  ok('a partner kit stays locked until the playtime is met', remaining === 30, String(remaining));
+  getDb().prepare('DELETE FROM players WHERE guild_id = ? AND user_id = ?').run(partnerGuildId, BOB);
+
+  // Accept between two servers: kits land on both sides and an existing kit
+  // gains the playtime rule instead of slipping past it.
+  const guildA = 'smoke-partner-a';
+  const guildB = 'smoke-partner-b';
+  const guildC = 'smoke-partner-c';
+  for (const id of [guildA, guildB, guildC]) {
+    getDb().prepare('DELETE FROM guild_settings WHERE guild_id = ?').run(id);
+    getDb().prepare('DELETE FROM partner_offers WHERE guild_id = ? OR partner_guild_id = ?').run(id, id);
+  }
+  patchGuildSetting(guildA, 'misc.kits', [{ name: 'collide', price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }], { actorId: ALICE });
+  patchGuildSetting(guildB, 'misc.kits', [{ name: 'collide', price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }], { actorId: BOB });
+  const acceptOffer = partnerBoard.createPartnerOffer({
+    guild: { id: guildA, name: 'A server', ownerId: ALICE },
+    userId: ALICE,
+    duration: '1y',
+    currency: 'own',
+    kits: 'collide, fresh',
+    minMinutes: 120,
+  });
+  const partnerAccepted = partnerBoard.acceptPartnerOffer({
+    id: acceptOffer.id,
+    guild: { id: guildB, name: 'B server', ownerId: BOB },
+    userId: BOB,
+    roleIds: { [guildA]: 'role-a', [guildB]: 'role-b' },
+  });
+  const kitsA = getGuildSettings(guildA).misc.kits;
+  const kitsB = getGuildSettings(guildB).misc.kits;
+  const collideA = kitsA.find((kit) => kit.name === 'collide');
+  const freshB = kitsB.find((kit) => kit.name === 'fresh');
+  ok(
+    'accepting a partner offer shares kits and locks the playtime rule',
+    partnerAccepted.offer.status === 'accepted' &&
+      collideA?.partnerGuildId === guildB &&
+      collideA?.partnerMinutes === 120 &&
+      collideA?.partnerRoleId === 'role-a' &&
+      Number(collideA?.partnerExpiresAt) > Date.now() &&
+      freshB?.partnerGuildId === guildA &&
+      kitsA.length === 2 &&
+      kitsB.length === 2,
+    JSON.stringify({ kitsA, kitsB }),
+  );
+
+  // Per-side kits: each server shares only its own list, so a player on A
+  // never unlocks a kit that B kept for itself.
+  const sideA = 'smoke-side-a';
+  const sideB = 'smoke-side-b';
+  for (const id of [sideA, sideB]) {
+    getDb().prepare('DELETE FROM guild_settings WHERE guild_id = ?').run(id);
+    getDb().prepare('DELETE FROM partner_offers WHERE guild_id = ? OR partner_guild_id = ?').run(id, id);
+  }
+  const sideOffer = partnerBoard.createPartnerOffer({
+    guild: { id: sideA, name: 'Side A', ownerId: ALICE },
+    userId: ALICE,
+    duration: '1w',
+    currency: 'own',
+    kits: 'a-kit',
+    partnerKits: 'b-kit',
+  });
+  partnerBoard.acceptPartnerOffer({
+    id: sideOffer.id,
+    guild: { id: sideB, name: 'Side B', ownerId: BOB },
+    userId: BOB,
+  });
+  const sideKitsA = getGuildSettings(sideA).misc.kits.map((kit) => kit.name);
+  const sideKitsB = getGuildSettings(sideB).misc.kits.map((kit) => kit.name);
+  ok(
+    'each partner side shares only its own kit list',
+    sideKitsA.includes('a-kit') && !sideKitsA.includes('b-kit') &&
+      sideKitsB.includes('b-kit') && !sideKitsB.includes('a-kit'),
+    JSON.stringify({ sideKitsA, sideKitsB }),
+  );
+  for (const id of [sideA, sideB]) {
+    getDb().prepare('DELETE FROM guild_settings WHERE guild_id = ?').run(id);
+    getDb().prepare('DELETE FROM partner_offers WHERE guild_id = ? OR partner_guild_id = ?').run(id, id);
+  }
+
+  // Shared currency: a guild already on another network must not lose money.
+  patchGuildSetting(guildA, 'economy.partnerNetworkId', 'partner:first', { actorId: ALICE });
+  patchGuildSetting(guildC, 'economy.partnerNetworkId', 'partner:other', { actorId: BOB });
+  const conflictOffer = partnerBoard.createPartnerOffer({
+    guild: { id: guildA, name: 'A server', ownerId: ALICE },
+    userId: ALICE,
+    duration: '1m',
+    currency: 'shared',
+    kits: '',
+  });
+  let conflict = null;
+  try {
+    partnerBoard.acceptPartnerOffer({ id: conflictOffer.id, guild: { id: guildC, name: 'C server', ownerId: BOB }, userId: BOB });
+  } catch (error) {
+    conflict = error.message;
+  }
+  const { provideKit } = await import('../src/services/kit-service.js');
+  let expiredError = null;
+  try {
+    await provideKit({
+      guildId: guildB,
+      userId: BOB,
+      kit: { name: 'old-partner-kit', price: 0, partnerGuildId: guildA, partnerMinutes: 60, partnerExpiresAt: Date.now() - 1000 },
+    });
+  } catch (error) {
+    expiredError = error.message;
+  }
+  ok('an expired partner contract locks its kits', expiredError === 'The partnership for this kit has ended.', expiredError ?? 'no error');
+
+  ok(
+    'a shared-currency conflict is refused before any balance moves',
+    Boolean(conflict) &&
+      getGuildSettings(guildC).economy.partnerNetworkId === 'partner:other' &&
+      partnerBoard.getPartnerOffer(conflictOffer.id).status === 'open' &&
+      getGuildSettings(guildA).misc.kits.length === 2 &&
+      getGuildSettings(guildC).misc.kits.length === 0,
+    conflict ?? 'no error',
+  );
+
+  // Role-only deal: no kits, but the role ids are saved and the sweep grants
+  // the role once the playtime is met.
+  const roleOffer = partnerBoard.createPartnerOffer({
+    guild: { id: guildA, name: 'A server', ownerId: ALICE },
+    userId: ALICE,
+    duration: '1w',
+    currency: 'own',
+    kits: '',
+    roleName: 'Veteran',
+    minMinutes: 1,
+  });
+  const roleAccepted = partnerBoard.acceptPartnerOffer({
+    id: roleOffer.id,
+    guild: { id: guildB, name: 'B server', ownerId: BOB },
+    userId: BOB,
+    roleIds: { [guildA]: 'role-source', [guildB]: 'role-target' },
+  });
+  getDb()
+    .prepare('INSERT INTO players (guild_id, user_id, wallet, bank, xp, level, astro_score, kills, deaths, playtime_seconds, streak, created_at) VALUES (?, ?, 0, 0, 0, 1, 0, 0, 0, 600, 0, ?)')
+    .run(guildA, DAVE, Date.now());
+  let roleAdds = 0;
+  const roleClient = {
+    guilds: {
+      cache: new Map([
+        [guildB, { members: { fetch: async () => ({ roles: { cache: new Map(), add: async () => { roleAdds += 1; } } }) } }],
+      ]),
+    },
+  };
+  const roleGrants = await partnerBoard.grantPartnerRoles(roleClient);
+  ok(
+    'a role-only deal saves its role and the sweep grants it',
+    roleAccepted.offer.role_id_source === 'role-source' &&
+      roleAccepted.offer.role_id_target === 'role-target' &&
+      roleGrants === 1 &&
+      roleAdds === 1,
+    JSON.stringify({ grants: roleGrants, adds: roleAdds }),
+  );
+
+  getDb().prepare('DELETE FROM players WHERE guild_id = ? AND user_id = ?').run(guildA, DAVE);
+  for (const id of [guildA, guildB, guildC]) {
+    getDb().prepare('DELETE FROM guild_settings WHERE guild_id = ?').run(id);
+    getDb().prepare('DELETE FROM partner_offers WHERE guild_id = ? OR partner_guild_id = ?').run(id, id);
+  }
+
+  ok(
+    'an accepted contract shows as ended after its term',
+    partnerBoard.partnershipEnded({ status: 'accepted', duration: '1w', accepted_at: Date.now() - 8 * 86_400_000 }) === true &&
+      partnerBoard.partnershipEnded({ status: 'accepted', duration: '1y', accepted_at: Date.now() - 8 * 86_400_000 }) === false,
+  );
+
+  const { panelIsCurrent } = await import('../src/commands/deploy-panels.js');
+  ok(
+    'panel refresh rewrites healthy cards only when asked',
+    panelIsCurrent({ found: true, hasButtons: true, stale: false }, false) === true &&
+      panelIsCurrent({ found: true, hasButtons: true, stale: false }, true) === false,
+    'refresh truth table failed',
+  );
+
+  console.log(`\n${checks}/${checks} smoke checks passed.`);
+  if (failures.length > 0) {
+    console.error(`${failures.length} failure(s):`);
+    for (const failure of failures) console.error(` - ${failure}`);
+    process.exitCode = 1;
+  } else {
+    console.log('AstroBot runtime smoke OK.');
+  }
+
+  closeDatabase();
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+  closeDatabase();
+});

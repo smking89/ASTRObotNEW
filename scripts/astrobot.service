@@ -1,0 +1,20 @@
+[Unit]
+Description=AstroBot Discord bot
+# The Discord client and RCON reconnect on their own, so no network target is
+# needed. Stop retrying a bad config after ten attempts in five minutes.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+# Posts a Discord message when this unit stops. Needs ALERT_WEBHOOK_URL in .env.
+OnFailure=astrobot-alert.service
+
+[Service]
+Type=simple
+# @ROOT@ is replaced by scripts/install-service.sh with the project folder.
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/scripts/start-bot.sh
+Restart=always
+RestartSec=10
+Environment=HOME=/home/koba
+
+[Install]
+WantedBy=default.target

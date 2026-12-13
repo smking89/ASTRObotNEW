@@ -1,0 +1,33 @@
+{
+  "name": "astrobot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AstroBot - gaming economy, casino, RCON telemetry and server management bot for Discord.",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --experimental-sqlite src/index.js",
+    "dev": "node --experimental-sqlite --watch src/index.js",
+    "deploy": "node --experimental-sqlite scripts/deploy-commands.js",
+    "check": "node --experimental-sqlite scripts/check.js",
+    "restore-db": "node --experimental-sqlite scripts/restore-db.js",
+    "smoke": "node --experimental-sqlite scripts/smoke.js",
+    "test:deploy": "node --experimental-sqlite scripts/test-command-deploy.js",
+    "migrate": "node --experimental-sqlite scripts/migrate.js",
+    "audit-panels": "node --experimental-sqlite scripts/audit-panels.js",
+    "icons": "node --env-file=.env scripts/upload-icons.js",
+    "deploy:global-killfeed": "node --experimental-sqlite scripts/deploy-global-killfeed.js",
+    "rcon:listen": "node --experimental-sqlite scripts/rcon-listen.js",
+    "package": "bash scripts/package.sh",
+    "icons:app": "node --env-file=.env scripts/upload-app-icons.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.1.0",
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,64 @@
+import { getLink } from '../db/repositories/links.js';
+import { getGuildSettings } from '../db/repositories/guilds.js';
+import { runtime } from '../core/runtime.js';
+import { ValidationError } from '../core/errors.js';
+import { createLogger } from '../core/logger.js';
+import { buildItemCommand } from './rust-items.js';
+import { sendLogged } from './delivery-log.js';
+
+const log = createLogger('shop:delivery');
+
+/**
+ * In-game item products are delivered through RCON to the player's linked
+ * gamertag. Both preconditions (a link and a live server) are checked before a
+ * purchase is charged, so buyers never pay for an item that cannot arrive.
+ */
+export function itemProductTarget(guildId, userId) {
+  const link = getLink(guildId, userId);
+  if (!link?.gamertag) {
+    throw new ValidationError('Link your gamertag with `/link` before buying in-game items.');
+  }
+
+  const connection = runtime.rconManager?.connectionFor(guildId);
+  if (!connection) {
+    throw new ValidationError('The Rust server is not connected right now, so item delivery is paused.');
+  }
+
+  return { link, connection };
+}
+
+export async function deliverItemProduct({ guildId, userId, product }) {
+  const { link, connection } = itemProductTarget(guildId, userId);
+  const quantity = Math.max(1, Math.trunc(Number(product.quantity) || 1));
+
+  const command = buildItemCommand({
+    gamertag: link.gamertag,
+    shortname: product.shortname,
+    name: product.name,
+    quantity,
+    template: getGuildSettings(guildId).shop.itemCommand,
+  });
+
+  const result = await sendLogged(
+    {
+      guildId,
+      userId,
+      kind: 'item',
+      target: link.gamertag,
+      command,
+      label: `item ${product.shortname}`,
+    },
+    connection,
+  );
+
+  if (result.status === 'failed') {
+    throw new ValidationError(`The server refused that delivery: ${String(result.reply).slice(0, 150)}`);
+  }
+  if (result.status === 'confirmed') {
+    log.info(`Delivered ${quantity}x ${product.shortname} to ${link.gamertag} in guild ${guildId}.`);
+  } else {
+    log.warn(`Delivery of ${quantity}x ${product.shortname} to ${link.gamertag} is unconfirmed (no console reply).`);
+  }
+
+  return { command, gamertag: link.gamertag, quantity, confirmation: result.status };
+}

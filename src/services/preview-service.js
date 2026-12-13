@@ -1,0 +1,127 @@
+import { AttachmentBuilder } from 'discord.js';
+import { COLORS } from '../config/constants.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { button, customId, row } from '../ui/components.js';
+
+/**
+ * Bot previews: one staff-managed post per player panel, plus a pinned index.
+ * Posts are found by their footer marker, so no database table is needed.
+ */
+
+export const PREVIEW_PANELS = Object.freeze([
+  { type: 'hub', label: 'Control panel', panel: 'hub' },
+  { type: 'support', label: 'Support tickets', panel: 'support' },
+  { type: 'player-profile', label: 'Player profile', panel: 'player-profile' },
+  { type: 'shop', label: 'Shop and kits', panel: 'shop' },
+  { type: 'player-panel', label: 'Kit claim', panel: 'player-panel' },
+  { type: 'leaderboards', label: 'Leaderboards', panel: 'leaderboards' },
+]);
+
+const marker = (type) => `AstroBot preview · ${type}`;
+export const INDEX_MARKER = 'AstroBot previews · index';
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+export function isPreviewImage(attachment) {
+  if (!attachment) return false;
+  const type = String(attachment.contentType ?? '');
+  return /^image\/(png|jpe?g|webp|gif)$/i.test(type) && Number(attachment.size ?? 0) <= MAX_IMAGE_BYTES;
+}
+
+function extensionFor(contentType) {
+  if (/jpe?g/i.test(contentType)) return 'jpg';
+  if (/gif/i.test(contentType)) return 'gif';
+  if (/webp/i.test(contentType)) return 'webp';
+  return 'png';
+}
+
+async function imageFile(attachment, name) {
+  const response = await fetch(attachment.url);
+  if (!response.ok) throw new Error(`Could not download the image (${response.status}).`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  // The reported size can lie or a redirect can be larger, so cap the real
+  // bytes after download as well.
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('The image is larger than 8 MB.');
+  return new AttachmentBuilder(buffer, { name });
+}
+
+function findChannel(guild) {
+  return [...guild.channels.cache.values()].find((channel) => /bot.?previews/i.test(String(channel.name ?? '')));
+}
+
+async function recentMessages(channel) {
+  if (!channel?.messages?.fetch) return [];
+  const collected = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  return collected ? [...collected.values()] : [];
+}
+
+/** Posts or updates one preview card. Returns the message and whether it is new. */
+export async function upsertPreview({ guild, type, image, caption = null, channel = null, actorId = null }) {
+  const entry = PREVIEW_PANELS.find((item) => item.type === type);
+  if (!entry) throw new Error('That panel has no preview entry.');
+  if (!isPreviewImage(image)) throw new Error('Attach a PNG, JPEG, WebP or GIF image under 8 MB.');
+
+  channel = channel ?? findChannel(guild);
+  if (!channel) throw new Error('There is no #bot-previews channel yet. Run /deploy-panels first.');
+
+  const messages = await recentMessages(channel);
+  const existing = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(marker(type)));
+  const fileName = `preview.${extensionFor(String(image.contentType ?? ''))}`;
+  const files = [await imageFile(image, fileName)];
+  const embed = buildEmbed({
+    title: entry.label,
+    color: COLORS.brand,
+    description: String(caption ?? entry.description ?? 'Press **Open live** to try this panel.').slice(0, 2000),
+    image: `attachment://${fileName}`,
+    footer: `${marker(type)}${actorId ? ` · added by ${actorId}` : ''}`,
+  });
+  const components = [row(button({ id: customId('openpanel', entry.panel), label: 'Open live', emoji: '▶️' }))];
+
+  if (existing) {
+    await existing.edit({ embeds: [embed], components, files });
+    return { message: existing, created: false };
+  }
+
+  const message = await channel.send({ embeds: [embed], components, files, allowedMentions: { parse: [] } });
+  await rebuildPreviewIndex(channel, guild.id);
+  return { message, created: true };
+}
+
+/** Rewrites the pinned index with a link to every preview post. */
+export async function rebuildPreviewIndex(channel, guildId) {
+  const messages = await recentMessages(channel);
+  const links = [];
+  for (const entry of PREVIEW_PANELS) {
+    const post = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(marker(entry.type)));
+    if (post) {
+      links.push(`• [${entry.label}](https://discord.com/channels/${guildId}/${channel.id}/${post.id})`);
+    }
+  }
+
+  const embed = buildEmbed({
+    title: 'AstroBot previews',
+    color: COLORS.brand,
+    description: [
+      'See each panel before you turn it on. Every preview opens for you only.',
+      '',
+      links.join('\n') || 'No previews uploaded yet. Staff can add one with `/preview`.',
+    ].join('\n'),
+    footer: INDEX_MARKER,
+  });
+
+  const index = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(INDEX_MARKER));
+  if (index) {
+    await index.edit({ embeds: [embed] });
+    return index;
+  }
+
+  const message = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+  if (typeof message.pin === 'function') await message.pin().catch(() => null);
+  return message;
+}
+
+/** Creates or updates only the index card; no panel posts. */
+export async function ensurePreviewIndex(guild) {
+  const channel = findChannel(guild);
+  if (!channel) return null;
+  return rebuildPreviewIndex(channel, guild.id);
+}

@@ -1,0 +1,107 @@
+# Custom zones: neon signs, domes and portals
+
+All findings below were checked against the live server
+`45.137.246.107:28316` on 12 December 2026 with
+`npm run rcon:listen -- --send "<command>"`.
+
+## Confirmed console syntax
+
+```text
+zones.createcustomzone "Name" (x,y,z) <yaw> Sphere <radius> <pvp> <npc> <radiation> <buildDamage> <allowBuilding>
+zones.editcustomzone "Name" "setting" "value"
+zones.deletecustomzone "Name"
+zones.customzoneinfo "Name"
+zones.listcustomzones
+```
+
+- A **sphere radius must be greater than 1**. `1.05` is accepted, `1` and `0.2` are refused with
+  `Input a size greater than 1 (on each side)!`.
+- `color` takes **`(R,G,B)`** with values 0-255. Names such as `cyan` are refused.
+- `showarea` and `showchatmessage` both default to **True**; a sign dot must turn the chat message off.
+- The console **refuses a sixth zone near the first five**:
+  `Cannot create zone: Too many zones nearby! Max [5]`. A row at 4 m spacing passes; a 5x7 dot
+  glyph at 3-4 m spacing fails at the sixth dot.
+- The wiki lists `global.teleportpos (x,y,z) "player ID"`; the position comes first.
+  The bot now sends that exact form. It was not tested with a live player.
+
+## What is implemented
+
+- `src/services/zones/zone-queue.js`: one queue per guild, 6 commands/second, waits for the console
+  reply so a refused zone is reported rather than lost.
+- `src/services/zones/colors.js`: hex, named and `(r,g,b)` colours, horizontal and vertical gradients.
+- `src/services/zones/font-5x7.js`: A-Z, 0-9 and basic punctuation.
+- `src/services/zones/neon-signs.js`: sign geometry, spawning, deleting, `signs.json`, expiry sweep.
+- `src/services/zones/portal-domes.js`: 1-3 shell domes, `portals.json`, portal enter message and teleport.
+- `/dome create|delete|list`; `/booth create|nudge|delete|list`; `/notifications` for auction DM opt-out.
+- `/sign ...` is **hidden** in `src/commands-disabled/sign` because the console refuses the dots.
+- Settings live in guild settings under `signs.*` (this bot has no `config.json`; SQLite is the config store).
+
+## Blocker: dot-matrix signs
+
+The dot-matrix design cannot run on this console build. One 5x7 letter needs 11-20 dots, and the
+server allows only **five zones near each other**. Even at 4 m dot spacing a single glyph was
+refused at the sixth dot. Spreading the dots far enough apart makes a single letter tens of metres
+wide, so it is no longer a readable sign.
+
+`/sign create` still builds the exact command plan, rate-limits it and cleans up after a refusal,
+but the server rejects it with `Too many zones nearby! Max [5]`. Player signs cannot work until
+the console raises that limit.
+
+The `/sign` commands are therefore **hidden**: the folder is `src/commands-disabled/sign`, which the
+loader does not read. Move it back to `src/commands` to try again. The expiry sweep and saved
+settings stay in place, so existing rows (if any) still clean up.
+
+## Domes
+
+Three shells at one centre stay under the five-zone limit and were created and deleted on the live
+server. Only the outer shell has `showchatmessage 1` and the `[PORTAL:name]` enter message, so one
+crossing sends one message. The teleport itself needs a test with a player in game.
+
+## Box booths
+
+`/booth create` builds one `Box` zone over a foundation. It reads your live position and
+yaw from `server.printrot`. The yaw snaps to the nearest 90° step for now; free angles wait
+for a live test. It reads the position from
+`playerlist` (`posi`). If that reply has no position, it tries the last tracked point, then
+`server.printpos "<name or id>"` from the Console wiki. Give `x`, `y` and `z` to place a booth
+without a link or a live position. Tiles are 3 m:
+`sizeX = width * 3`, `sizeY = height * 3`, `sizeZ = depth * 3`, and the centre Y is
+`playerY + sizeY / 2` so the glow floor sits on the foundation. Yaw snaps to 90°
+steps unless `snap:false` is given.
+
+```text
+zones.createcustomzone "booth_queue1" (500,36.5,900) 90 Box (3,3,3) 0 0 0 0 0
+zones.editcustomzone "booth_queue1" showarea 1
+zones.editcustomzone "booth_queue1" color (0,255,255)
+zones.editcustomzone "booth_queue1" showchatmessage 1
+zones.editcustomzone "booth_queue1" entermessage "[BOOTH:queue1]"
+zones.editcustomzone "booth_queue1" leavemessage "[BOOTH_LEAVE:queue1]"
+```
+
+- `/booth destination name x y z` sets the teleport target without a link or a live position.
+  Add `clear:True` to remove the target; a kit on the booth stays.
+- `/booth nudge` uses `position (x,y,z)` and `rotation <yaw>` edits, then saves the new values.
+- `/dev booth` shows the last entry attempt and the last five attempts. Both survive a restart, because they are saved on the booth in `booths.json`.
+- `/booth delete` removes the one zone and its `booths.json` row.
+- Entry and exit messages track occupants in memory. `teleport` moves the player,
+  `kit` delivers a **registered kit** from `misc.kits` (console gift + inventory row, free),
+  `queue` only tracks the booth.
+- An entry marker only counts when the whole chat line is the marker **and** the
+  player's live position is inside the box. A marker typed by a player elsewhere
+  is ignored. A kit pays once per player per 10 minutes.
+- A marker printed as console output is also captured: the bot logs
+  `Zone line captured: ...`, finds the speaker in the online player list, then
+  runs the same entry check. This covers builds that do not echo zone messages
+  to chat.
+- One booth is one zone, so the console's five-zone local limit is not an issue.
+
+## Shared helpers
+
+`src/services/zones/zone-store.js` owns the file read, the atomic write and the
+command runner for signs, domes and booths. Each service keeps its own file name,
+key and log label; its public functions did not change.
+
+## Rate limit
+
+All zone commands go through one queue at 6 per second (the requested 5-8 range). A refused command
+does not stop the queue; the caller sees which command failed and why.

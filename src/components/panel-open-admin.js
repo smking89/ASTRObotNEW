@@ -1,0 +1,47 @@
+import { ValidationError } from '../core/errors.js';
+import { canViewAnalytics } from '../services/analytics-access.js';
+
+/**
+ * Entry point for the staff master panel's buttons.
+ *
+ * The buttons only carry a panel id and the click is gated on the admin grant,
+ * so a posted staff card never exposes an admin tool to a player.
+ */
+const STAFF_PANELS = new Set([
+  'templates',
+  'shop-admin',
+  'config',
+  'mod',
+  'staff',
+  'staff-hub',
+  'licenses',
+  'game-setup',
+  'analytics',
+  'streak-admin',
+  'market-admin',
+  'onboarding',
+  'polls',
+  'reaction-roles',
+  'announcements',
+  'admin-hub',
+  'owner-hub',
+  'mod-hub',
+  'astro-hub',
+]);
+
+export default {
+  id: 'openpanel-admin',
+  access: 'player',
+  async execute(ctx) {
+    const panelId = String(ctx.args?.[0] ?? '').trim();
+    // Analytics has its own rule: an owner or a configured Co-Owner role may
+    // open it without the wider admin grant.
+    if (panelId === 'analytics') {
+      if (!canViewAnalytics(ctx)) throw new ValidationError('That panel is for the server owner and co-owners only.');
+    } else if (!ctx.grants?.has?.('admin')) {
+      throw new ValidationError('That panel is for staff only.');
+    }
+    if (!STAFF_PANELS.has(panelId)) throw new ValidationError('That panel is not available from this button.');
+    return ctx.panel(panelId);
+  },
+};
