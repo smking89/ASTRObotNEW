@@ -3,7 +3,8 @@ import { pathToFileURL } from 'node:url';
 import { buildEmbed } from '../src/ui/embeds.js';
 import { payloadLimitIssues } from '../src/ui/limits.js';
 import { button, customId, row, stringSelect } from '../src/ui/components.js';
-import { trimRaw } from '../src/utils/format.js';
+import { trimRaw, trimRcon } from '../src/utils/format.js';
+import { profileEmbed } from '../src/components/player-profile.js';
 import { DISCORD_LIMITS } from '../src/config/constants.js';
 
 /**
@@ -107,6 +108,61 @@ export async function testPanelLimits() {
   is(trimRaw('a\u0000b\r\n\r\n\r\n\r\nc', 10), 'ab\n\nc');
   is(trimRaw('x'.repeat(700), 600).length, 600);
   is(trimRaw('', 600), '(no reply)');
+
+  // Console replies lose colour codes, timestamps and extra lines.
+  is(trimRcon('\u001B[31m[2026-12-13T10:00:00] hello\u001B[0m', 100, 6), 'hello');
+  is(trimRcon('[10:00:00] joined', 100, 6), 'joined');
+  is(trimRcon('a\nb\nc\nd', 200, 2), 'a\nb\n… +2 more lines');
+  is(trimRcon('   ', 100, 6), '(no reply)');
+  ok(trimRcon('x'.repeat(500), 100, 6).length <= 100, 'console text not cut');
+
+  // The player profile is built from live data, so guard its shape here.
+  const now = Date.now();
+  const profile = {
+    userId: '1477153831178473544',
+    linked: true,
+    gamertag: 'Carter322ALT',
+    platform: 'xbox',
+    level: 12,
+    xp: 340,
+    prestige: 0,
+    wallet: 1200,
+    bank: 50,
+    inventory: 3,
+    playtimeWeekSeconds: 3600,
+    playtimeTotalSeconds: 7200,
+    lastSeen: now,
+    activity: { kills: 2, deaths: 1, joins: 3, lastAt: now, windowMs: 7 * 86_400_000 },
+  };
+  const card = profileEmbed(profile, { guild: { name: 'Test server' } }).toJSON();
+  is(card.fields.length, 8);
+  is(payloadLimitIssues({ embeds: [card] }, 'player profile'), []);
+  // Custom emoji carry a numeric id too; a real user or channel mention does not.
+  const cardText = JSON.stringify(card).replace(/<a?:\w+:\d{17,20}>/g, '');
+  ok(!/\b\d{17,20}\b/.test(cardText), 'player profile shows a raw Discord id');
+  ok(card.title.includes('Carter322ALT'), 'profile title lost the gamertag');
+
+  const unlinkedCard = profileEmbed({ ...profile, linked: false, gamertag: null, activity: null }).toJSON();
+  ok(String(unlinkedCard.description).includes('No linked account'), 'unlinked profile has no hint');
+  ok(!unlinkedCard.fields.some((field) => field.name === 'Server activity (7 days)'), 'unlinked profile has activity');
+
+  const staleCard = profileEmbed(
+    { ...profile, activity: { ...profile.activity, lastAt: now - 8 * 86_400_000 } },
+  ).toJSON();
+  ok(JSON.stringify(staleCard).includes('no event this week'), 'stale activity is not marked');
+
+  const staffCard = profileEmbed(
+    { ...profile, cases: 2, activeCases: 1, openTickets: 0, sessions: 5, lastSession: now, lastCase: { action: 'warn', reason: 'x'.repeat(5000) } },
+    { staff: true },
+  ).toJSON();
+  ok(staffCard.fields.some((field) => field.name === 'Moderation'), 'staff profile lost moderation');
+  is(payloadLimitIssues({ embeds: [staffCard] }, 'staff profile'), []);
+
+  const longCard = profileEmbed(
+    { ...profile, gamertag: 'g'.repeat(200), lastCase: { action: 'a', reason: 'r'.repeat(4000) } },
+    { staff: true },
+  ).toJSON();
+  is(payloadLimitIssues({ embeds: [longCard] }, 'long profile'), []);
 
   return checks;
 }

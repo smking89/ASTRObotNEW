@@ -5,6 +5,8 @@ import { ValidationError } from '../core/errors.js';
  *
  * Buttons only carry a panel id, never user data, and only public interactive
  * panels are allowed. Admin/setup panels stay behind their own commands.
+ * The ids are the `id` each file in src/panels exports; `npm run check`
+ * verifies every id in this set against the panel registry.
  */
 export const PUBLIC_PANELS = new Set([
   'play',

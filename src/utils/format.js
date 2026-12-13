@@ -64,6 +64,24 @@ export function trimRaw(text, max = 600) {
   return truncate(clean || '(no reply)', max);
 }
 
+/**
+ * Short console reply for staff. Colour codes and log timestamps are removed,
+ * and only the first `lines` rows stay so a long table cannot fill the card.
+ */
+export function trimRcon(text, max = 400, lines = 6) {
+  const rows = String(text ?? '')
+    .replaceAll(/\u001B\[[0-9;]*[A-Za-z]/g, '')
+    .replaceAll(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^\[(?:\d{4}-\d{2}-\d{2}[T ][\d:.]+|\d{2}:\d{2}:\d{2})\]\s*/, '').trimEnd())
+    .filter((line) => line.trim().length > 0);
+  if (rows.length === 0) return '(no reply)';
+  const shown = rows.slice(0, Math.max(1, lines));
+  const rest = rows.length - shown.length;
+  const body = rest > 0 ? `${shown.join('\n')}\n… +${rest} more line${rest === 1 ? '' : 's'}` : shown.join('\n');
+  return trimRaw(body, max);
+}
+
 export function codeBlock(text, language = '') {
   return `\`\`\`${language}\n${truncate(text, 1900)}\n\`\`\``;
 }

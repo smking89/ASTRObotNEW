@@ -5,6 +5,9 @@ import { runMigrations } from '../src/db/migrations.js';
 import { loadRegistry } from '../src/core/loader.js';
 import { logger } from '../src/core/logger.js';
 import { featureCatalogueIssues } from '../src/services/panel-deploy.js';
+import { PUBLIC_PANELS } from '../src/components/panel-open.js';
+import { STAFF_PANELS } from '../src/components/panel-open-admin.js';
+import { DEV_PANELS } from '../src/components/panel-open-dev.js';
 import { testCommandDeploy } from './test-command-deploy.js';
 import { testPanelLimits } from './test-panel-limits.js';
 
@@ -150,6 +153,16 @@ async function main() {
 
   for (const [id, panel] of panels) {
     expect(typeof panel.render === 'function', `Panel ${id} has no render().`);
+  }
+
+  // Every id a posted button may open must exist in the panel registry. A typo
+  // would pass the loader and then open nothing when someone clicks.
+  for (const [label, ids] of [
+    ['Public', PUBLIC_PANELS],
+    ['Staff', STAFF_PANELS],
+    ['Developer', DEV_PANELS],
+  ]) {
+    for (const id of ids) expect(panels.has(id), `${label} panel button id "${id}" has no matching panel.`);
   }
 
   logger.info(`Commands: ${commands.size} · components: ${components.size} · panels: ${panels.size}`);

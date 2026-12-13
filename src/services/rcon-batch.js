@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
-import { truncate } from '../utils/format.js';
+import { trimRcon, truncate } from '../utils/format.js';
 import { queueZoneCommand } from './zones/zone-queue.js';
 
 /**
@@ -60,7 +60,8 @@ export async function runRconBatch({ guildId, connection, commands }) {
 
   const failed = results.filter((entry) => !entry.ok).length;
   const lines = results.slice(0, 12).map((entry) => {
-    const reply = entry.output ? truncate(entry.output.replace(/\s+/g, ' '), 140) : 'no reply';
+    // One short line per command: no timestamps, no long console tables.
+    const reply = entry.output ? truncate(trimRcon(entry.output, 160, 3).replace(/\s*\n+\s*/g, ' · '), 160) : 'no reply';
     return `${entry.ok ? '✅' : '❌'} \`${truncate(entry.command, 60)}\` → ${reply}`;
   });
   if (results.length > 12) lines.push(`…and ${results.length - 12} more.`);

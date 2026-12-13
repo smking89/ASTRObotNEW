@@ -19,7 +19,7 @@ function playtime(seconds) {
   return seconds >= 60 ? formatDuration(seconds * 1000) : 'Under a minute';
 }
 
-function profileEmbed(profile, { guild = null, staff = false, extraFields = [] } = {}) {
+export function profileEmbed(profile, { guild = null, staff = false, extraFields = [] } = {}) {
   const fields = [
     { name: 'Gamertag', value: profile.linked ? `**${profile.gamertag}** · ${profile.platform ?? 'unknown'}` : unlinked, inline: true },
     { name: 'Server', value: guild?.name ?? 'This server', inline: true },

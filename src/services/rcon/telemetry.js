@@ -1,6 +1,6 @@
 import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { createLogger } from '../../core/logger.js';
-import { gridRef, trimRaw, truncate } from '../../utils/format.js';
+import { gridRef, trimRcon, truncate } from '../../utils/format.js';
 import { COLORS } from '../../config/constants.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { dispatchKillfeed, distanceBetween, resolveIdentity } from './killfeed.js';
@@ -530,7 +530,7 @@ export class TelemetryRouter {
         embeds: [
           buildEmbed({
             title: 'Admin action',
-            description: trimRaw(String(event.raw ?? '').replaceAll('`', "'"), 1000),
+            description: trimRcon(String(event.raw ?? '').replaceAll('`', "'"), 400, 6),
             color: COLORS.warning,
           }),
         ],

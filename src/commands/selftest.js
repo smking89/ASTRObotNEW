@@ -6,13 +6,13 @@ import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
 import { fetchOnlinePlayers, findOnlinePlayer } from '../services/link-service.js';
 import { parsePosition, parseRotationYaw } from '../services/rcon/parser.js';
-import { trimRaw } from '../utils/format.js';
+import { trimRcon } from '../utils/format.js';
 
 const log = createLogger('selftest');
 
 /** A short copy of the raw reply, safe inside an embed code block. */
 function raw(reply) {
-  return trimRaw(String(reply ?? '').replaceAll('`', "'"), 600);
+  return trimRcon(String(reply ?? '').replaceAll('`', "'"), 400, 6);
 }
 
 /**

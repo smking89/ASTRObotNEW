@@ -7,14 +7,14 @@ import { canViewAnalytics } from '../services/analytics-access.js';
  * The buttons only carry a panel id and the click is gated on the admin grant,
  * so a posted staff card never exposes an admin tool to a player.
  */
-const STAFF_PANELS = new Set([
+export const STAFF_PANELS = new Set([
   'templates',
   'shop-admin',
   'config',
   'mod',
   'staff',
   'staff-hub',
-  'licenses',
+  'license',
   'game-setup',
   'analytics',
   'streak-admin',

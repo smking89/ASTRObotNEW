@@ -19,6 +19,7 @@
     "test:backup": "node --experimental-sqlite scripts/test-server-backup.js",
     "test:ucord": "node --experimental-sqlite scripts/test-ucord.js",
     "test:panels": "node scripts/test-panel-limits.js",
+    "test:undo-live": "node --experimental-sqlite scripts/live-undo-test.js",
     "migrate": "node --experimental-sqlite scripts/migrate.js",
     "audit-panels": "node --experimental-sqlite scripts/audit-panels.js",
     "icons": "node --env-file=.env scripts/upload-icons.js",

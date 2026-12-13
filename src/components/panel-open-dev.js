@@ -2,7 +2,7 @@ import { ValidationError } from '../core/errors.js';
 import { assertDevGuild } from '../core/dev-guild.js';
 
 /** Entry point for superadmin-only panel buttons. */
-const DEV_PANELS = new Set([
+export const DEV_PANELS = new Set([
   'dev',
   'license',
   'analytics',
