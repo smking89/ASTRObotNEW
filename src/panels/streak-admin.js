@@ -6,6 +6,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, roleSelect, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
+import { icon } from '../ui/icons.js';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -80,7 +81,7 @@ export default {
             default: entry === day,
           })),
         }),
-        button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: '📅' }),
+        button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: icon('clock') }),
       ),
       row(
         button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: '🪙' }),

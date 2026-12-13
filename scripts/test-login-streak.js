@@ -117,6 +117,15 @@ export async function testLoginStreak() {
   const none = await grantLoginStreakRewards({ guildId: GUILD, userId: 'gap-user', member, now: NOW, config });
   is(none.granted.length, 0, 'a short streak paid a reward');
 
+  // A role reward waits for the member instead of claiming without one.
+  for (let offset = 0; offset < 7; offset += 1) playDay(GUILD, 'role-user', 'RolePlayer', offset, 60);
+  const beforeRole = countLoginStreakRewards(GUILD);
+  const noMember = await grantLoginStreakRewards({ guildId: GUILD, userId: 'role-user', member: null, now: NOW, config });
+  is(noMember.granted.length, 0, 'a role reward was claimed without the member');
+  is(countLoginStreakRewards(GUILD), beforeRole, 'a role reward without a member wrote a row');
+  const withMember = await grantLoginStreakRewards({ guildId: GUILD, userId: 'role-user', member, now: NOW, config });
+  is(withMember.granted.length, 1, 'the role reward did not pay once the member was known');
+
   // --- settings cleaning -------------------------------------------------
   is(
     normalizeLoginMilestones([{ days: 14 }, { days: 7 }, { days: 7 }, { days: 0 }, { days: 500 }]).map((entry) => entry.days),

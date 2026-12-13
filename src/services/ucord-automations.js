@@ -31,6 +31,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     // A guild often has no channel id in its settings. These names are the
     // last resort, so a rule can still find a real channel.
     channelNames: [/killfeed/i, /pvp.?feed/i],
+    channelHints: ['killfeed', 'pvp-feed'],
     cooldownMs: 0,
     enabled: false,
     // The streak scope: this wipe by default, or the all-time count.
@@ -49,6 +50,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     // silent, so it also uses the killfeed channel until staff pick one.
     fallbackChannels: ['raids', 'killfeed'],
     channelNames: [/raid.?alerts?/i, /^raids?$/i, /killfeed/i],
+    channelHints: ['raid-alerts', 'raids', 'killfeed'],
     cooldownMs: 5 * 60_000,
     enabled: true,
     help: 'One alert per server every 5 minutes. Uses #raids, then the killfeed channel, until you pick one. Damage and grid show only when the console prints them.',
@@ -60,6 +62,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     trigger: 'world_event',
     fallbackChannel: 'telemetry',
     channelNames: [/telemetry/i, /server.?status/i, /pvp.?feed/i],
+    channelHints: ['telemetry', 'server-status', 'pvp-feed'],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Chinook, Cargo, Patrol Helicopter, Bradley and other PvE lines the console prints.',
@@ -71,6 +74,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     trigger: 'server_disconnect',
     fallbackChannel: 'modLog',
     channelNames: [/mod.?log/i, /^logs?$/i, /server.?status/i],
+    channelHints: ['mod-log', 'logs', 'server-status'],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Posts when a server loses its RCON connection.',
@@ -82,6 +86,7 @@ export const UCORD_AUTOMATION_RULES = Object.freeze([
     trigger: 'server_reconnect',
     fallbackChannel: 'modLog',
     channelNames: [/mod.?log/i, /^logs?$/i, /server.?status/i],
+    channelHints: ['mod-log', 'logs', 'server-status'],
     cooldownMs: 60_000,
     enabled: false,
     help: 'Posts when a server answers again after a drop. No uptime is assumed.',
@@ -116,6 +121,28 @@ export function automationConfig(settings) {
     config[rule.id] = entry;
   }
   return config;
+}
+
+/**
+ * Where a rule will post: `ready`, `name` (looks for a channel by name) or
+ * `silent` (no channel at all). The panel and the live check share this, so
+ * they never disagree.
+ */
+export function automationChannelState(rule, state, { auto = null } = {}) {
+  if (state?.channel || auto) return 'ready';
+  return rule?.channelHints?.length ? 'name' : 'silent';
+}
+
+/** The channel text for a panel or a terminal. Same words in both places. */
+export function automationChannelLabel(rule, state, { auto = null } = {}) {
+  if (state?.channel) {
+    return state.channelId ? `<#${state.channelId}>` : `<#${state.channel}> (default)`;
+  }
+  if (auto) return `<#${auto.id}> (by name)`;
+  if (rule?.channelHints?.length) {
+    return `no channel id · looks for ${rule.channelHints.map((name) => `#${name}`).join(' or ')}`;
+  }
+  return '⚠ no channel, so it stays silent';
 }
 
 /**

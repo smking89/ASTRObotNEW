@@ -6,6 +6,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, roleSelect, row, stringSelect } from '../ui/components.js';
 import { formatNumber, truncate } from '../utils/format.js';
+import { icon } from '../ui/icons.js';
 
 const describeReward = (entry) =>
   [
@@ -31,7 +32,7 @@ export default {
     const currencies = [...new Set([currency, ...extra].filter(Boolean))];
 
     const embed = buildEmbed({
-      title: '📅 Login streak',
+      title: `${icon('clock')} Login streak`,
       color: COLORS.brand,
       description:
         params.notice ??
@@ -73,14 +74,14 @@ export default {
         }),
       ),
       row(
-        button({ id: customId('login-streak', 'minutes'), label: 'Time per day', emoji: '⏱️' }),
-        button({ id: customId('login-streak', 'amount', String(milestone?.days ?? 7)), label: 'Amount', emoji: '🪙' }),
-        button({ id: customId('login-streak', 'kit', String(milestone?.days ?? 7)), label: 'Kit', emoji: '🎒' }),
-        button({ id: customId('login-streak', 'roleclear', String(milestone?.days ?? 7)), label: 'Clear role', emoji: '🎭' }),
+        button({ id: customId('login-streak', 'minutes'), label: 'Time per day', emoji: icon('clock') }),
+        button({ id: customId('login-streak', 'amount', String(milestone?.days ?? 7)), label: 'Amount', emoji: icon('money') }),
+        button({ id: customId('login-streak', 'kit', String(milestone?.days ?? 7)), label: 'Kit', emoji: icon('kit') }),
+        button({ id: customId('login-streak', 'roleclear', String(milestone?.days ?? 7)), label: 'Clear role', emoji: icon('team') }),
         button({
           id: customId('login-streak', 'toggle'),
           label: config.enabled ? 'Turn off' : 'Turn on',
-          emoji: '⚡',
+          emoji: icon('check'),
           style: config.enabled ? ButtonStyle.Secondary : ButtonStyle.Success,
         }),
       ),

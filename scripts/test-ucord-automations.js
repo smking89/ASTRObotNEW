@@ -9,6 +9,7 @@ import {
   automationConfig,
   handleServerStatusAutomation,
   handleUcordAutomations,
+  UCORD_AUTOMATION_RULES,
 } from '../src/services/ucord-automations.js';
 import { RconManager } from '../src/services/rcon/manager.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
@@ -352,12 +353,18 @@ export async function testUcordAutomations() {
   is(pickedConfig.channel, RAID_CHANNEL, 'a picked raid channel did not win over the fallback');
   is(pickedConfig.channelSource, 'rule', 'a picked raid channel is not marked as a rule channel');
 
-  // A rule that is on but cannot post is named at the top of the panel.
+  // A rule with no channel id is named at the top of the panel.
   patchGuildSetting(GUILD, 'ucord.automations.serverReconnect.channelId', null, { actorId: 'admin' });
   const warnPanel = JSON.stringify(await automationsPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } }, params: {} }));
-  ok(warnPanel.includes('Needs a channel'), 'the panel does not warn about a rule with no channel');
-  ok(warnPanel.includes('RCON reconnect alerts'), 'the warning does not name the silent rule');
+  ok(warnPanel.includes('Channel checks'), 'the panel has no channel checks field');
+  ok(warnPanel.includes('RCON reconnect alerts'), 'the channel check does not name the rule');
+  ok(warnPanel.includes('look for a channel by name'), 'the channel check does not explain the name lookup');
   await enable('serverReconnect', HEALTH_CHANNEL);
+
+  // Every rule stays visible: the rules field must not cut the last ones.
+  for (const rule of UCORD_AUTOMATION_RULES) {
+    ok(warnPanel.includes(rule.label), `the rules field hides ${rule.label}`);
+  }
 
   // --- killstreak scope ---------------------------------------------------
   const killConfig = () => automationConfig(getGuildSettings(GUILD)).killstreak;

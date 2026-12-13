@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { env } from '../src/config/env.js';
 import { DEFAULT_GUILD_SETTINGS } from '../src/config/defaults.js';
 import { deepMerge } from '../src/utils/object.js';
-import { automationConfig, UCORD_AUTOMATION_RULES } from '../src/services/ucord-automations.js';
+import { automationChannelState, automationConfig, UCORD_AUTOMATION_RULES } from '../src/services/ucord-automations.js';
 
 /**
  * Read-only UCORD check for a live bot.
@@ -125,12 +125,12 @@ for (const rule of UCORD_AUTOMATION_RULES) {
   console.log(
     `  ${rule.label.padEnd(28)} ${state?.enabled ? 'on ' : 'off'}  ${channel}  cooldown ${Math.round(rule.cooldownMs / 1000)}s${scope}${milestones}${sent}`,
   );
-  if (state?.enabled && !state?.channel) {
-    console.log(
-      rule.channelNames?.length
-        ? '    ⚠ No channel id. The bot looks for a channel by name, such as raid-alerts or killfeed.'
-        : '    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.',
-    );
+  const problem = automationChannelState(rule, state);
+  if (state?.enabled && problem === 'name') {
+    console.log(`    ⚠ No channel id. The bot looks for ${rule.channelHints.map((name) => `#${name}`).join(' or ')} by name.`);
+  }
+  if (state?.enabled && problem === 'silent') {
+    console.log('    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.');
   }
 }
 

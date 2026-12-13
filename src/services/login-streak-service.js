@@ -165,6 +165,9 @@ export async function grantLoginStreakRewards({ guildId, userId, member = null, 
   const granted = [];
   for (const milestone of active.milestones) {
     if (state.streak < milestone.days) continue;
+    // A role reward needs the member. Without one, wait for a later sweep
+    // instead of claiming the milestone and losing the role for good.
+    if (milestone.roleId && !member) continue;
     if (
       !claimLoginStreakReward({
         guildId,

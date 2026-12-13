@@ -2,7 +2,13 @@ import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { listRaidHistory, worldEventCounts } from '../db/repositories/ucord-intel.js';
 import { automationSentCounts } from '../db/repositories/ucord-automations.js';
-import { automationConfig, automationRule, UCORD_AUTOMATION_RULES } from '../services/ucord-automations.js';
+import {
+  automationChannelLabel,
+  automationChannelState,
+  automationConfig,
+  automationRule,
+  UCORD_AUTOMATION_RULES,
+} from '../services/ucord-automations.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, channelSelect, customId, navRow, row } from '../ui/components.js';
@@ -30,27 +36,31 @@ export default {
       return null;
     };
 
+    // One line per rule, without the long help text: five rules plus help
+    // overflow the 1024 character field and hide the last rules.
     const ruleLines = UCORD_AUTOMATION_RULES.map((rule) => {
       const state = config[rule.id];
       const auto = state.channel ? null : nameChannel(rule);
-      const channel = state.channel
-        ? state.channelId
-          ? `<#${state.channelId}>`
-          : `<#${state.channel}> (default)`
-        : auto
-          ? `<#${auto.id}> (by name)`
-          : '⚠ no channel, so it stays silent';
+      const channel = automationChannelLabel(rule, state, { auto });
       const scope = state.layer ? ` · ${state.layer} streak` : '';
       const milestones = state.milestones ? ` · ${state.milestones.join('/')}` : '';
       const count = sent[rule.id]?.sent ? ` · sent ${formatNumber(sent[rule.id].sent)}` : '';
-      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}${scope}${milestones}${count}\n${rule.help}`;
+      return `**${rule.label}** · ${state.enabled ? '🟢 on' : '⚪ off'} · ${channel}${scope}${milestones}${count}`;
     });
 
-    // A rule that is on but has no channel does nothing. Say it at the top,
-    // not only in its own line.
-    const silent = UCORD_AUTOMATION_RULES.filter(
-      (rule) => config[rule.id].enabled && !config[rule.id].channel && !nameChannel(rule),
-    );
+    // Two different problems: a rule that cannot post at all, and a rule that
+    // will look for a channel by name because no id is set.
+    const channelProblem = (rule) => automationChannelState(rule, config[rule.id], { auto: nameChannel(rule) });
+    const silent = UCORD_AUTOMATION_RULES.filter((rule) => config[rule.id].enabled && channelProblem(rule) === 'silent');
+    const byName = UCORD_AUTOMATION_RULES.filter((rule) => config[rule.id].enabled && channelProblem(rule) === 'name');
+    const channelChecks = [
+      silent.length
+        ? `⚠ ${silent.map((rule) => `**${rule.label}**`).join(', ')} ${silent.length === 1 ? 'is' : 'are'} on but cannot post. Pick a channel.`
+        : null,
+      byName.length
+        ? `${byName.map((rule) => `**${rule.label}**`).join(', ')} ${byName.length === 1 ? 'has' : 'have'} no channel id and will look for a channel by name. Pick one to be sure.`
+        : null,
+    ].filter(Boolean);
 
     const raids = listRaidHistory(ctx.guildId, 3);
     const raidText = raids.length
@@ -71,14 +81,7 @@ export default {
       : 'No confirmed world events yet.';
 
     const fields = [
-      ...(silent.length
-        ? [
-            {
-              name: '⚠ Needs a channel',
-              value: `${silent.map((rule) => `**${rule.label}**`).join(', ')} ${silent.length === 1 ? 'is' : 'are'} on but cannot post. Pick a channel.`,
-            },
-          ]
-        : []),
+      ...(channelChecks.length ? [{ name: 'Channel checks', value: channelChecks.join('\n') }] : []),
       { name: 'Rules', value: truncate(ruleLines.join('\n\n'), 1024) },
       { name: 'Confirmed RCON sources only', value: 'Every alert needs a confirmed console line or a real connection state change. Raid alerts show damage, structure and grid only when the console prints them. "Owner offline" is an inferred risk note, not a confirmed outcome. RF alarm lines are not parsed by this build, so only damage lines trigger an alert. A rule never sends an RCON command.' },
       { name: 'Raid history', value: truncate(raidText, 1024), inline: true },
@@ -87,8 +90,8 @@ export default {
 
     if (selected) {
       fields.push({
-        name: 'Channel to change',
-        value: `Choose the channel for **${selected.label}**. Leave it empty with **Use default channel**.`,
+        name: `Editing ${selected.label}`,
+        value: `${selected.help}\nChoose a channel below, or leave it empty with **Use default channel**.`,
       });
     }
 
