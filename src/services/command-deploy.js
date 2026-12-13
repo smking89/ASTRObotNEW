@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Routes } from 'discord.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -91,13 +91,42 @@ async function apiCall(work, { timeoutMs, label, notifyWait = null }) {
   }
 }
 
+function readLock(lockFile) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    return { pid: Number(raw.pid), token: String(raw.token ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+/** A lock whose process is gone can be taken. A live pid keeps its lock. */
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+function restoreParked(parked, lockFile) {
+  try {
+    fs.linkSync(parked, lockFile);
+  } catch {
+    // A newer owner already holds the path.
+  }
+  fs.rmSync(parked, { force: true });
+}
+
 /**
- * Takes a stale lock away without deleting a fresh one.
+ * Takes a lock away only when its owner is gone.
  *
- * The rename is atomic, so two processes that both see the stale file cannot
- * both win. If the file turned out to be fresh, it goes back.
+ * The rename is atomic, so two processes that both see the dead owner cannot
+ * both take the lock. A lock that turned out to be live goes back.
  */
-function stealStaleLock(lockFile) {
+function stealLock(lockFile, seenToken) {
   const parked = `${lockFile}.stale-${process.pid}-${Date.now()}`;
   try {
     fs.renameSync(lockFile, parked);
@@ -105,17 +134,14 @@ function stealStaleLock(lockFile) {
     return false; // Another process moved it first.
   }
 
-  try {
-    if (Date.now() - fs.statSync(parked).mtimeMs <= LOCK_STALE_MS) {
-      // A fresh lock appeared between the age check and the rename.
-      try {
-        fs.renameSync(parked, lockFile);
-      } catch {
-        // Another process holds a newer lock now.
-      }
-      return false;
-    }
-  } catch {
+  const owner = readLock(parked);
+  if (owner && processAlive(owner.pid)) {
+    restoreParked(parked, lockFile);
+    return false;
+  }
+  if (seenToken && owner?.token && owner.token !== seenToken) {
+    // A different lock replaced the one we checked between read and rename.
+    restoreParked(parked, lockFile);
     return false;
   }
 
@@ -123,28 +149,42 @@ function stealStaleLock(lockFile) {
   return true;
 }
 
+function releaseLock(lockFile, token) {
+  const owner = readLock(lockFile);
+  // Only the owner removes the file, so a late release cannot free a newer lock.
+  if (owner && owner.token !== token) return;
+  fs.rmSync(lockFile, { force: true });
+}
+
 /** Waits for the deploy lock. Returns a release function, or null when busy too long. */
 async function acquireLock(lockFile, waitMs) {
+  const token = `${process.pid}:${randomUUID()}`;
   const start = Date.now();
   while (true) {
     try {
       const fd = fs.openSync(lockFile, 'wx');
-      fs.writeSync(fd, String(process.pid));
+      fs.writeSync(fd, JSON.stringify({ pid: process.pid, token, at: Date.now() }));
       fs.closeSync(fd);
-      return () => fs.rmSync(lockFile, { force: true });
+      return () => releaseLock(lockFile, token);
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      // A process killed mid-deploy leaves the file behind. Two minutes is far
-      // longer than a normal deploy.
-      let age;
-      try {
-        age = Date.now() - fs.statSync(lockFile).mtimeMs;
-      } catch {
-        continue; // The lock was released between open and stat.
-      }
-      if (age > LOCK_STALE_MS) {
-        stealStaleLock(lockFile);
+      const owner = readLock(lockFile);
+      if (owner && !processAlive(owner.pid)) {
+        stealLock(lockFile, owner.token);
         continue;
+      }
+      if (!owner) {
+        // A lock from an older build or a damaged file: age is the only signal.
+        let age;
+        try {
+          age = Date.now() - fs.statSync(lockFile).mtimeMs;
+        } catch {
+          continue; // The lock was released between open and stat.
+        }
+        if (age > LOCK_STALE_MS) {
+          stealLock(lockFile, null);
+          continue;
+        }
       }
       if (Date.now() - start > waitMs) return null;
       await sleep(200);
@@ -218,17 +258,24 @@ export async function deployCommands({
   source = 'startup',
   longWaitAlertMs = LONG_WAIT_ALERT_MS,
   onLongWait = null,
+  lockWaitMs = LOCK_WAIT_MS,
 }) {
   const body = commandPayloads(payloads, guildId);
   const scope = guildId ? `guild:${guildId}` : 'global';
-  const notifyWait = waitAlerter({ client, guildId, onLongWait, longWaitAlertMs });
+  // One alert per deploy, even when both the read and the write wait.
+  let waitAlerted = false;
+  const notifyOnce = async (info) => {
+    if (waitAlerted || info.waitMs < longWaitAlertMs) return;
+    waitAlerted = true;
+    await waitAlerter({ client, guildId, onLongWait, longWaitAlertMs })(info);
+  };
   const hash = hashPayloads(body);
   const state = getDeployState(scope);
   const hashMatches = Boolean(state && state.hash === hash);
 
   // The hash shortcuts the normal restart, but Discord is checked every time:
   // a command deleted by hand is restored even when the code did not change.
-  const live = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait });
+  const live = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait: notifyOnce });
   const liveByName = new Map(live.map((command) => [command.name, command]));
   const missing = body.filter((payload) => !liveByName.has(payload.name)).map((payload) => payload.name);
   const changes = body
@@ -241,16 +288,32 @@ export async function deployCommands({
   const stale = live.filter((command) => !body.some((payload) => payload.name === command.name)).map((command) => command.name);
   const wouldDeploy = force || !hashMatches || missing.length > 0 || changes.length > 0 || stale.length > 0;
 
-  if (!wouldDeploy) return { skipped: true, count: body.length, scope };
+  if (!wouldDeploy) {
+    // A clean dry run still reports the empty diff, so CI can read every field.
+    return dryRun
+      ? {
+          dryRun: true,
+          skipped: false,
+          wouldDeploy: false,
+          count: body.length,
+          scope,
+          hashMatches,
+          missing: [],
+          different: [],
+          stale: [],
+          changes: [],
+        }
+      : { skipped: true, count: body.length, scope };
+  }
   if (dryRun) return { dryRun: true, skipped: false, wouldDeploy, count: body.length, scope, hashMatches, missing, different, stale, changes };
 
-  const release = await acquireLock(lockFile, LOCK_WAIT_MS);
+  const release = await acquireLock(lockFile, lockWaitMs);
   if (!release) throw new Error('Another command deploy is still running. Try again in a minute.');
 
   try {
     // The lock is taken after a slow read, so check Discord again: the other
     // deploy may have finished while this one waited.
-    const latest = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait });
+    const latest = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait: notifyOnce });
     const latestNames = new Map(latest.map((command) => [command.name, command]));
     const stillMissing = body.filter((payload) => !latestNames.has(payload.name)).map((payload) => payload.name);
     const stillDifferent = body
@@ -262,27 +325,35 @@ export async function deployCommands({
     const stillStale = latest
       .filter((command) => !body.some((payload) => payload.name === command.name))
       .map((command) => command.name);
-    const latestHashMatches = Boolean(getDeployState(scope) && getDeployState(scope).hash === hash);
+    const latestState = getDeployState(scope);
+    const latestHashMatches = Boolean(latestState && latestState.hash === hash);
 
     if (!force && latestHashMatches && stillMissing.length === 0 && stillDifferent.length === 0 && stillStale.length === 0) {
       return { skipped: true, count: body.length, scope };
     }
+
+    // The pre-lock change list can be out of date after a wait, so the history
+    // row and the reply use the state that the PUT is based on.
+    const sendChanges = body
+      .filter((payload) => latestNames.has(payload.name))
+      .map((payload) => ({ name: payload.name, fields: changedFields(latestNames.get(payload.name), payload) }))
+      .filter((change) => change.fields.length > 0);
 
     const api = rest ?? client?.rest;
     if (!api) throw new Error('A client or REST instance is required.');
     await apiCall(() => api.put(commandRoute(guildId), { body }), {
       timeoutMs,
       label: 'Command deploy',
-      notifyWait,
+      notifyWait: notifyOnce,
     });
     saveDeployState({ scope, hash, count: body.length });
     try {
-      saveDeployHistory({ scope, guildId, actorId, source, changes, count: body.length });
+      saveDeployHistory({ scope, guildId, actorId, source, changes: sendChanges, count: body.length });
     } catch (error) {
       log.warn(`Could not save deploy history: ${error.message}`);
     }
 
-    return { skipped: false, count: body.length, scope, hashMatches, missing, different, stale, changes };
+    return { skipped: false, count: body.length, scope, hashMatches, missing, different, stale, changes: sendChanges };
   } finally {
     release();
   }

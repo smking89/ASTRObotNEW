@@ -55,10 +55,10 @@ export async function createServerBackup(guild) {
   };
 }
 
-export function listServerBackups(guildId) {
+export function listServerBackups(guildId, dir = folder(guildId)) {
   try {
-    return readdirSync(folder(guildId))
-      .filter((name) => name.startsWith('SRV-') && name.endsWith('.json'))
+    return readdirSync(dir)
+      .filter((name) => /^SRV-\d{8}-\d{6}\.json$/.test(name))
       .map((name) => name.slice(0, -5))
       .sort()
       .reverse();
@@ -67,12 +67,12 @@ export function listServerBackups(guildId) {
   }
 }
 
-export function loadServerBackup(guildId, id = 'latest') {
-  const wanted = !id || id === 'latest' ? listServerBackups(guildId)[0] : id;
+export function loadServerBackup(guildId, id = 'latest', dir = folder(guildId)) {
+  const wanted = !id || id === 'latest' ? listServerBackups(guildId, dir)[0] : id;
   if (!wanted) throw new ValidationError('No server backup exists yet. Run `/backup action:create` first.');
 
   try {
-    const parsed = JSON.parse(readFileSync(path.join(folder(guildId), `${wanted}.json`), 'utf8'));
+    const parsed = JSON.parse(readFileSync(path.join(dir, `${wanted}.json`), 'utf8'));
     if (parsed?.format !== 'astrobot-server-backup' || !parsed.structure?.channels) {
       throw new ValidationError('That file is not an AstroBot server backup.');
     }

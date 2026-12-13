@@ -17,7 +17,8 @@ async function main() {
   const { payloads } = await loadRegistry();
   const rest = new REST({ version: '10' }).setToken(env.discord.token);
 
-  const result = await deployCommands({ rest, payloads, force: true, dryRun, source: 'cli' });
+  // A dry run must not force work, or every run would report drift.
+  const result = await deployCommands({ rest, payloads, force: !dryRun, dryRun, source: 'cli' });
 
   if (dryRun) {
     const lines = [

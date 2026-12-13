@@ -18,6 +18,12 @@ const truthy = (value) => {
   checks.n += 1;
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const rateLimited = (seconds) => {
+  const error = new Error('rate limited');
+  error.status = 429;
+  error.rawError = { retry_after: seconds };
+  return error;
+};
 
 /** Offline test for the hash, live comparison, lock, retry and guild queue. */
 export async function testCommandDeploy() {
@@ -126,6 +132,13 @@ export async function testCommandDeploy() {
     is(latest.actor_id, '4242');
     is(latest.source, 'command');
 
+    // A dry run on matching state reports no drift and still returns every list.
+    const cleanDry = await deployCommands({ rest, payloads, guildId: scope, lockFile, dryRun: true });
+    is(cleanDry.wouldDeploy, false);
+    is(cleanDry.changes, []);
+    is(cleanDry.missing, []);
+    is(cleanDry.stale, []);
+
     // The developer-only filter applies only to global deploys.
     is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], null).length, 1);
     is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 2);
@@ -155,6 +168,39 @@ export async function testCommandDeploy() {
     is(lockedPuts, 1);
     is(fs.existsSync(lockFile), false);
 
+    // A lock held by a live process is never stolen, even when it looks old.
+    const liveLock = path.join(folder, 'live.lock');
+    fs.writeFileSync(liveLock, JSON.stringify({ pid: process.pid, token: 'live-owner' }));
+    let busy = false;
+    try {
+      await deployCommands({
+        rest,
+        payloads,
+        guildId: `busy:${Date.now()}`,
+        lockFile: liveLock,
+        force: true,
+        lockWaitMs: 250,
+      });
+    } catch (error) {
+      busy = /still running/.test(error.message);
+    }
+    truthy(busy);
+    is(fs.existsSync(liveLock), true);
+    fs.rmSync(liveLock, { force: true });
+
+    // A lock left by a dead process is taken at once.
+    const deadLock = path.join(folder, 'dead.lock');
+    fs.writeFileSync(deadLock, JSON.stringify({ pid: 2147483647, token: 'dead-owner', at: Date.now() }));
+    const stolen = await deployCommands({
+      rest,
+      payloads,
+      guildId: `deadlock:${Date.now()}`,
+      lockFile: deadLock,
+      force: true,
+    });
+    is(stolen.skipped, false);
+    is(fs.existsSync(deadLock), false);
+
     // A one-time 429 waits and retries, and a long wait raises one alert.
     let attempts = 0;
     let waitAlerts = 0;
@@ -162,12 +208,7 @@ export async function testCommandDeploy() {
       get: async () => [],
       put: async () => {
         attempts += 1;
-        if (attempts === 1) {
-          const error = new Error('rate limited');
-          error.status = 429;
-          error.rawError = { retry_after: 0.05 };
-          throw error;
-        }
+        if (attempts === 1) throw rateLimited(0.05);
       },
     };
     const retried = await deployCommands({
@@ -184,6 +225,35 @@ export async function testCommandDeploy() {
     is(retried.skipped, false);
     is(attempts, 2);
     is(waitAlerts, 1);
+
+    // When both the read and the write wait, staff still get one alert.
+    let getCalls = 0;
+    let writeCalls = 0;
+    let bothAlerts = 0;
+    const bothRest = {
+      get: async () => {
+        getCalls += 1;
+        if (getCalls === 1) throw rateLimited(0.05);
+        return [];
+      },
+      put: async () => {
+        writeCalls += 1;
+        if (writeCalls === 1) throw rateLimited(0.05);
+      },
+    };
+    const both = await deployCommands({
+      rest: bothRest,
+      payloads,
+      guildId: `both:${Date.now()}`,
+      lockFile,
+      force: true,
+      longWaitAlertMs: 100,
+      onLongWait: () => {
+        bothAlerts += 1;
+      },
+    });
+    is(both.skipped, false);
+    is(bothAlerts, 1);
 
     // A slow Discord call hits the timeout instead of hanging the deploy.
     let slowFailed = false;

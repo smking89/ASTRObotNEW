@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { restoreServerBackup } from '../src/services/server-backup.js';
+import { listServerBackups, loadServerBackup, restoreServerBackup } from '../src/services/server-backup.js';
 
 /**
  * Offline test for the restore order and its settings write.
@@ -35,7 +38,29 @@ export async function testServerBackup() {
   // A restore outside a server is refused before any work starts.
   await assert.rejects(() => restoreServerBackup(null, backup), /inside a server/);
 
-  return 3;
+  // Backup files: newest first, and a bad file is refused by name.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'astrobot-backup-'));
+  try {
+    const file = { format: 'astrobot-server-backup', version: 1, structure: { channels: [], roles: [], categories: [] } };
+    fs.writeFileSync(path.join(dir, 'SRV-20260101-000000.json'), JSON.stringify(file));
+    fs.writeFileSync(path.join(dir, 'SRV-20260102-000000.json'), JSON.stringify(file));
+    fs.writeFileSync(path.join(dir, 'SRV-bad.json'), '{"format":"nope"}');
+
+    assert.deepEqual(listServerBackups('g', dir), ['SRV-20260102-000000', 'SRV-20260101-000000']);
+    assert.equal(loadServerBackup('g', 'latest', dir).id, 'SRV-20260102-000000');
+
+    let badFile = false;
+    try {
+      loadServerBackup('g', 'SRV-bad', dir);
+    } catch (error) {
+      badFile = /not an AstroBot server backup/.test(error.message);
+    }
+    assert.ok(badFile);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  return 8;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

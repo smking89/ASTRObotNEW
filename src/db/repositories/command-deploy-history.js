@@ -1,4 +1,5 @@
 import { getDb } from '../index.js';
+import { env } from '../../config/env.js';
 
 /** Deploy history: when, where, by whom and which command fields changed. */
 
@@ -22,12 +23,16 @@ export function saveDeployHistory({
   count = 0,
   now = Date.now(),
 }) {
-  getDb()
-    .prepare(
-      `INSERT INTO command_deploy_history (scope, guild_id, actor_id, source, changed_fields, command_count, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(String(scope), guildId, actorId, String(source), JSON.stringify(changes ?? []), Number(count), now);
+  const db = getDb();
+  if (env.retentionDays > 0) {
+    db.prepare('DELETE FROM command_deploy_history WHERE created_at < ?').run(
+      now - env.retentionDays * 24 * 3_600_000,
+    );
+  }
+  db.prepare(
+    `INSERT INTO command_deploy_history (scope, guild_id, actor_id, source, changed_fields, command_count, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(String(scope), guildId, actorId, String(source), JSON.stringify(changes ?? []), Number(count), now);
 }
 
 export function listDeployHistory(scope, limit = 10) {
