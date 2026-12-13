@@ -2,6 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { HUB_ADMIN_DESTINATIONS, HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 
 const optionsFor = (entries) =>
@@ -81,7 +82,15 @@ export function staffHubPayload() {
         button({ id: customId('openpanel-admin', 'config'), label: 'Config', emoji: '⚙️' }),
         button({ id: customId('openpanel-admin', 'mod'), label: 'Moderation', emoji: '🔨' }),
       ),
-      row(button({ id: customId('pprofile', 'lookup'), label: 'Player lookup', emoji: '🔎' })),
+      row(
+        button({
+          id: customId('openpanel-admin', 'setup-wizard'),
+          label: 'Setup wizard',
+          emoji: icon('hub'),
+          style: ButtonStyle.Success,
+        }),
+        button({ id: customId('pprofile', 'lookup'), label: 'Player lookup', emoji: '🔎' }),
+      ),
     ],
   };
 }

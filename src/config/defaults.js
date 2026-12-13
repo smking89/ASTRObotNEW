@@ -9,6 +9,14 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   access: {
     staffRoleIds: [],
     adminRoleIds: [],
+    // The staff ladder from the setup wizard: co-owner, head admin, admin,
+    // mod, support. Every list except co-owner also needs a Discord role.
+    headAdminRoleIds: [],
+    modRoleIds: [],
+    supportRoleIds: [],
+    // The member who added the bot, found in the audit log. The wizard shows
+    // the name for the record; the guild owner is the one with owner access.
+    inviterId: null,
     restrictedRoleIds: [],
     // When true, Administrator alone no longer satisfies the restricted tier.
     strictRestricted: false,

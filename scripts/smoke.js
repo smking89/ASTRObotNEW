@@ -2144,6 +2144,22 @@ async function main() {
     smokeDetail,
   );
 
+  await okAsync('every staff panel button targets a panel the staff gate allows', async () => {
+    const { STAFF_PANELS } = await import('../src/components/panel-open-admin.js');
+    const panels = new Set();
+    const buttons = [];
+    for (const file of readdirSync('src/panels')) {
+      if (!file.endsWith('.js')) continue;
+      const text = readBadgeFile(`src/panels/${file}`, 'utf8');
+      for (const match of text.matchAll(/\bid: '([a-z0-9-]+)'/g)) panels.add(match[1]);
+      for (const match of text.matchAll(/customId\(\s*'openpanel-admin',\s*'([a-z0-9-]+)'/g)) {
+        buttons.push([file, match[1]]);
+      }
+    }
+    const offenders = buttons.filter(([, id]) => !STAFF_PANELS.has(id) || !panels.has(id));
+    if (offenders.length) throw new Error(offenders.map(([file, id]) => `${file}:${id}`).join(' '));
+  });
+
   await okAsync('every preset ships a read-only bot-updates channel', async () => {
     const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
     const { UPDATE_CHANNEL } = await import('../src/services/changelog-service.js');
@@ -3131,6 +3147,17 @@ async function main() {
     'quick-config': [{ preview: 'balanced' }],
     plan: [{ transferPicker: true }],
     'streak-admin': [{ day: '3', tab: 'access' }],
+    'setup-wizard': [
+      { step: '2' },
+      { step: '3' },
+      { step: '3', tier: 'mod' },
+      { step: '4' },
+      { step: '5' },
+      { step: '6' },
+      { step: '7' },
+      { step: '8' },
+      { step: '9' },
+    ],
   };
 
   for (const [id, panel] of registry.panels) {

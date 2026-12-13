@@ -16,6 +16,7 @@ import { testUcordSurfaces } from './test-ucord-surfaces.js';
 import { testUndoPanels } from './test-undo-panels.js';
 import { testUcordAutomations } from './test-ucord-automations.js';
 import { testLoginStreak } from './test-login-streak.js';
+import { testSetupWizard } from './test-setup-wizard.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -163,6 +164,7 @@ async function main() {
     ['UCORD surfaces', testUcordSurfaces],
     ['UCORD automations', testUcordAutomations],
     ['Login streak', testLoginStreak],
+    ['Setup wizard', testSetupWizard],
     ['Undo panels', testUndoPanels],
   ]) {
     try {

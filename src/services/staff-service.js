@@ -57,7 +57,18 @@ export async function publishRecruitment(client, guild, officialGuildId, channel
 export const STAFF_ROLE_PATTERN = /\b(owner|admin|administrator|moderator|mod|staff|support|manager|producer|stream team)\b/i;
 
 export function staffRoleIds(guildId) {
-  return new Set((getGuildSettings(guildId).access?.staffRoleIds ?? []).map(String));
+  const settings = getGuildSettings(guildId);
+  const access = settings.access ?? {};
+  return new Set(
+    [
+      ...(access.staffRoleIds ?? []),
+      ...(access.adminRoleIds ?? []),
+      ...(access.headAdminRoleIds ?? []),
+      ...(access.modRoleIds ?? []),
+      ...(access.supportRoleIds ?? []),
+      ...(settings.staff?.coOwnerRoleIds ?? []),
+    ].map(String),
+  );
 }
 
 export function isStaffMember(member, guildId) {

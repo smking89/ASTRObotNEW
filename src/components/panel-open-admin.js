@@ -29,6 +29,8 @@ export const STAFF_PANELS = new Set([
   'owner-hub',
   'mod-hub',
   'astro-hub',
+  'server',
+  'setup-wizard',
 ]);
 
 export default {

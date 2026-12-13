@@ -103,12 +103,21 @@ export function resolveGrants({ member, guild = null, guildConfig, inTeam = fals
   const staffBit = memberHasPermission(member, PermissionFlagsBits.ModerateMembers);
   const adminBit = memberHasPermission(member, PermissionFlagsBits.Administrator);
 
-  if (staffBit || intersects(access.staffRoleIds)) {
+  // The staff ladder: co-owner and head admin sit above admin, mod and
+  // support sit at the staff tier.
+  const coOwnerRoles = guildConfig?.staff?.coOwnerRoleIds ?? [];
+  const headAdminRoles = access.headAdminRoleIds ?? [];
+  const modRoles = access.modRoleIds ?? [];
+  const supportRoles = access.supportRoleIds ?? [];
+  const isCoOwner = intersects(coOwnerRoles);
+  const isHeadAdmin = intersects(headAdminRoles);
+
+  if (staffBit || isCoOwner || intersects(access.staffRoleIds) || intersects(modRoles) || intersects(supportRoles)) {
     grants.add(ACCESS.TEAM);
     grants.add(ACCESS.STAFF);
   }
 
-  if (adminBit || intersects(access.adminRoleIds)) {
+  if (adminBit || isCoOwner || intersects(access.adminRoleIds) || intersects(headAdminRoles)) {
     grants.add(ACCESS.TEAM);
     grants.add(ACCESS.STAFF);
     grants.add(ACCESS.ADMIN);
@@ -117,8 +126,10 @@ export function resolveGrants({ member, guild = null, guildConfig, inTeam = fals
   // "Restricted" is for specifically authorized roles. Administrators pass by
   // default because Administrator is Discord's absolute guild permission; a guild
   // can demand an explicit restricted role with access.strictRestricted = true.
+  // Head admin keeps the restricted tier even when a guild asks for an
+  // explicit restricted role: that is the one power it has over Admin.
   const restrictedByRole = intersects(access.restrictedRoleIds);
-  if (restrictedByRole || (grants.has(ACCESS.ADMIN) && !access.strictRestricted)) {
+  if (restrictedByRole || isHeadAdmin || (grants.has(ACCESS.ADMIN) && !access.strictRestricted)) {
     grants.add(ACCESS.RESTRICTED);
   }
 
