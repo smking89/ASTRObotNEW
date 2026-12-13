@@ -27,6 +27,9 @@ export default {
     const config = settings.streak ?? DEFAULT_GUILD_SETTINGS.streak;
     const rewards = config.rewards ?? DEFAULT_GUILD_SETTINGS.streak.rewards;
     const day = Math.min(7, Math.max(1, Number(params.day) || 1));
+    // A dropdown takes a full row, so the claim requirements sit on a second
+    // screen. Both screens keep the chosen day.
+    const tab = params.tab === 'access' ? 'access' : 'main';
     const reward = rewards[day - 1] ?? {};
     const badge = config.badgeId ? listBadges(ctx.guildId).find((entry) => entry.id === config.badgeId) : null;
 
@@ -69,60 +72,76 @@ export default {
     });
 
     const badges = listBadges(ctx.guildId);
-    const controls = [
-      row(
-        stringSelect({
-          id: customId('streakcfg', 'day'),
-          placeholder: 'Choose a day to edit',
-          options: DAYS.map((entry) => ({
-            label: `Day ${entry}`,
-            value: String(entry),
-            description: truncate(describeReward(rewards[entry - 1]), 100),
-            default: entry === day,
-          })),
-        }),
-        button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: icon('clock') }),
-      ),
-      row(
-        button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: '🪙' }),
-        button({ id: customId('streakcfg', 'kit', String(day)), label: 'Kit', emoji: '🎒' }),
-        button({ id: customId('streakcfg', 'roleclear', String(day)), label: 'Clear role', emoji: '🎭' }),
-        button({ id: customId('streakcfg', 'minlevel'), label: 'Requirement', emoji: '🔒' }),
-        button({
-          id: customId('streakcfg', 'toggle'),
-          label: config.enabled === false ? 'Turn on' : 'Turn off',
-          emoji: '⚡',
-          style: config.enabled === false ? ButtonStyle.Success : ButtonStyle.Secondary,
-        }),
-      ),
-      row(
-        roleSelect({
-          id: customId('streakcfg', 'dayrole', String(day)),
-          placeholder: `Optional role reward for day ${day}`,
-        }),
-      ),
-      row(
-        roleSelect({
-          id: customId('streakcfg', 'reqrole'),
-          placeholder: config.requiredRoleId ? 'Change the role needed to claim' : 'Optional: role needed to claim',
-        }),
-      ),
-      row(
-        stringSelect({
-          id: customId('streakcfg', 'badge'),
-          placeholder: config.badgeId ? 'Change the streak badge' : 'Optional: badge for a 7 day streak',
-          options: [
-            { label: 'No badge', value: 'none', default: !config.badgeId },
-            ...badges.slice(0, 24).map((entry) => ({
-              label: truncate(entry.label, 100),
-              value: entry.id,
-              description: truncate(entry.requirement ?? 'Badge', 100),
-              default: entry.id === config.badgeId,
-            })),
-          ],
-        }),
-      ),
-    ];
+    const controls =
+      tab === 'access'
+        ? [
+            row(
+              roleSelect({
+                id: customId('streakcfg', 'reqrole', String(day)),
+                placeholder: config.requiredRoleId ? 'Change the role needed to claim' : 'Optional: role needed to claim',
+              }),
+            ),
+            navRow({
+              showRefresh: false,
+              extra: [
+                button({ id: customId('streakcfg', 'minlevel'), label: 'Requirement', emoji: '🔒' }),
+                button({ id: customId('streakcfg', 'tab', 'main', String(day)), label: 'Rewards', emoji: '🎁' }),
+              ],
+            }),
+          ]
+        : [
+            row(
+              stringSelect({
+                id: customId('streakcfg', 'day'),
+                placeholder: 'Choose a day to edit',
+                options: DAYS.map((entry) => ({
+                  label: `Day ${entry}`,
+                  value: String(entry),
+                  description: truncate(describeReward(rewards[entry - 1]), 100),
+                  default: entry === day,
+                })),
+              }),
+            ),
+            row(
+              button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: '🪙' }),
+              button({ id: customId('streakcfg', 'kit', String(day)), label: 'Kit', emoji: '🎒' }),
+              button({ id: customId('streakcfg', 'roleclear', String(day)), label: 'Clear role', emoji: '🎭' }),
+              button({
+                id: customId('streakcfg', 'toggle'),
+                label: config.enabled === false ? 'Turn on' : 'Turn off',
+                emoji: '⚡',
+                style: config.enabled === false ? ButtonStyle.Success : ButtonStyle.Secondary,
+              }),
+              button({ id: customId('streakcfg', 'tab', 'access', String(day)), label: 'Access', emoji: '🔒' }),
+            ),
+            row(
+              roleSelect({
+                id: customId('streakcfg', 'dayrole', String(day)),
+                placeholder: `Optional role reward for day ${day}`,
+              }),
+            ),
+            row(
+              stringSelect({
+                id: customId('streakcfg', 'badge', String(day)),
+                placeholder: config.badgeId ? 'Change the streak badge' : 'Optional: badge for a 7 day streak',
+                options: [
+                  { label: 'No badge', value: 'none', default: !config.badgeId },
+                  ...badges.slice(0, 24).map((entry) => ({
+                    label: truncate(entry.label, 100),
+                    value: entry.id,
+                    description: truncate(entry.requirement ?? 'Badge', 100),
+                    default: entry.id === config.badgeId,
+                  })),
+                ],
+              }),
+            ),
+            navRow({
+              backPanel: 'admin-hub',
+              extra: [
+                button({ id: customId('openpanel-admin', 'login-streak'), label: 'Login streak', emoji: icon('clock') }),
+              ],
+            }),
+          ];
 
     return { embeds: [embed], components: controls };
   },

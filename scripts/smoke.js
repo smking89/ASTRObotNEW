@@ -3123,20 +3123,34 @@ async function main() {
     if (!rejected) throw new Error('invalid emoji was accepted');
   });
 
+  // A panel can add rows or a select menu only in a second state. Render those
+  // states too, so a select mixed with a button cannot slip past the check.
+  const PANEL_PARAM_VARIANTS = {
+    automations: [{ rule: 'killstreak' }],
+    'login-streak': [{ days: '7', tab: 'extras' }],
+    'quick-config': [{ preview: 'balanced' }],
+    plan: [{ transferPicker: true }],
+    'streak-admin': [{ day: '3', tab: 'access' }],
+  };
+
   for (const [id, panel] of registry.panels) {
-    await okAsync(`panel ${id} renders`, async () => {
-      const ctx = makeCtx();
-      // The developer panel has its own guild guard, so render it in its guild.
-      if (id === 'dev') ctx.guildId = env.discord.devGuildId;
-      const payload = await panel.render({ ctx, params: {} });
-      if (!payload || !Array.isArray(payload.embeds) || payload.embeds.length === 0) {
-        throw new Error('no embed returned');
-      }
-      const issues = payloadLimitIssues(payload, `panel ${id}`);
-      if (issues.length > 0) throw new Error(issues.join('; '));
-      const leaks = rawIdLeaks(payload);
-      if (leaks.length > 0) throw new Error(`raw Discord id(s) in panel ${id}: ${leaks.join(', ')}`);
-    });
+    const variants = [{}, ...(PANEL_PARAM_VARIANTS[id] ?? [])];
+    for (const [index, params] of variants.entries()) {
+      const label = index === 0 ? `panel ${id} renders` : `panel ${id} renders with ${JSON.stringify(params)}`;
+      await okAsync(label, async () => {
+        const ctx = makeCtx();
+        // The developer panel has its own guild guard, so render it in its guild.
+        if (id === 'dev') ctx.guildId = env.discord.devGuildId;
+        const payload = await panel.render({ ctx, params });
+        if (!payload || !Array.isArray(payload.embeds) || payload.embeds.length === 0) {
+          throw new Error('no embed returned');
+        }
+        const issues = payloadLimitIssues(payload, `panel ${id} ${JSON.stringify(params)}`);
+        if (issues.length > 0) throw new Error(issues.join('; '));
+        const leaks = rawIdLeaks(payload);
+        if (leaks.length > 0) throw new Error(`raw Discord id(s) in panel ${id}: ${leaks.join(', ')}`);
+      });
+    }
   }
 
   for (const sectionId of Object.keys(CONFIG_SECTIONS)) {

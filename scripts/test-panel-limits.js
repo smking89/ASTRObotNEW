@@ -93,6 +93,22 @@ export async function testPanelLimits() {
     'row count was not reported',
   );
 
+  // A select menu must be alone in its row, even when the row has room.
+  const mixedRow = {
+    components: [
+      {
+        components: [
+          { type: 3, custom_id: 'ab:test:select', options: [{ label: 'A', value: 'a' }] },
+          { type: 2, label: 'Go', custom_id: 'ab:test:go' },
+        ],
+      },
+    ],
+  };
+  ok(
+    payloadLimitIssues(mixedRow).some((issue) => issue.includes('alone in its row')),
+    'a select mixed with a button was not reported',
+  );
+
   const tooMuchText = {
     embeds: [{ description: 'd'.repeat(4096), fields: Array.from({ length: 6 }, () => ({ name: 'n', value: 'v'.repeat(1024) })) }],
   };

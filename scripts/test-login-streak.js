@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { initDatabase, closeDatabase } from '../src/db/index.js';
+import { initDatabase, closeDatabase, getDb } from '../src/db/index.js';
 import { getGuildSettings, saveGuildSettings } from '../src/db/repositories/guilds.js';
 import { closeSession, openSession } from '../src/db/repositories/sessions.js';
-import { countLoginStreakRewards } from '../src/db/repositories/login-streak.js';
+import { countLoginStreakRewards, countPendingLoginStreakRewards } from '../src/db/repositories/login-streak.js';
 import { listBadges } from '../src/services/badge-service.js';
 import {
   dayKey,
@@ -12,10 +12,16 @@ import {
   loginStreakState,
   minutesOnDay,
   normalizeLoginMilestones,
+  retryLoginStreakGrants,
 } from '../src/services/login-streak-service.js';
 import loginPanel from '../src/panels/login-streak.js';
 import loginComponent from '../src/components/login-streak.js';
 import claimPanel from '../src/panels/claim.js';
+import streakAdminPanel from '../src/panels/streak-admin.js';
+import { payloadLimitIssues } from '../src/ui/limits.js';
+import { balances } from '../src/services/economy-service.js';
+import { provideKit } from '../src/services/kit-service.js';
+import { listItems } from '../src/db/repositories/inventory.js';
 
 /**
  * Offline checks for the login streak.
@@ -126,6 +132,81 @@ export async function testLoginStreak() {
   const withMember = await grantLoginStreakRewards({ guildId: GUILD, userId: 'role-user', member, now: NOW, config });
   is(withMember.granted.length, 1, 'the role reward did not pay once the member was known');
 
+  // --- retry failed grants -----------------------------------------------
+  const RETRY_NOW = NOW + 2 * 60_000;
+  const RETRY_LATER = RETRY_NOW + 2 * 60_000;
+  const RETRY_LAST = RETRY_LATER + 2 * 60_000;
+  for (let offset = 0; offset < 7; offset += 1) playDay(GUILD, 'retry-user', 'RetryPlayer', offset, 60);
+  const economy = getGuildSettings(GUILD).economy;
+  saveGuildSettings(
+    GUILD,
+    { economy: { ...economy, minted: true, mintSources: { ...economy.mintSources, daily: false } } },
+    { actorId: 'admin' },
+  );
+  const failed = await grantLoginStreakRewards({ guildId: GUILD, userId: 'retry-user', member, now: NOW, config });
+  is(failed.granted.length, 1, 'the milestone was not claimed when one part failed');
+  ok(failed.granted[0].pending.includes('currency'), 'the failed currency part was not kept for a retry');
+  is(countPendingLoginStreakRewards(GUILD), 1, 'the failed grant is not counted');
+
+  // A retry while the source is still off keeps the part pending.
+  const stillOff = await retryLoginStreakGrants(null, { guildId: GUILD, now: RETRY_NOW });
+  is(stillOff.length, 1, 'the failed grant was not picked up for a retry');
+  ok(stillOff[0].pending.includes('currency'), 'a retry paid while the source was off');
+
+  // Turn the source back on: the retry pays the missing part only.
+  saveGuildSettings(
+    GUILD,
+    {
+      economy: {
+        ...getGuildSettings(GUILD).economy,
+        mintSources: { ...getGuildSettings(GUILD).economy.mintSources, daily: true },
+      },
+    },
+    { actorId: 'admin' },
+  );
+  const retried = await retryLoginStreakGrants(null, { guildId: GUILD, now: RETRY_LATER });
+  is(retried.length, 1, 'the failed grant was not retried');
+  ok(retried[0].delivered.includes('currency'), 'the retry did not pay the currency');
+  is(retried[0].pending.length, 0, 'the retry left a part pending');
+  is(countPendingLoginStreakRewards(GUILD), 0, 'the retry did not close the grant');
+  is((await retryLoginStreakGrants(null, { guildId: GUILD, now: RETRY_LATER })).length, 0, 'a closed grant was retried again');
+
+  // A role that Discord refused waits for the member, then pays on a retry.
+  for (let offset = 0; offset < 7; offset += 1) playDay(GUILD, 'role-retry', 'RoleRetry', offset, 60);
+  const badMember = {
+    roles: { cache: { has: () => false }, add: async () => { throw new Error('missing permissions'); } },
+  };
+  const roleFailed = await grantLoginStreakRewards({ guildId: GUILD, userId: 'role-retry', member: badMember, now: NOW, config });
+  ok(roleFailed.granted[0].pending.includes('role'), 'a failed role was not kept for a retry');
+  const noMemberRetry = await retryLoginStreakGrants(null, { guildId: GUILD, now: RETRY_LATER });
+  ok(noMemberRetry[0].pending.includes('role'), 'a role retry ran without the member');
+  const fakeClient = { guilds: { cache: new Map([[GUILD, { members: { fetch: async () => member } }]]) } };
+  const roleRetried = await retryLoginStreakGrants(fakeClient, { guildId: GUILD, now: RETRY_LAST });
+  ok(roleRetried[0].delivered.includes('role'), 'the role retry did not add the role');
+  is(roleRetried[0].pending.length, 0, 'the role retry left a part pending');
+
+  // --- safe retries --------------------------------------------------------
+  // A crash can leave a paid part unrecorded. The payment key must stop the
+  // next retry from paying the same part again.
+  const beforeSafe = balances(GUILD, 'retry-user').wallet;
+  getDb()
+    .prepare(
+      "UPDATE login_streak_rewards SET delivered = '[]', pending = '[\"currency\"]', completed_at = NULL WHERE guild_id = ? AND user_id = ?",
+    )
+    .run(GUILD, 'retry-user');
+  const safeClient = { guilds: { cache: new Map([[GUILD, { members: { fetch: async () => member } }]]) } };
+  const safe = await retryLoginStreakGrants(safeClient, { guildId: GUILD, now: RETRY_LAST + 2 * 60_000 });
+  is(safe.length, 1, 'the simulated crash row was not retried');
+  is(balances(GUILD, 'retry-user').wallet, beforeSafe, 'a retry paid the same currency twice');
+  ok(safe[0].delivered.includes('currency'), 'the safe retry did not mark the paid currency as done');
+  is(safe[0].pending.length, 0, 'the safe retry left a part pending');
+
+  // A free kit with the same key is added once, not twice.
+  await provideKit({ guildId: GUILD, userId: 'kit-safe', kit: { name: 'SafeKit', price: 0 }, dedupeKey: 'test-kit-safe' });
+  await provideKit({ guildId: GUILD, userId: 'kit-safe', kit: { name: 'SafeKit', price: 0 }, dedupeKey: 'test-kit-safe' });
+  const safeKit = listItems(GUILD, 'kit-safe').find((item) => item.item_key === 'kit:SafeKit');
+  is(safeKit?.quantity, 1, 'a repeated free kit was added twice');
+
   // --- settings cleaning -------------------------------------------------
   is(
     normalizeLoginMilestones([{ days: 14 }, { days: 7 }, { days: 7 }, { days: 0 }, { days: 500 }]).map((entry) => entry.days),
@@ -139,7 +220,20 @@ export async function testLoginStreak() {
   ok(panelText.includes('Login streak'), 'the panel title is missing');
   ok(panelText.includes('30 min'), 'the panel does not show the time per day');
   ok(panelText.includes('login-streak:minutes'), 'the panel has no time button');
-  ok(panelText.includes('login-streak:currency'), 'the panel has no currency menu');
+  ok(panelText.includes('login-streak:tab'), 'the panel has no role and badge tab');
+  ok(panelText.includes('Retry failed grants'), 'the panel has no retry button');
+  ok(panelText.includes('login-streak:retry'), 'the retry button has no action');
+  is(payloadLimitIssues(panel, 'login streak'), [], 'the login streak panel breaks a Discord limit');
+
+  const extrasPanel = await loginPanel.render({
+    ctx: { guildId: GUILD, guild: { id: GUILD } },
+    params: { days: 7, tab: 'extras' },
+  });
+  const extrasText = JSON.stringify(extrasPanel);
+  ok(extrasText.includes('login-streak:currency'), 'the reward screen has no currency menu');
+  ok(extrasText.includes('login-streak:role'), 'the reward screen has no role menu');
+  ok(extrasText.includes('login-streak:badge'), 'the reward screen has no badge menu');
+  is(payloadLimitIssues(extrasPanel, 'login streak extras'), [], 'the reward screen breaks a Discord limit');
 
   const ctx = {
     guildId: GUILD,
@@ -178,6 +272,23 @@ export async function testLoginStreak() {
     { streak: { ...getGuildSettings(GUILD).streak, login: { ...getGuildSettings(GUILD).streak.login, enabled: true } } },
     { actorId: 'admin' },
   );
+  const accessPanel = await streakAdminPanel.render({
+    ctx: { guildId: GUILD, guild: { id: GUILD } },
+    params: { day: 3, tab: 'access' },
+  });
+  const accessText = JSON.stringify(accessPanel);
+  ok(accessText.includes('streakcfg:reqrole'), 'the access screen has no required role picker');
+  ok(accessText.includes('streakcfg:minlevel'), 'the access screen has no level button');
+  is(payloadLimitIssues(accessPanel, 'streak admin access'), [], 'the access screen breaks a Discord limit');
+  is(
+    payloadLimitIssues(
+      await streakAdminPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } }, params: { day: 3 } }),
+      'streak admin rewards',
+    ),
+    [],
+    'the rewards screen breaks a Discord limit',
+  );
+
   const claim = await claimPanel.render({
     ctx: { guildId: GUILD, userId: USER, guild: { id: GUILD }, member: null },
     params: {},

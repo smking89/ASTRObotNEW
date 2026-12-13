@@ -5,6 +5,7 @@ import { env } from '../src/config/env.js';
 import { DEFAULT_GUILD_SETTINGS } from '../src/config/defaults.js';
 import { deepMerge } from '../src/utils/object.js';
 import { automationChannelState, automationConfig, UCORD_AUTOMATION_RULES } from '../src/services/ucord-automations.js';
+import { loginStreakConfig } from '../src/services/login-streak-service.js';
 
 /**
  * Read-only UCORD check for a live bot.
@@ -132,6 +133,75 @@ for (const rule of UCORD_AUTOMATION_RULES) {
   if (state?.enabled && problem === 'silent') {
     console.log('    ⚠ No channel: this rule cannot post. Pick one in /server panel → Automations.');
   }
+}
+
+console.log('\nLogin streak (as the staff Login streak panel shows it)');
+const streak = loginStreakConfig(settings);
+console.log(`  ${streak.enabled ? 'on ' : 'off'}  a day needs ${streak.minutesPerDay} min on the server`);
+for (const entry of streak.milestones) {
+  const reward =
+    [
+      entry.amount > 0 ? `${entry.amount} ${entry.currency || 'coins'}` : null,
+      entry.kit ? `kit ${entry.kit}` : null,
+      entry.roleId ? 'role' : null,
+      entry.badgeId ? 'badge' : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'nothing set';
+  console.log(`  ${String(entry.days).padStart(3)} days  ${reward}`);
+}
+
+const parseList = (value) => {
+  try {
+    const list = JSON.parse(value ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+let grants = 0;
+let pendingGrants = 0;
+let newestGrant = null;
+let recentGrants = [];
+try {
+  const row = db
+    .prepare('SELECT COUNT(*) AS c, MAX(granted_at) AS at FROM login_streak_rewards WHERE guild_id = ?')
+    .get(guildId);
+  grants = Number(row?.c ?? 0);
+  newestGrant = row?.at ?? null;
+  pendingGrants = Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM login_streak_rewards WHERE guild_id = ? AND completed_at IS NULL AND pending != '[]'",
+      )
+      .get(guildId)?.c ?? 0,
+  );
+  recentGrants = db
+    .prepare(
+      `SELECT user_id, milestone, granted_at, delivered, pending
+         FROM login_streak_rewards WHERE guild_id = ? ORDER BY granted_at DESC LIMIT 5`,
+    )
+    .all(guildId);
+} catch {
+  // An older database has no retry columns yet.
+}
+console.log(`  Grants stored: ${grants}${newestGrant ? ` · newest ${age(newestGrant)}` : ''}`);
+console.log(
+  pendingGrants
+    ? `  ⚠ ${pendingGrants} grant(s) wait for a retry. The bot retries every 5 minutes.`
+    : '  No failed grant is waiting.',
+);
+for (const row of recentGrants) {
+  const paid = parseList(row.delivered).join(', ') || 'none';
+  const waiting = parseList(row.pending).join(', ');
+  // The console line shows the in-game name, not a raw Discord id.
+  const gamertag = db
+    .prepare('SELECT gamertag FROM player_sessions WHERE guild_id = ? AND user_id = ? ORDER BY started_at DESC LIMIT 1')
+    .get(guildId, row.user_id)?.gamertag;
+  const who = gamertag ?? 'unlinked player';
+  console.log(
+    `  ${String(row.milestone).padStart(3)} days  ${who}  ${age(row.granted_at)}  paid ${paid}${waiting ? `  waiting ${waiting}` : ''}`,
+  );
 }
 
 console.log('\nLast 5 UCORD events');

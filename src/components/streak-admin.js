@@ -16,7 +16,13 @@ export default {
     const settings = getGuildSettings(ctx.guildId);
     const config = { ...(settings.streak ?? {}) };
     const rewards = [...(config.rewards ?? DEFAULT_GUILD_SETTINGS.streak.rewards)];
-    const day = Math.min(7, Math.max(1, Number(action === 'day' ? ctx.values?.[0] : dayArg) || 1));
+    // The screen tab carries the day as its third argument.
+    const dayValue = action === 'tab' ? ctx.args[2] : action === 'day' ? ctx.values?.[0] : dayArg;
+    const day = Math.min(7, Math.max(1, Number(dayValue) || 1));
+
+    if (action === 'tab') {
+      return ctx.panel('streak-admin', { day, tab: ctx.args[1] === 'access' ? 'access' : 'main' });
+    }
 
     const save = (patch) => saveGuildSettings(ctx.guildId, { streak: { ...config, ...patch } }, { actorId: ctx.userId });
     const setReward = (patch) => save({ rewards: rewards.map((entry, index) => (index === day - 1 ? { ...entry, ...patch } : entry)) });
@@ -56,7 +62,7 @@ export default {
       }
       const level = Math.max(0, Math.min(1000, Number(ctx.option('level')) || 0));
       save({ minLevel: level });
-      return ctx.panel('streak-admin', { day });
+      return ctx.panel('streak-admin', { day, tab: 'access' });
     }
 
     if (action === 'coins') {
@@ -110,12 +116,12 @@ export default {
 
     if (action === 'reqrole') {
       save({ requiredRoleId: String(ctx.values?.[0] ?? '').trim() || null });
-      return ctx.panel('streak-admin', { day });
+      return ctx.panel('streak-admin', { day, tab: 'access' });
     }
 
     if (action === 'clearreq') {
       save({ requiredRoleId: null });
-      return ctx.panel('streak-admin', { day });
+      return ctx.panel('streak-admin', { day, tab: 'access' });
     }
 
     if (action === 'badge') {

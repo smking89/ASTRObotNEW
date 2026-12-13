@@ -6,16 +6,110 @@ import { getDb } from '../index.js';
  * The key is (guild, player, milestone, streak start). A player who reaches 7
  * days gets the 7 day reward once per run. A gap starts a new run, so the
  * reward can be earned again later.
+ *
+ * A grant stores the parts it paid (`delivered`) and the parts that failed
+ * (`pending`). A row is complete only when nothing is pending, so a failed
+ * part is paid by a later retry instead of being lost.
  */
 
-export function claimLoginStreakReward({ guildId, userId, milestone, streakStart, at = Date.now(), payload = {} }) {
+const MAX_ATTEMPTS = 5;
+
+export function claimLoginStreakReward({
+  guildId,
+  userId,
+  milestone,
+  streakStart,
+  at = Date.now(),
+  payload = {},
+  pending = [],
+}) {
   const info = getDb()
     .prepare(
-      `INSERT OR IGNORE INTO login_streak_rewards (guild_id, user_id, milestone, streak_start, granted_at, payload)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO login_streak_rewards
+         (guild_id, user_id, milestone, streak_start, granted_at, payload, pending)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(String(guildId), String(userId), Number(milestone), String(streakStart), Number(at) || Date.now(), JSON.stringify(payload));
+    .run(
+      String(guildId),
+      String(userId),
+      Number(milestone),
+      String(streakStart),
+      Number(at) || Date.now(),
+      JSON.stringify(payload),
+      JSON.stringify(Array.isArray(pending) ? pending : []),
+    );
   return Number(info.changes ?? 0) > 0;
+}
+
+/** Writes the outcome of one delivery attempt. */
+export function recordLoginStreakDelivery({
+  guildId,
+  userId,
+  milestone,
+  streakStart,
+  delivered = [],
+  pending = [],
+  at = Date.now(),
+}) {
+  const done = pending.length === 0;
+  const info = getDb()
+    .prepare(
+      `UPDATE login_streak_rewards
+          SET delivered = ?, pending = ?, attempts = attempts + 1, last_attempt_at = ?, completed_at = ?
+        WHERE guild_id = ? AND user_id = ? AND milestone = ? AND streak_start = ?`,
+    )
+    .run(
+      JSON.stringify(delivered),
+      JSON.stringify(pending),
+      Number(at) || Date.now(),
+      done ? Number(at) || Date.now() : null,
+      String(guildId),
+      String(userId),
+      Number(milestone),
+      String(streakStart),
+    );
+  return Number(info.changes ?? 0) > 0;
+}
+
+/**
+ * Rows with a part still to pay. A row waits at least a minute between
+ * attempts and stops after five, so a broken reward cannot loop forever.
+ */
+export function listPendingLoginStreakRewards(guildId, { now = Date.now(), limit = 25, maxAttempts = MAX_ATTEMPTS } = {}) {
+  return getDb()
+    .prepare(
+      `SELECT * FROM login_streak_rewards
+        WHERE guild_id = ? AND completed_at IS NULL AND pending != '[]'
+          AND attempts < ? AND (last_attempt_at IS NULL OR last_attempt_at <= ?)
+        ORDER BY granted_at ASC LIMIT ?`,
+    )
+    .all(
+      String(guildId),
+      Number(maxAttempts),
+      Number(now) - 60_000,
+      Math.max(1, Math.min(100, Number(limit) || 25)),
+    );
+}
+
+export function countPendingLoginStreakRewards(guildId) {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS count FROM login_streak_rewards
+        WHERE guild_id = ? AND completed_at IS NULL AND pending != '[]'`,
+    )
+    .get(String(guildId));
+  return Number(row?.count ?? 0);
+}
+
+/** Rows that used every attempt and still have a part to pay. */
+export function countStuckLoginStreakRewards(guildId, maxAttempts = MAX_ATTEMPTS) {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS count FROM login_streak_rewards
+        WHERE guild_id = ? AND completed_at IS NULL AND pending != '[]' AND attempts >= ?`,
+    )
+    .get(String(guildId), Number(maxAttempts));
+  return Number(row?.count ?? 0);
 }
 
 export function listLoginStreakRewards(guildId, userId, limit = 10) {

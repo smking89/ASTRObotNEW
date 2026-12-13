@@ -1,4 +1,6 @@
 import { runtime } from '../core/runtime.js';
+import { transaction } from '../db/index.js';
+import { claimRewardDeliveryKey, hasRewardDeliveryKey } from '../db/repositories/reward-delivery.js';
 import { addItem, consumeItem } from '../db/repositories/inventory.js';
 import { balances, credit, debit } from './economy-service.js';
 import { createLogger } from '../core/logger.js';
@@ -12,7 +14,11 @@ const log = createLogger('kits');
  * Delivers a registered kit: charges the price, records inventory and fires the
  * RCON command (queued as inventory when the server is offline).
  */
-export async function provideKit({ guildId, userId, kit, gamertag = null, connection = null }) {
+export async function provideKit({ guildId, userId, kit, gamertag = null, connection = null, dedupeKey = null }) {
+  // A retry after a crash finds the key and stops before any new work.
+  if (dedupeKey && hasRewardDeliveryKey(dedupeKey)) {
+    return { delivered: false, queued: false, duplicate: true };
+  }
   if (partnerKitExpired(kit)) throw new Error('The partnership for this kit has ended.');
   const remaining = partnerKitRemainingMinutes(guildId, userId, kit);
   if (remaining > 0) {
@@ -21,13 +27,27 @@ export async function provideKit({ guildId, userId, kit, gamertag = null, connec
 
   const price = Math.max(0, Number(kit.price) || 0);
 
-  if (price > 0) {
-    const account = balances(guildId, userId);
-    if (account.wallet < price) throw new Error('Insufficient funds for that kit.');
-    debit({ guildId, userId, amount: price, kind: 'kit_purchase' });
-  }
+  if (dedupeKey) {
+    // The key and the item commit together, so a crash cannot leave a paid key
+    // without the kit, or a second kit behind the same key.
+    transaction(() => {
+      if (!claimRewardDeliveryKey(dedupeKey)) throw new Error('This reward was already paid.');
+      if (price > 0) {
+        const account = balances(guildId, userId);
+        if (account.wallet < price) throw new Error('Insufficient funds for that kit.');
+        debit({ guildId, userId, amount: price, kind: 'kit_purchase' });
+      }
+      addItem({ guildId, userId, itemKey: `kit:${kit.name}`, quantity: 1, metadata: { price } });
+    });
+  } else {
+    if (price > 0) {
+      const account = balances(guildId, userId);
+      if (account.wallet < price) throw new Error('Insufficient funds for that kit.');
+      debit({ guildId, userId, amount: price, kind: 'kit_purchase' });
+    }
 
-  addItem({ guildId, userId, itemKey: `kit:${kit.name}`, quantity: 1, metadata: { price } });
+    addItem({ guildId, userId, itemKey: `kit:${kit.name}`, quantity: 1, metadata: { price } });
+  }
 
   // Console Edition gifts kits by in-game name, so a player without a link is
   // queued instead of being sent an id the server cannot resolve.

@@ -11,6 +11,9 @@ import { DISCORD_LIMITS } from '../config/constants.js';
 
 const json = (value) => (typeof value?.toJSON === 'function' ? value.toJSON() : value);
 
+/** String, user, role, mentionable and channel select components. */
+const SELECT_TYPE_IDS = new Set([3, 5, 6, 7, 8]);
+
 export function embedCharacterCount(embed) {
   return [
     embed.title,
@@ -66,6 +69,12 @@ export function payloadLimitIssues(payload, label = 'payload') {
     const components = actionRow.components ?? [];
     if (components.length > DISCORD_LIMITS.buttonsPerRowMax) {
       issues.push(`${label} row ${index + 1}: ${components.length} components (max ${DISCORD_LIMITS.buttonsPerRowMax}).`);
+    }
+    // A row holds up to 5 buttons, or exactly one select menu. A select with
+    // any other control in the same row is refused by Discord.
+    const selects = components.filter((component) => SELECT_TYPE_IDS.has(component.type));
+    if (selects.length > 0 && components.length > 1) {
+      issues.push(`${label} row ${index + 1}: a select menu must be alone in its row.`);
     }
     for (const component of components) {
       if (String(component.custom_id ?? '').length > DISCORD_LIMITS.customIdMax) {

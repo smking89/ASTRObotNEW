@@ -1,9 +1,14 @@
-import { getDb } from '../db/index.js';
+import { getDb, transaction } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
-import { claimLoginStreakReward } from '../db/repositories/login-streak.js';
+import {
+  claimLoginStreakReward,
+  listPendingLoginStreakRewards,
+  recordLoginStreakDelivery,
+} from '../db/repositories/login-streak.js';
 import { credit } from './economy-service.js';
 import { provideKit } from './kit-service.js';
 import { awardBadge } from './badge-service.js';
+import { claimRewardDeliveryKey } from '../db/repositories/reward-delivery.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('login-streak');
@@ -150,10 +155,97 @@ export function loginStreakState(guildId, userId, { now = Date.now(), config = n
   };
 }
 
+/** The parts a milestone pays, in a fixed order. */
+function milestoneParts(milestone) {
+  return [
+    milestone.amount > 0 ? 'currency' : null,
+    milestone.kit ? 'kit' : null,
+    milestone.roleId ? 'role' : null,
+    milestone.badgeId ? 'badge' : null,
+  ].filter(Boolean);
+}
+
+function parseParts(value) {
+  try {
+    const list = JSON.parse(value ?? '[]');
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Pays the parts of one milestone that are not done yet. A part that throws is
+ * kept in `pending`, so a later retry can pay it. A queued kit is not a
+ * failure: the player gets it when the server is online.
+ */
+async function deliverMilestoneParts({ guildId, userId, milestone, member, delivered = [], streakStart }) {
+  const done = new Set(delivered);
+  const pending = [];
+  // One key per grant part. A retry that finds the key knows the part was paid.
+  const partKey = (part) => `login-streak:${guildId}:${userId}:${milestone.days}:${streakStart}:${part}`;
+  const attempt = async (part, run) => {
+    if (done.has(part)) return;
+    try {
+      await run();
+      done.add(part);
+    } catch (error) {
+      log.warn(`login streak ${part} failed for ${userId}: ${error.message}`);
+      pending.push(part);
+    }
+  };
+
+  if (milestone.amount > 0) {
+    await attempt('currency', () => {
+      // The key and the payment commit together. A crash after the payment
+      // leaves the key, so the retry skips the part instead of paying again.
+      transaction(() => {
+        if (!claimRewardDeliveryKey(partKey('currency'))) return;
+        credit({
+          guildId,
+          userId,
+          amount: milestone.amount,
+          kind: 'daily_login_streak',
+          metadata: { milestone: milestone.days, currency: milestone.currency },
+        });
+      });
+    });
+  }
+  if (milestone.kit) {
+    await attempt('kit', async () => {
+      // provideKit claims the same key with the inventory item, so a repeated
+      // call cannot add a second kit or send the console command twice.
+      const result = await provideKit({
+        guildId,
+        userId,
+        kit: { name: milestone.kit, price: 0 },
+        dedupeKey: partKey('kit'),
+      });
+      if (result?.refused) throw new Error('The console refused the kit.');
+    });
+  }
+  if (milestone.roleId && !done.has('role')) {
+    if (!member) {
+      pending.push('role');
+    } else {
+      await attempt('role', async () => {
+        if (!member.roles.cache.has(milestone.roleId)) await member.roles.add(milestone.roleId);
+      });
+    }
+  }
+  if (milestone.badgeId) {
+    await attempt('badge', () => {
+      awardBadge({ guildId, userId, badgeId: milestone.badgeId });
+    });
+  }
+
+  return { delivered: [...done], pending };
+}
+
 /**
  * Grants every milestone the player has reached in this run. Each grant is
- * claimed first, so a repeated sweep cannot pay twice. A failed part is logged
- * and the rest still pays.
+ * claimed first, so a repeated sweep cannot pay twice. A failed part is kept
+ * on the row and paid by the retry sweep.
  */
 export async function grantLoginStreakRewards({ guildId, userId, member = null, now = Date.now(), config = null }) {
   const active = config ?? loginStreakConfig(getGuildSettings(guildId));
@@ -176,56 +268,89 @@ export async function grantLoginStreakRewards({ guildId, userId, member = null, 
         streakStart: state.streakStart,
         at: now,
         payload: milestone,
+        pending: milestoneParts(milestone),
       })
     ) {
       continue;
     }
 
-    const delivered = [];
-    if (milestone.amount > 0) {
-      try {
-        credit({
-          guildId,
-          userId,
-          amount: milestone.amount,
-          kind: 'daily_login_streak',
-          metadata: { milestone: milestone.days, currency: milestone.currency },
-        });
-        delivered.push('currency');
-      } catch (error) {
-        log.warn(`login streak currency failed for ${userId}: ${error.message}`);
-      }
-    }
-    if (milestone.kit) {
-      try {
-        await provideKit({ guildId, userId, kit: { name: milestone.kit, price: 0 } });
-        delivered.push('kit');
-      } catch (error) {
-        log.warn(`login streak kit failed for ${userId}: ${error.message}`);
-        delivered.push('kit queued');
-      }
-    }
-    if (milestone.roleId && member) {
-      try {
-        if (!member.roles.cache.has(milestone.roleId)) await member.roles.add(milestone.roleId);
-        delivered.push('role');
-      } catch (error) {
-        log.warn(`login streak role failed for ${userId}: ${error.message}`);
-      }
-    }
-    if (milestone.badgeId) {
-      try {
-        awardBadge({ guildId, userId, badgeId: milestone.badgeId });
-        delivered.push('badge');
-      } catch (error) {
-        log.warn(`login streak badge failed for ${userId}: ${error.message}`);
-      }
-    }
-
-    granted.push({ ...milestone, delivered });
+    const outcome = await deliverMilestoneParts({ guildId, userId, milestone, member, streakStart: state.streakStart });
+    recordLoginStreakDelivery({
+      guildId,
+      userId,
+      milestone: milestone.days,
+      streakStart: state.streakStart,
+      delivered: outcome.delivered,
+      pending: outcome.pending,
+      at: now,
+    });
+    granted.push({ ...milestone, delivered: outcome.delivered, pending: outcome.pending });
   }
 
   return { granted, state };
+}
+
+/**
+ * Pays the parts that failed on an earlier grant. A role part waits for the
+ * member. A row stops after five attempts, so a broken reward cannot loop.
+ */
+export async function retryLoginStreakGrants(client, { guildId = null, now = Date.now(), limit = 25 } = {}) {
+  const guildIds = guildId ? [String(guildId)] : [...(client?.guilds?.cache?.keys?.() ?? [])];
+  const results = [];
+
+  for (const id of guildIds) {
+    for (const row of listPendingLoginStreakRewards(id, { now, limit })) {
+      let milestone = null;
+      try {
+        milestone = normalizeLoginMilestone(JSON.parse(row.payload || '{}'));
+      } catch {
+        milestone = null;
+      }
+      if (!milestone?.days) {
+        // A row without a readable payload cannot be retried. Close it.
+        recordLoginStreakDelivery({
+          guildId: id,
+          userId: row.user_id,
+          milestone: row.milestone,
+          streakStart: row.streak_start,
+          delivered: parseParts(row.delivered),
+          pending: [],
+          at: now,
+        });
+        continue;
+      }
+
+      const deliveredParts = parseParts(row.delivered);
+      let member = null;
+      // A role that was not delivered needs the member, even when the stored
+      // pending list lost it (a crash can leave that list behind).
+      if (milestone.roleId && !deliveredParts.includes('role')) {
+        const guild = client?.guilds?.cache?.get?.(id) ?? (await client?.guilds?.fetch?.(id).catch(() => null));
+        member = await guild?.members?.fetch?.(row.user_id).catch(() => null);
+      }
+
+      const outcome = await deliverMilestoneParts({
+        guildId: id,
+        userId: row.user_id,
+        milestone,
+        member,
+        delivered: deliveredParts,
+        streakStart: row.streak_start,
+      });
+      recordLoginStreakDelivery({
+        guildId: id,
+        userId: row.user_id,
+        milestone: row.milestone,
+        streakStart: row.streak_start,
+        delivered: outcome.delivered,
+        pending: outcome.pending,
+        at: now,
+      });
+      results.push({ guildId: id, userId: row.user_id, milestone: row.milestone, ...outcome });
+    }
+  }
+
+  return results;
 }
 
 /**
@@ -267,6 +392,9 @@ export function startLoginStreakLoop(client, { intervalMs = 5 * 60_000 } = {}) {
     try {
       const granted = await runLoginStreakSweep(client);
       if (granted.length) log.info(`Login streak: ${granted.length} player(s) reached a milestone.`);
+      const retried = await retryLoginStreakGrants(client);
+      const fixed = retried.filter((entry) => entry.pending.length === 0).length;
+      if (fixed) log.info(`Login streak: ${fixed} failed grant(s) paid on retry.`);
     } catch (error) {
       log.error('Login streak sweep failed', error);
     } finally {

@@ -135,18 +135,6 @@ export default {
       ),
     );
 
-    const controls = [toggleRow, channelRow, testRow];
-    if (selected) {
-      controls.push(
-        row(
-          channelSelect({
-            id: customId('automations', 'channelsave', selected.id),
-            placeholder: `Channel for ${selected.label}`,
-          }),
-        ),
-      );
-    }
-
     const extra = selected
       ? [
           ...(selected.layers
@@ -176,7 +164,23 @@ export default {
         ]
       : [];
 
-    controls.push(navRow({ backPanel: 'server', extra }));
+    // A select menu must be alone in its row, and a message holds at most five
+    // rows. The rule buttons move to the navigation row, which leaves Refresh
+    // out: its three buttons plus Back and Close fit the five button limit.
+    const controls = [toggleRow, channelRow, testRow];
+    if (selected) {
+      controls.push(
+        row(
+          channelSelect({
+            id: customId('automations', 'channelsave', selected.id),
+            placeholder: `Channel for ${selected.label}`,
+          }),
+        ),
+      );
+      controls.push(navRow({ backPanel: 'server', showRefresh: false, extra }));
+    } else {
+      controls.push(navRow({ backPanel: 'server' }));
+    }
 
     return { embeds: [embed], components: controls };
   },

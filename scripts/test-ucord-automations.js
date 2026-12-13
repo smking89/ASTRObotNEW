@@ -16,6 +16,7 @@ import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import serverPanel from '../src/panels/server.js';
 import automationsPanel from '../src/panels/automations.js';
 import automationsComponent from '../src/components/automations.js';
+import { payloadLimitIssues } from '../src/ui/limits.js';
 
 /**
  * Offline checks for Phase 7 intel and Phase 8 automations.
@@ -265,6 +266,18 @@ export async function testUcordAutomations() {
   ok(panelText.includes('Automations & Alerts'), 'automations panel title is missing');
   ok(panelText.includes('automations:toggle'), 'automations panel has no toggle buttons');
   ok(panelText.includes('automations:test'), 'automations panel has no test buttons');
+
+  // Discord refuses a row with more than 5 controls or a message with more
+  // than 5 rows. Opening one rule adds a select and its own buttons.
+  const editing = await automationsPanel.render({
+    ctx: { guildId: GUILD, guild: { id: GUILD } },
+    params: { rule: 'killstreak' },
+  });
+  ok(editing.components.length <= 5, 'the automations panel has too many rows');
+  for (const actionRow of editing.components) {
+    ok(actionRow.components.length <= 5, 'an automations row has too many controls');
+  }
+  is(payloadLimitIssues(editing, 'automations killstreak'), [], 'the automations edit view breaks a Discord limit');
   ok(panelText.includes('Confirmed RCON sources only'), 'automations panel hides the source rule');
 
   const server = await serverPanel.render({ ctx: { guildId: GUILD, guild: { id: GUILD } } });
