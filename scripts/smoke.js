@@ -783,6 +783,13 @@ async function main() {
   const appliedWelcome = [...destination.channels.values()].find(
     (channel) => channel.name === 'welcome' && channel.type === ChannelType.GuildText,
   );
+  const appliedOrder = [...destination.channels.values()];
+  ok(
+    'server template keeps the copy channel order',
+    appliedOrder.findIndex((channel) => channel.type === ChannelType.GuildCategory) <
+      appliedOrder.findIndex((channel) => channel.name === 'welcome'),
+    appliedOrder.map((channel) => channel.name).join(', '),
+  );
   const memberOverwrite = appliedWelcome?.permissionOverwrites.cache.get('1477153831178473544');
   ok(
     'server template applies member overwrites',
@@ -790,6 +797,44 @@ async function main() {
       (BigInt(memberOverwrite.allow ?? 0) & PermissionFlagsBits.ViewChannel) === PermissionFlagsBits.ViewChannel,
     JSON.stringify({ found: Boolean(memberOverwrite), allow: String(memberOverwrite?.allow ?? '') }),
   );
+
+  // A member who left fails the edit, not a member fetch. The warning names the
+  // saved member, and the rest of the layout still applies.
+  await okAsync('a left member warns by name and needs no member fetch', async () => {
+    const ghost = makeTemplateGuild('Ghost Guild');
+    const createChannel = ghost.guild.channels.create;
+    ghost.guild.channels.create = async (options) => {
+      const channel = await createChannel(options);
+      const edit = channel.permissionOverwrites.edit;
+      channel.permissionOverwrites.edit = async (id, permissions, meta) => {
+        if (String(id) === '1477153831178473544') {
+          const error = new Error('Unknown Member');
+          error.code = 10007;
+          throw error;
+        }
+        return edit(id, permissions, meta);
+      };
+      return channel;
+    };
+    ghost.guild.members.fetch = async () => {
+      throw new Error('a member fetch is not needed');
+    };
+
+    const ghostPayload = {
+      ...captured,
+      channels: captured.channels.map((entry) => ({
+        ...entry,
+        overwrites: (entry.overwrites ?? []).map((overwrite) =>
+          overwrite.type === 'member' ? { ...overwrite, memberName: 'FormerPlayer' } : overwrite,
+        ),
+      })),
+    };
+    const ghostApply = await applyGuildTemplate(ghost.guild, ghostPayload);
+    if (ghostApply.channelsCreated !== 1) throw new Error(`channel was lost: ${JSON.stringify(ghostApply)}`);
+    if (!ghostApply.errors.some((line) => line.includes('FormerPlayer') && line.includes('no longer in the server'))) {
+      throw new Error(JSON.stringify(ghostApply.errors));
+    }
+  });
 
   await okAsync('template undo copy is claimed once and reopened after a failed undo', async () => {
     const guildId = 'smoke-rollback-guild';
@@ -819,6 +864,17 @@ async function main() {
     if (getTemplateRollback(guildId, saved.id)?.started_at !== null) throw new Error('a claim survived the boot release');
     if (getOpenTemplateRollback(guildId)?.id !== saved.id) throw new Error('the released copy is not offered');
 
+    // The confirmation page names the copy and never runs the undo itself.
+    const panel = await (
+      await import('../src/panels/templates.js')
+    ).default.render({
+      ctx: { guildId, guild: { id: guildId }, user: { id: 'smoke-admin' }, client: null },
+      params: { undo: saved.id },
+    });
+    const panelText = JSON.stringify(panel);
+    if (!panelText.includes('Confirm undo')) throw new Error('undo confirmation has no confirm button');
+    if (!panelText.includes(saved.id)) throw new Error('undo confirmation does not name the copy');
+
     // A used copy reads as used, is refused, and is never offered again.
     if (!markTemplateRollbackUsed(guildId, saved.id)) throw new Error('a copy could not be closed');
     if (undoState(getTemplateRollback(guildId, saved.id)) !== 'used') throw new Error('a closed copy does not read as used');
@@ -847,6 +903,18 @@ async function main() {
       expiredMessage = error.message;
     }
     if (!/24-hour/.test(expiredMessage)) throw new Error(`expired copy: ${expiredMessage || 'was accepted'}`);
+
+    // The restore path is the undo path with `allowExpired`: it claims the
+    // copy, rebuilds, and closes it once.
+    const restoreGuild = makeTemplateGuild('Restore Guild');
+    restoreGuild.guild.id = guildId;
+    // A wipe captures member roles, so the fake needs a member list.
+    restoreGuild.guild.members.fetch = async () =>
+      new Map([['template-bot', { id: 'template-bot', user: { bot: true }, roles: { cache: new Map() } }]]);
+    const restored = await undoTemplateRollback(restoreGuild.guild, expired.id, { allowExpired: true });
+    if (restored.undoClosed !== true) throw new Error('the restored copy stayed open');
+    if (restored.channelsCreated !== 1) throw new Error(`restore created ${restored.channelsCreated} channels`);
+    if (undoState(getTemplateRollback(guildId, expired.id)) !== 'used') throw new Error('the restored copy is not used');
 
     // An unknown id is refused, with no guild lookup.
     let missingMessage = '';

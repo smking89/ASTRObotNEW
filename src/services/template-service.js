@@ -630,13 +630,15 @@ export function rollbackIsOpen(record, now = Date.now()) {
  * The undo is a normal apply of the saved copy, so it wipes and rebuilds in
  * the same way and writes its own result. It does not save another undo copy.
  */
-export async function undoTemplateRollback(guild, rollbackId, { actorId = null } = {}) {
+export async function undoTemplateRollback(guild, rollbackId, { actorId = null, allowExpired = false } = {}) {
   if (!guild?.id) throw new ValidationError('This command must be used inside a server.');
   const record = getTemplateRollback(guild.id, rollbackId);
   if (!record || !record.payload) throw new ValidationError('That undo copy is gone.');
   const state = undoState(record);
   if (state === 'used') throw new ValidationError('This undo was already used.');
-  if (state === 'expired') throw new ValidationError('The 24-hour undo window has passed.');
+  // An expired copy is a restore point, not an undo. Only the explicit
+  // restore command passes `allowExpired`.
+  if (state === 'expired' && !allowExpired) throw new ValidationError('The 24-hour undo window has passed.');
   if (state === 'running') throw new ValidationError('An undo for this copy is already running. Wait a minute and try again.');
 
   // Claim the copy before the apply. The update is atomic, so a double click
@@ -654,12 +656,13 @@ export async function undoTemplateRollback(guild, rollbackId, { actorId = null }
       wipe: true,
       captureRollback: false,
     });
-    if (!markTemplateRollbackUsed(guild.id, record.id)) {
+    const closed = markTemplateRollbackUsed(guild.id, record.id);
+    if (!closed) {
       // The layout is back, but the copy stayed open. Never hide this: a later
       // click would wipe and rebuild the same layout again.
       log.warn(`Undo copy ${record.id} stayed open after a successful rebuild.`);
     }
-    return result;
+    return { ...result, undoClosed: closed };
   } catch (error) {
     // Release the claim, so a failed undo can be tried again.
     clearTemplateRollbackStart(guild.id, record.id);
@@ -794,8 +797,17 @@ function serializeOverwrites(channel, roleById, guildId) {
       const allow = bits(overwrite.allow);
       const deny = bits(overwrite.deny);
       if (overwrite.type === OverwriteType.Member) {
-        // A member has no stable name, so the user id is the only key.
-        return { type: 'member', userId: String(overwrite.id), allow, deny };
+        // A member has no stable name, so the user id is the only key. The
+        // display name is kept only for a readable warning later.
+        return {
+          type: 'member',
+          userId: String(overwrite.id),
+          // Cached only. A member list fetch for every overwrite would slow a
+          // large apply; the saved name is just a readable warning.
+          memberName: channel.guild?.members?.cache?.get?.(overwrite.id)?.displayName ?? null,
+          allow,
+          deny,
+        };
       }
       const role = roleById.get(overwrite.id);
       const name = overwrite.id === guildId ? '@everyone' : role?.name;
@@ -813,6 +825,7 @@ function resolveOverwrites(entries, roleMap, guildId) {
         result.push({
           id: String(entry.userId),
           type: OverwriteType.Member,
+          memberName: entry.memberName ?? null,
           allow: BigInt(entry.allow ?? 0),
           deny: BigInt(entry.deny ?? 0),
         });
@@ -839,21 +852,33 @@ function resolveOverwrites(entries, roleMap, guildId) {
   return result;
 }
 
+/** Discord's "Unknown Member" code: the user is no longer in the server. */
+const UNKNOWN_MEMBER = 10007;
+
 /**
  * Writes member overwrites after the channel exists. A member who left the
  * server must never stop the channel from being created.
+ *
+ * The edit is the check. A failed edit for a left member says so with the saved
+ * name, so the apply never fetches the member list first.
  */
 async function applyMemberOverwrites(channel, resolved, { reason, label, errors }) {
   for (const overwrite of resolved.filter((entry) => entry.type === OverwriteType.Member)) {
-    await channel.permissionOverwrites
-      .edit(
+    try {
+      await channel.permissionOverwrites.edit(
         overwrite.id,
         {
           ...(overwrite.allow ? { allow: overwrite.allow } : {}),
           ...(overwrite.deny ? { deny: overwrite.deny } : {}),
         },
         { reason },
-      )
-      .catch((error) => errors.push(`member permissions ${label}: ${error.message}`));
+      );
+    } catch (error) {
+      const left = Number(error?.code) === UNKNOWN_MEMBER || /unknown member/i.test(String(error?.message ?? ''));
+      const reasonText = left
+        ? `${overwrite.memberName ?? 'a former member'} is no longer in the server`
+        : error.message;
+      errors.push(`member permissions ${label}: ${reasonText}`);
+    }
   }
 }

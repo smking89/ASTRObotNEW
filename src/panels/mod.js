@@ -5,6 +5,8 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
+import { getLink } from '../db/repositories/links.js';
+import { playerCombatLine } from '../services/ucord-read-model.js';
 
 /** /mod opens this panel: punishment tracking, active cases and log routing. */
 export default {
@@ -17,13 +19,7 @@ export default {
     const staff = staffCaseStats(ctx.guildId, Date.now() - 30 * 86_400_000);
     const appeals = appealQueue(ctx.guildId, 10);
 
-    const embed = buildEmbed({
-      title: '🔨 Moderation',
-      color: COLORS.warning,
-      description: targetId
-        ? `Active punishments for <@${targetId}>.`
-        : 'Active punishment tracking, case history and log routing.',
-      fields: [
+    const fields = [
         {
           name: 'Recent cases',
           value:
@@ -62,7 +58,39 @@ export default {
         },
         { name: 'Log channel', value: settings.channels.modLog ? `<#${settings.channels.modLog}>` : 'Not configured', inline: true },
         { name: 'Jail', value: 'Use `/mod jail` from the panel actions', inline: true },
-      ],
+    ];
+
+    // Verified RCON history for the inspected player, by gamertag, never by id.
+    if (targetId) {
+      try {
+        const link = getLink(ctx.guildId, targetId);
+        if (link?.gamertag) {
+          const combat = playerCombatLine(ctx.guildId, link.gamertag);
+          fields.push({
+            name: `Verified RCON activity · ${truncate(link.gamertag, 60)}`,
+            value: [
+              `Wipe: ${combat.wipeKills} kills · ${combat.wipeDeaths} deaths · K/D ${combat.wipeKd} · streak ${combat.streak}`,
+              `Lifetime: ${combat.lifetimeKills} kills · ${combat.lifetimeDeaths} deaths · K/D ${combat.lifetimeKd}`,
+              combat.wipes ? `Earlier wipes: ${combat.previousKills} kills in ${combat.wipes} wipe(s)` : null,
+            ]
+              .filter(Boolean)
+              .join('\n')
+              .slice(0, 1024),
+            inline: false,
+          });
+        }
+      } catch {
+        // A player with no link or no events simply gets no extra field.
+      }
+    }
+
+    const embed = buildEmbed({
+      title: '🔨 Moderation',
+      color: COLORS.warning,
+      description: targetId
+        ? `Active punishments for <@${targetId}>.`
+        : 'Active punishment tracking, case history and log routing.',
+      fields,
       footer: 'Punishments are written to the case database',
     });
 

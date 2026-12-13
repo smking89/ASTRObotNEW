@@ -8,6 +8,7 @@ import { hubPayload, staffHubPayload } from '../panels/hub.js';
 import { supportPayload } from '../panels/support.js';
 import { invitePayload } from '../config/invite.js';
 import playerProfilePanel from '../panels/player-profile.js';
+import { deletePostedPanel, getPostedPanel, savePostedPanel } from '../db/repositories/posted-panels.js';
 
 /**
  * Builds and posts the interactive panels a template wants in place.
@@ -371,9 +372,58 @@ export function findPanelChannel(guild, channelName, channelIds = new Map()) {
  * carries buttons. Missing Read Message History is treated as "unknown" so a
  * repair never spams a duplicate panel it simply cannot see.
  */
+/** The state of one message that carries this panel marker. */
+function describeMessage(message, definition) {
+  const components = message.components;
+  const count = Number(components?.size ?? components?.length ?? 0);
+  const footer = String(message.embeds?.[0]?.footer?.text ?? '');
+  const stale = Boolean(definition.revision && !footer.includes(`v${definition.revision}`));
+  return { found: true, hasButtons: count > 0, stale, message };
+}
+
+const guildIdOf = (channel) => channel.guildId ?? channel.guild?.id ?? null;
+
+/** Remembers the card this deploy posted or repaired. */
+function rememberPanel(guildId, channel, message, definition) {
+  if (!guildId || !message?.id || !channel?.id) return;
+  try {
+    savePostedPanel({ guildId, marker: definition.marker, channelId: channel.id, messageId: message.id });
+  } catch {
+    // A storage fault must not fail the deploy; the history scan still works.
+  }
+}
+
 export async function inspectPanelMessage(channel, definition) {
   if (!isPostable(channel)) return { found: false, hasButtons: false, unknown: false };
   if (typeof channel.messages?.fetch !== 'function') return { found: false, hasButtons: false, unknown: true };
+
+  // Prefer the remembered card: one fetch instead of reading 50 messages. A
+  // missing card is forgotten here, so the scan below can find it again.
+  const guildId = guildIdOf(channel);
+  if (guildId) {
+    let stored = null;
+    try {
+      stored = getPostedPanel(guildId, definition.marker);
+    } catch {
+      // An older database may not have the table yet: scan as before.
+      stored = null;
+    }
+    if (stored && String(stored.channel_id) === String(channel.id)) {
+      let storedMessage = null;
+      try {
+        storedMessage = await channel.messages.fetch(String(stored.message_id));
+      } catch {
+        storedMessage = null;
+      }
+      const storedFooter = String(storedMessage?.embeds?.[0]?.footer?.text ?? '');
+      if (storedMessage && storedFooter.includes(definition.marker)) return describeMessage(storedMessage, definition);
+      try {
+        deletePostedPanel(guildId, definition.marker);
+      } catch {
+        // Same as above: the scan is still correct without the table.
+      }
+    }
+  }
 
   let recent;
   try {
@@ -393,12 +443,7 @@ export async function inspectPanelMessage(channel, definition) {
         String(entry.embeds?.[0]?.footer?.text ?? '').includes(definition.marker),
     ) ?? null;
   if (!message) return { found: false, hasButtons: false, unknown: false, stale: false };
-
-  const components = message.components;
-  const count = Number(components?.size ?? components?.length ?? 0);
-  const footer = String(message.embeds?.[0]?.footer?.text ?? '');
-  const stale = Boolean(definition.revision && !footer.includes(`v${definition.revision}`));
-  return { found: true, hasButtons: count > 0, stale, message };
+  return describeMessage(message, definition);
 }
 
 /**
@@ -420,6 +465,7 @@ export async function refreshPanelCards({ guild } = {}) {
     if (!state.found || !state.message) continue;
     try {
       await state.message.edit({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+      rememberPanel(guild.id, channel, state.message, definition);
       refreshed += 1;
     } catch {
       // A locked or deleted card must not stop the sweep.
@@ -460,10 +506,12 @@ export async function deployTemplatePanels({ guild, template, channelIds = new M
     try {
       if (state.found && state.message) {
         await state.message.edit({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+        rememberPanel(guild.id, channel, state.message, definition);
         repaired += 1;
         posted.push(`${entry.type} → <#${channel.id}> (buttons restored)`);
       } else if (!state.unknown) {
-        await channel.send({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+        const sent = await channel.send({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+        rememberPanel(guild.id, channel, sent, definition);
         posted.push(`${entry.type} → <#${channel.id}>`);
       }
     } catch (error) {

@@ -22,17 +22,83 @@ export default {
 
     // Undo is a wipe and rebuild, so it always shows a named confirmation page
     // first. A stale button on an old panel lands here too.
-    const pendingUndo = params.undo ? getTemplateRollback(ctx.guildId, String(params.undo)) : null;
-    const pendingState = params.undo ? undoState(pendingUndo) : null;
+    const undoId = params.undo ? String(params.undo) : null;
+    const restoreId = params.restore ? String(params.restore) : null;
+    const pendingUndo = undoId || restoreId ? getTemplateRollback(ctx.guildId, undoId ?? restoreId) : null;
+    // A null record still has a state: `missing`.
+    const pendingState = undoId || restoreId ? undoState(pendingUndo) : null;
+    const confirmRestore = Boolean(restoreId) && pendingState === 'expired';
+
+    // An old copy is still a restore point after the 24-hour window. It needs a
+    // second, explicit press. Used and missing copies are never offered.
+    if (pendingUndo && pendingState === 'expired') {
+      const copy = pendingUndo.payload ?? {};
+      const savedAt = Math.floor(Number(pendingUndo.created_at) / 1000);
+      return {
+        embeds: [
+          buildEmbed({
+            title: confirmRestore ? '⚠️ Restore this old copy?' : 'Old undo copy',
+            color: COLORS.warning,
+            description: confirmRestore
+              ? [
+                  `This restores **${truncate(pendingUndo.name ?? 'the saved layout', 80)}** from <t:${savedAt}:f>.`,
+                  '',
+                  'It deletes every channel, category and role the bot can remove, then rebuilds that layout. **Channel messages are lost.**',
+                  'The 24-hour window has passed. This is a restore, not an undo.',
+                  'Nothing has run yet. Press **Restore old copy** to start.',
+                ].join('\n')
+              : [
+                  `This copy is **${truncate(pendingUndo.name ?? 'the saved layout', 80)}**, saved <t:${savedAt}:R>.`,
+                  '',
+                  'The 24-hour undo window has passed, so it is no longer an undo.',
+                  'You can still use it as a restore point, but that wipes the server and **channel messages are lost**.',
+                  'Press **Restore this old copy** to see the final step.',
+                ].join('\n'),
+            fields: [
+              { name: 'Copy', value: `\`${pendingUndo.id}\``, inline: true },
+              { name: 'Saved', value: `<t:${savedAt}:f>`, inline: true },
+              {
+                name: 'Layout',
+                value: `${copy.channels?.length ?? 0} channels · ${copy.categories?.length ?? 0} categories · ${copy.roles?.length ?? 0} roles`,
+                inline: true,
+              },
+            ],
+            footer: 'Old copies are kept for 7 days',
+          }),
+        ],
+        components: [
+          row(
+            confirmRestore
+              ? button({
+                  id: customId('templates', 'restore-confirm', pendingUndo.id),
+                  label: 'Restore old copy',
+                  emoji: '⚠️',
+                  style: ButtonStyle.Danger,
+                })
+              : button({
+                  id: customId('templates', 'restore', pendingUndo.id),
+                  label: 'Restore this old copy',
+                  style: ButtonStyle.Danger,
+                }),
+            button({
+              id: customId('templates', 'undo-cancel', pendingUndo.id),
+              label: 'Keep current layout',
+              style: ButtonStyle.Secondary,
+            }),
+          ),
+        ],
+        files: [],
+      };
+    }
+
     if (pendingState && pendingState !== 'open') {
       // A stale confirm page must say why it cannot run, not show the panel.
       const notice = {
         missing: 'That undo copy is gone. Nothing changed.',
         used: 'That undo was already used. Nothing changed.',
-        expired: 'That undo copy expired. The 24-hour window has passed.',
         running: 'An undo is already running for this copy. Wait a minute, then try again.',
       }[pendingState];
-      params = { ...params, undo: null, notice };
+      params = { ...params, undo: null, restore: null, notice };
     }
     if (pendingUndo && pendingState === 'open') {
       const copy = pendingUndo.payload ?? {};
@@ -157,11 +223,13 @@ export default {
     // after a refresh, and after the apply deletes the panel channel.
     const rollback = getOpenTemplateRollback(ctx.guildId);
     if (rollbackIsOpen(rollback)) {
+      const minutes = Math.max(0, Math.floor((Date.now() - Number(rollback.created_at)) / 60_000));
+      const age = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
       controls.push(
         row(
           button({
             id: customId('templates', 'undo', rollback.id),
-            label: 'Undo last apply',
+            label: `Undo apply (${age} old)`,
             emoji: '↩️',
             style: ButtonStyle.Primary,
           }),

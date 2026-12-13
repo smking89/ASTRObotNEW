@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { RCON_EVENT_MAP, UCORD_EVENT_TYPES } from '../config/ucord.js';
+import { applyUcordStats } from './ucord-player-stats.js';
+import { handleUcordRewards } from './ucord-rewards.js';
+import { createLogger } from '../core/logger.js';
 import {
   countUcordEvents,
   insertUcordEvent,
@@ -18,6 +21,7 @@ import {
  * An unknown source or event type is refused, not guessed.
  */
 
+const log = createLogger('ucord');
 const SOURCES = new Set(['rcon_line', 'rcon_poll', 'provider_api', 'inferred']);
 const MAX_FUTURE_MS = 5 * 60_000;
 const DAY_MS = 24 * 3_600_000;
@@ -104,9 +108,39 @@ export function normalizeUcordEvent(input, { now = Date.now() } = {}) {
   return { ok: true, event };
 }
 
+/**
+ * Post-insert pipeline for one new confirmed row: stats first, then rewards.
+ * Each step is guarded, because a stat or reward fault must never block the
+ * RCON reader or the killfeed. Rewards are async and are not awaited.
+ */
+export function processUcordEvent(event, options = {}) {
+  let stats = null;
+  try {
+    stats = applyUcordStats(event);
+  } catch (error) {
+    log.warn(`stats failed for ${event?.type}: ${error.message}`);
+  }
+
+  let rewards = null;
+  try {
+    const pending = handleUcordRewards(event, options);
+    if (pending && typeof pending.then === 'function') {
+      pending.catch((error) => log.warn(`rewards failed for ${event?.type}: ${error.message}`));
+    } else {
+      rewards = pending;
+    }
+  } catch (error) {
+    log.warn(`rewards failed for ${event?.type}: ${error.message}`);
+  }
+
+  return { stats, rewards };
+}
+
 /** Stores a normalized event. A repeated event id is ignored. */
-export function recordUcordEvent(event) {
-  return insertUcordEvent(event);
+export function recordUcordEvent(event, options = {}) {
+  const stored = insertUcordEvent(event);
+  if (stored) processUcordEvent(event, options);
+  return stored;
 }
 
 /**
@@ -115,7 +149,7 @@ export function recordUcordEvent(event) {
  * Chat and zone lines are not stored: chat is private, and the zone markers are
  * commands for the booth and portal features, not intelligence.
  */
-export function recordTelemetryEvent(server, raw) {
+export function recordTelemetryEvent(server, raw, options = {}) {
   const mapping = RCON_EVENT_MAP[raw?.kind];
   if (!mapping) return { stored: false, reason: 'event type is not mapped' };
 
@@ -145,7 +179,7 @@ export function recordTelemetryEvent(server, raw) {
   });
   if (!normalized.ok) return { stored: false, reason: normalized.reason };
 
-  return { stored: recordUcordEvent(normalized.event), reason: null, event: normalized.event };
+  return { stored: recordUcordEvent(normalized.event, options), reason: null, event: normalized.event };
 }
 
 /** Small read model for staff panels. */

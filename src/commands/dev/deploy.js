@@ -27,8 +27,12 @@ export default {
         ...listDeployHistory('global', 5),
       ].sort((a, b) => Number(b.created_at) - Number(a.created_at));
       const lines = rows.slice(0, 12).map((row) => {
-        const changed = row.changes?.length
-          ? ` · changed: ${row.changes.map((change) => `/${change.name} (${change.fields.join(', ')})`).join(', ')}`
+        // Short rows only: a big deploy used to list every field of every
+        // command and could fill the whole card.
+        const changes = row.changes ?? [];
+        const names = changes.slice(0, 3).map((change) => `/${change.name}`).join(', ');
+        const changed = changes.length
+          ? ` · ${changes.length} changed${names ? ` (${names}${changes.length > 3 ? ', …' : ''})` : ''}`
           : '';
         const actor = row.actor_id ? `<@${row.actor_id}>` : 'unknown';
         const scope = row.scope === 'global' ? 'global' : 'this server';
@@ -57,9 +61,10 @@ export default {
         actorId: ctx.userId,
         source: 'command',
       });
-      // Show every changed command. The embed cap only applies to huge trees.
+      // Show a short list, not every field of every changed command.
+      const names = (result.changes ?? []).slice(0, 5).map((change) => `/${change.name}`);
       const detail = result.changes?.length
-        ? ` Changed: ${result.changes.map((change) => `/${change.name} (${change.fields.join(', ')})`).join(', ')}.`
+        ? ` Changed ${result.changes.length}: ${names.join(', ')}${result.changes.length > 5 ? ', …' : ''}.`
         : '';
       await ctx.edit({
         embeds: [

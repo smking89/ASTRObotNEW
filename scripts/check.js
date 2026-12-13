@@ -10,6 +10,10 @@ import { STAFF_PANELS } from '../src/components/panel-open-admin.js';
 import { DEV_PANELS } from '../src/components/panel-open-dev.js';
 import { testCommandDeploy } from './test-command-deploy.js';
 import { testPanelLimits } from './test-panel-limits.js';
+import { testUcordStats } from './test-ucord-stats.js';
+import { testUcordRewards } from './test-ucord-rewards.js';
+import { testUcordSurfaces } from './test-ucord-surfaces.js';
+import { testUndoPanels } from './test-undo-panels.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -149,6 +153,20 @@ async function main() {
     logger.info('Panel limit test passed.');
   } catch (error) {
     errors.push(`Panel limit test: ${error.message}`);
+  }
+
+  for (const [name, test] of [
+    ['UCORD stats', testUcordStats],
+    ['UCORD rewards', testUcordRewards],
+    ['UCORD surfaces', testUcordSurfaces],
+    ['Undo panels', testUndoPanels],
+  ]) {
+    try {
+      const count = await test();
+      logger.info(`${name} test passed (${count} checks).`);
+    } catch (error) {
+      errors.push(`${name} test: ${error.message}`);
+    }
   }
 
   for (const [id, panel] of panels) {

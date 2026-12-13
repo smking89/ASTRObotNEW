@@ -10,12 +10,22 @@ import {
   undoTemplateRollback,
 } from '../services/template-service.js';
 import { getPresetTemplate } from '../config/server-templates.js';
+import { sendStaffAlert } from '../services/staff-alerts.js';
 import { loadTemplateDraft, resetTemplateDraft } from '../services/template-builder.js';
 import { modal, customId } from '../ui/components.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { guildPlan, planHasFeature } from '../services/plan-service.js';
+
+/** The layout is back, but its copy stayed open: a second click would rebuild it again. */
+async function alertOpenCopy(ctx, title) {
+  await sendStaffAlert(ctx.client, {
+    title,
+    description:
+      'The layout is back, but its undo copy is still open. A second click would rebuild it again. Restart the bot or ask a developer to close the copy.',
+  }).catch(() => null);
+}
 
 /**
  * Shows the result on the templates panel. A wipe can delete the channel that
@@ -198,10 +208,50 @@ export default {
       return ctx.panel('templates', { notice: 'Undo cancelled. The server was not changed.' });
     }
 
+    if (action === 'restore') {
+      // Only an expired copy may be used as a restore point.
+      const record = getTemplateRollback(ctx.guildId, templateId);
+      if (!record) throw new ValidationError('That undo copy is gone.');
+      if (undoState(record) !== 'expired') {
+        throw new ValidationError('Only an expired undo copy can be restored this way.');
+      }
+      return ctx.panel('templates', { restore: record.id });
+    }
+
+    if (action === 'restore-confirm') {
+      const record = getTemplateRollback(ctx.guildId, templateId);
+      if (!record) throw new ValidationError('That undo copy is gone.');
+      if (undoState(record) !== 'expired') {
+        throw new ValidationError('Only an expired undo copy can be restored this way.');
+      }
+      await ctx.deferUpdate();
+
+      // One path for undo and restore: the same claim, wipe and rebuild. Only
+      // the expiry rule differs, so a stale restore page cannot skip the claim.
+      const result = await undoTemplateRollback(ctx.guild, record.id, {
+        actorId: ctx.userId,
+        allowExpired: true,
+      });
+      if (result.undoClosed === false) await alertOpenCopy(ctx, 'Restore copy stayed open');
+
+      const notice = [
+        'Restored an old undo copy. Its 24-hour undo window had passed, so this used it as a restore point.',
+        result.wiped
+          ? `Deleted ${result.wiped.channelsDeleted} channel(s) and ${result.wiped.rolesDeleted} role(s) first.`
+          : null,
+        `Created ${result.rolesCreated} role(s), updated ${result.rolesUpdated ?? 0} role(s), ${result.categoriesCreated} category(s) and ${result.channelsCreated} channel(s).`,
+        result.errors.length ? `Warnings: ${result.errors.slice(0, 5).join('; ')}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return showTemplateResult(ctx, '🕰️ Old layout restored', { notice });
+    }
+
     if (action === 'undo-confirm') {
       // Rebuild can take longer than Discord's three-second window.
       await ctx.deferUpdate();
       const result = await undoTemplateRollback(ctx.guild, templateId, { actorId: ctx.userId });
+      if (result.undoClosed === false) await alertOpenCopy(ctx, 'Undo copy stayed open');
       const notice = [
         'Restored the channels and roles from before the last template apply. Shop kits and staff access stay as they are.',
         result.wiped

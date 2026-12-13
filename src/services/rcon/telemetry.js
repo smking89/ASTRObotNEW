@@ -42,7 +42,7 @@ export class TelemetryRouter {
     // UCORD keeps one normalized copy of every verified console event. It must
     // never break the live telemetry path, so a storage fault is logged only.
     try {
-      const saved = recordTelemetryEvent(server, event);
+      const saved = recordTelemetryEvent(server, event, { client: this.client });
       if (!saved.stored && saved.reason && event.kind !== 'chat') {
         log.debug(`UCORD did not store ${event.kind}: ${saved.reason}`);
       }

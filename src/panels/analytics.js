@@ -6,6 +6,7 @@ import { PermissionError } from '../core/errors.js';
 import { canViewAnalytics } from '../services/analytics-access.js';
 import { collectAnalytics, insightsFor, TIMEFRAMES, timeframeInfo, viewInfo, VIEWS } from '../services/analytics-insights.js';
 import { renderAnalyticsCard } from '../services/analytics-image.js';
+import { verifiedActivitySummary } from '../services/ucord-read-model.js';
 
 const format = (value) => Number(value || 0).toLocaleString('en-US');
 const pct = (value) => `${Math.max(0, Math.round(Number(value) || 0))}%`;
@@ -209,6 +210,25 @@ export default {
     const data = collectAnalytics({ guildId: ctx.guildId, timeframe });
     const label = viewInfo(view).label;
     const body = viewFields(data, view, info.label);
+
+    // Verified RCON only. A broken or empty table adds nothing to the card.
+    try {
+      const verified = verifiedActivitySummary(ctx.guildId);
+      if (verified.allTime.total > 0) {
+        body.push({
+          name: 'Verified RCON activity · 7 days',
+          value: [
+            `${format(verified.kills)} PvP kills · ${format(verified.deaths)} deaths · ${format(verified.sessions)} sessions`,
+            `${format(verified.raidEvents)} raid alerts · ${format(verified.worldEvents)} world events · ${format(verified.adminEvents)} admin actions`,
+            `All time: ${format(verified.allTime.total)} confirmed events`,
+          ]
+            .join('\n')
+            .slice(0, 1024),
+        });
+      }
+    } catch {
+      // Analytics must render even when UCORD has no data yet.
+    }
 
     const embed = buildEmbed({
       title: `📊 Server Intelligence · ${label}`,
