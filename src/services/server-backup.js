@@ -83,14 +83,23 @@ export function loadServerBackup(guildId, id = 'latest') {
   }
 }
 
-/** Rebuilds structure first, then writes the saved settings back. */
-export async function restoreServerBackup(guild, backup, { actorId = null } = {}) {
+/**
+ * Rebuilds structure first, then writes the saved settings back.
+ *
+ * The two steps are injectable so the offline test can check the order without
+ * deleting a real channel.
+ */
+export async function restoreServerBackup(
+  guild,
+  backup,
+  { actorId = null, restore = restoreStructure, importConfig = importGuild } = {},
+) {
   if (!guild?.id) throw new ValidationError('This action must be used inside a server.');
 
-  const structure = await restoreStructure(guild, backup.structure, {
+  const structure = await restore(guild, backup.structure, {
     reason: `Server backup restore by ${actorId ?? 'staff'}`,
   });
-  importGuild(
+  importConfig(
     guild.id,
     { format: 'astrobot-config', settings: backup.settings },
     { actorId },

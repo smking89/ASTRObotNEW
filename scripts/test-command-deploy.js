@@ -4,9 +4,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { initDatabase } from '../src/db/index.js';
+import { listDeployHistory } from '../src/db/repositories/command-deploy-history.js';
 import { commandPayloads, deployCommands } from '../src/services/command-deploy.js';
+import { deployToGuilds } from '../src/services/startup-deploy.js';
 
-/** Offline test for the command hash, live comparison and lock file. */
+const checks = { n: 0 };
+const is = (actual, expected) => {
+  assert.deepEqual(actual, expected);
+  checks.n += 1;
+};
+const truthy = (value) => {
+  assert.ok(value);
+  checks.n += 1;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Offline test for the hash, live comparison, lock, retry and guild queue. */
 export async function testCommandDeploy() {
   // No-op when check or smoke already opened the database.
   initDatabase({ path: ':memory:' });
@@ -18,57 +31,70 @@ export async function testCommandDeploy() {
   const live = [{ name: 'preview', description: 'Show a preview', options: [] }];
   let puts = 0;
 
+  // The PUT replaces the live list, like Discord does.
   const rest = {
-    get: async () => live,
-    put: async () => {
+    get: async () => live.map((command) => ({ ...command })),
+    put: async (_route, { body }) => {
       puts += 1;
+      live.length = 0;
+      live.push(...body.map((command) => ({ ...command })));
     },
   };
 
   const run = () => deployCommands({ rest, payloads, guildId: scope, lockFile });
+  // Every wait inside the service is unref'd, so this test needs its own handle
+  // to stay alive while a lock wait, retry or timeout is pending.
+  const keepAlive = setInterval(() => {}, 1000);
 
   try {
     // No saved hash: deploy once.
     const first = await run();
-    assert.equal(first.skipped, false);
-    assert.equal(first.hashMatches, false);
-    assert.equal(puts, 1);
+    is(first.skipped, false);
+    is(first.hashMatches, false);
+    is(puts, 1);
+
+    // History row: scope, source, and an empty change list on the first send.
+    const history = listDeployHistory(`guild:${scope}`, 5);
+    is(history.length, 1);
+    is(history[0].source, 'startup');
+    is(history[0].command_count, 1);
+    is(history[0].changes, []);
 
     // Same hash and same live commands: skip.
     const second = await run();
-    assert.equal(second.skipped, true);
-    assert.equal(puts, 1);
+    is(second.skipped, true);
+    is(puts, 1);
 
     // Same hash, but Discord lost the command: deploy again.
     live.length = 0;
     const third = await run();
-    assert.equal(third.skipped, false);
-    assert.deepEqual(third.missing, ['preview']);
-    assert.equal(puts, 2);
+    is(third.skipped, false);
+    is(third.missing, ['preview']);
+    is(puts, 2);
 
     // Same hash, command restored but changed: deploy again and name the field.
+    live.length = 0;
     live.push({ name: 'preview', description: 'Old text', options: [] });
     const fourth = await run();
-    assert.equal(fourth.skipped, false);
-    assert.deepEqual(fourth.different, ['preview']);
-    assert.deepEqual(fourth.changes, [{ name: 'preview', fields: ['description'] }]);
-    assert.equal(puts, 3);
+    is(fourth.skipped, false);
+    is(fourth.different, ['preview']);
+    is(fourth.changes, [{ name: 'preview', fields: ['description'] }]);
+    is(puts, 3);
 
     // Same hash, an extra command in Discord: deploy again.
     live.push({ name: 'old-command', description: 'Stale', options: [] });
     const staleRun = await run();
-    assert.equal(staleRun.skipped, false);
-    assert.deepEqual(staleRun.stale, ['old-command']);
-    assert.equal(puts, 4);
-    live.pop();
+    is(staleRun.skipped, false);
+    is(staleRun.stale, ['old-command']);
+    is(puts, 4);
 
     // Dry run shows the work but sends no PUT and saves nothing.
     live[0].description = 'Another text';
     const dryRun = await deployCommands({ rest, payloads, guildId: scope, lockFile, dryRun: true });
-    assert.equal(dryRun.dryRun, true);
-    assert.equal(dryRun.wouldDeploy, true);
-    assert.deepEqual(dryRun.changes, [{ name: 'preview', fields: ['description'] }]);
-    assert.equal(puts, 4);
+    is(dryRun.dryRun, true);
+    is(dryRun.wouldDeploy, true);
+    is(dryRun.changes, [{ name: 'preview', fields: ['description'] }]);
+    is(puts, 4);
 
     // A new payload changes the hash: deploy again even when live matches the old copy.
     live[0].description = 'New text';
@@ -78,28 +104,127 @@ export async function testCommandDeploy() {
       guildId: scope,
       lockFile,
     });
-    assert.equal(fifth.skipped, false);
-    assert.equal(fifth.hashMatches, false);
-    assert.equal(puts, 5);
+    is(fifth.skipped, false);
+    is(fifth.hashMatches, false);
+    is(puts, 5);
 
     // Force ignores the hash, as `npm run deploy` does.
     await deployCommands({ rest, payloads, guildId: scope, lockFile, force: true });
-    assert.equal(puts, 6);
+    is(puts, 6);
+
+    // The deploy reports the actor and keeps every changed field.
+    await deployCommands({
+      rest,
+      payloads,
+      guildId: scope,
+      lockFile,
+      force: true,
+      actorId: '4242',
+      source: 'command',
+    });
+    const latest = listDeployHistory(`guild:${scope}`, 1)[0];
+    is(latest.actor_id, '4242');
+    is(latest.source, 'command');
 
     // The developer-only filter applies only to global deploys.
-    assert.equal(commandPayloads([{ name: 'dev' }, { name: 'preview' }], null).length, 1);
-    assert.equal(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 2);
+    is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], null).length, 1);
+    is(commandPayloads([{ name: 'dev' }, { name: 'preview' }], '123').length, 2);
 
     // The lock is released after a deploy, so the next one can run.
-    assert.equal(fs.existsSync(lockFile), false);
+    is(fs.existsSync(lockFile), false);
 
-    return 10;
+    // Two deploys at once: the second waits, then finds nothing to do.
+    const lockedLive = [];
+    let lockedPuts = 0;
+    const slowRest = {
+      get: async () => lockedLive.map((command) => ({ ...command })),
+      put: async (_route, { body }) => {
+        lockedPuts += 1;
+        await sleep(150);
+        lockedLive.length = 0;
+        lockedLive.push(...body.map((command) => ({ ...command })));
+      },
+    };
+    const lockScope = `lock:${Date.now()}`;
+    const firstRun = deployCommands({ rest: slowRest, payloads, guildId: lockScope, lockFile, force: true });
+    await sleep(30);
+    const secondRun = deployCommands({ rest: slowRest, payloads, guildId: lockScope, lockFile });
+    const [one, two] = await Promise.all([firstRun, secondRun]);
+    is(one.skipped, false);
+    is(two.skipped, true);
+    is(lockedPuts, 1);
+    is(fs.existsSync(lockFile), false);
+
+    // A one-time 429 waits and retries, and a long wait raises one alert.
+    let attempts = 0;
+    let waitAlerts = 0;
+    const flakyRest = {
+      get: async () => [],
+      put: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          const error = new Error('rate limited');
+          error.status = 429;
+          error.rawError = { retry_after: 0.05 };
+          throw error;
+        }
+      },
+    };
+    const retried = await deployCommands({
+      rest: flakyRest,
+      payloads,
+      guildId: `retry:${Date.now()}`,
+      lockFile,
+      force: true,
+      longWaitAlertMs: 100,
+      onLongWait: () => {
+        waitAlerts += 1;
+      },
+    });
+    is(retried.skipped, false);
+    is(attempts, 2);
+    is(waitAlerts, 1);
+
+    // A slow Discord call hits the timeout instead of hanging the deploy.
+    let slowFailed = false;
+    try {
+      await deployCommands({
+        rest: { get: () => new Promise(() => {}), put: async () => {} },
+        payloads,
+        guildId: `slow:${Date.now()}`,
+        lockFile,
+        timeoutMs: 1100,
+      });
+    } catch (error) {
+      slowFailed = /took longer than/.test(error.message);
+    }
+    truthy(slowFailed);
+    is(fs.existsSync(lockFile), false);
+
+    // The startup queue tries every guild in order and keeps going after a failure.
+    const order = [];
+    const queue = await deployToGuilds({
+      targets: ['g1', 'g2', 'g3'],
+      gapMs: 5,
+      deploy: async (guildId) => {
+        order.push(guildId);
+        if (guildId === 'g2') throw new Error('boom');
+        return { skipped: true, count: 1 };
+      },
+    });
+    is(order, ['g1', 'g2', 'g3']);
+    is(queue.results.length, 2);
+    is(queue.failures.length, 1);
+    is(queue.failures[0].guildId, 'g2');
+
+    return checks.n;
   } finally {
+    clearInterval(keepAlive);
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const checks = await testCommandDeploy();
-  console.log(`Command deploy hash test OK (${checks} checks).`);
+  const count = await testCommandDeploy();
+  console.log(`Command deploy test OK (${count} checks).`);
 }

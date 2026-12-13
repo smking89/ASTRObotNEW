@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../config/env.js';
 import { getDeployState, saveDeployState } from '../db/repositories/command-deploy-state.js';
+import { saveDeployHistory } from '../db/repositories/command-deploy-history.js';
+import { sendStaffAlert } from './staff-alerts.js';
+import { createLogger } from '../core/logger.js';
+
+const log = createLogger('command-deploy');
 
 /**
  * One command deploy path for startup, `npm run deploy` and `/dev deploy`.
@@ -20,6 +25,8 @@ const LOCK_WAIT_MS = 30_000;
 const LOCK_STALE_MS = 2 * 60_000;
 // Discord's wait can be longer than ten minutes for a busy channel. Honour it.
 const MAX_RETRY_WAIT_MS = 15 * 60_000;
+// A long wait is invisible in a quiet log, so staff get one alert.
+const LONG_WAIT_ALERT_MS = 60_000;
 export const defaultLockFile = path.join(path.dirname(env.databasePath), 'command-deploy.lock');
 
 const sleep = (ms) => new Promise((resolve) => {
@@ -55,16 +62,65 @@ function retryWaitMs(error) {
   return Math.min(value * 1000 + 250, MAX_RETRY_WAIT_MS);
 }
 
+/**
+ * Builds the 429 notice. A custom callback wins, so tests stay offline.
+ */
+function waitAlerter({ client, guildId, onLongWait, longWaitAlertMs }) {
+  return async ({ waitMs, label }) => {
+    if (waitMs < longWaitAlertMs) return;
+    if (onLongWait) return onLongWait({ waitMs, label, guildId });
+    if (!client?.isReady?.()) return;
+    await sendStaffAlert(client, {
+      title: 'Command deploy is waiting on Discord',
+      description: `${label} hit a rate limit. The deploy waits about ${Math.max(1, Math.ceil(waitMs / 60_000))} minute(s), then tries again.`,
+      fields: [{ name: 'Server', value: client.guilds.cache.get(guildId)?.name ?? 'Every server', inline: true }],
+    });
+  };
+}
+
 /** Runs an API call with a timeout and one retry after a 429 wait. */
-async function apiCall(work, { timeoutMs, label }) {
+async function apiCall(work, { timeoutMs, label, notifyWait = null }) {
   try {
     return await timeoutAfter(work(), timeoutMs, label);
   } catch (error) {
     const wait = retryWaitMs(error);
     if (wait === null) throw error;
+    if (notifyWait) Promise.resolve(notifyWait({ waitMs: wait, label })).catch(() => {});
     await sleep(wait);
     return timeoutAfter(work(), timeoutMs, label);
   }
+}
+
+/**
+ * Takes a stale lock away without deleting a fresh one.
+ *
+ * The rename is atomic, so two processes that both see the stale file cannot
+ * both win. If the file turned out to be fresh, it goes back.
+ */
+function stealStaleLock(lockFile) {
+  const parked = `${lockFile}.stale-${process.pid}-${Date.now()}`;
+  try {
+    fs.renameSync(lockFile, parked);
+  } catch {
+    return false; // Another process moved it first.
+  }
+
+  try {
+    if (Date.now() - fs.statSync(parked).mtimeMs <= LOCK_STALE_MS) {
+      // A fresh lock appeared between the age check and the rename.
+      try {
+        fs.renameSync(parked, lockFile);
+      } catch {
+        // Another process holds a newer lock now.
+      }
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  fs.rmSync(parked, { force: true });
+  return true;
 }
 
 /** Waits for the deploy lock. Returns a release function, or null when busy too long. */
@@ -80,9 +136,14 @@ async function acquireLock(lockFile, waitMs) {
       if (error.code !== 'EEXIST') throw error;
       // A process killed mid-deploy leaves the file behind. Two minutes is far
       // longer than a normal deploy.
-      const age = Date.now() - (fs.statSync(lockFile).mtimeMs || 0);
+      let age;
+      try {
+        age = Date.now() - fs.statSync(lockFile).mtimeMs;
+      } catch {
+        continue; // The lock was released between open and stat.
+      }
       if (age > LOCK_STALE_MS) {
-        fs.rmSync(lockFile, { force: true });
+        stealStaleLock(lockFile);
         continue;
       }
       if (Date.now() - start > waitMs) return null;
@@ -131,10 +192,12 @@ function changedFields(current, payload) {
 }
 
 /** Commands Discord currently has, for missing and changed checks. */
-async function liveCommands({ client, rest, guildId, timeoutMs }) {
+async function liveCommands({ client, rest, guildId, timeoutMs, notifyWait }) {
   const api = rest ?? client?.rest;
   if (!api) throw new Error('A client or REST instance is required.');
-  return (await apiCall(() => api.get(commandRoute(guildId)), { timeoutMs, label: 'Live command list' })) ?? [];
+  return (
+    (await apiCall(() => api.get(commandRoute(guildId)), { timeoutMs, label: 'Live command list', notifyWait })) ?? []
+  );
 }
 
 /**
@@ -151,16 +214,21 @@ export async function deployCommands({
   dryRun = false,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   lockFile = defaultLockFile,
+  actorId = null,
+  source = 'startup',
+  longWaitAlertMs = LONG_WAIT_ALERT_MS,
+  onLongWait = null,
 }) {
   const body = commandPayloads(payloads, guildId);
   const scope = guildId ? `guild:${guildId}` : 'global';
+  const notifyWait = waitAlerter({ client, guildId, onLongWait, longWaitAlertMs });
   const hash = hashPayloads(body);
   const state = getDeployState(scope);
   const hashMatches = Boolean(state && state.hash === hash);
 
   // The hash shortcuts the normal restart, but Discord is checked every time:
   // a command deleted by hand is restored even when the code did not change.
-  const live = await liveCommands({ client, rest, guildId, timeoutMs });
+  const live = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait });
   const liveByName = new Map(live.map((command) => [command.name, command]));
   const missing = body.filter((payload) => !liveByName.has(payload.name)).map((payload) => payload.name);
   const changes = body
@@ -182,7 +250,7 @@ export async function deployCommands({
   try {
     // The lock is taken after a slow read, so check Discord again: the other
     // deploy may have finished while this one waited.
-    const latest = await liveCommands({ client, rest, guildId, timeoutMs });
+    const latest = await liveCommands({ client, rest, guildId, timeoutMs, notifyWait });
     const latestNames = new Map(latest.map((command) => [command.name, command]));
     const stillMissing = body.filter((payload) => !latestNames.has(payload.name)).map((payload) => payload.name);
     const stillDifferent = body
@@ -202,8 +270,17 @@ export async function deployCommands({
 
     const api = rest ?? client?.rest;
     if (!api) throw new Error('A client or REST instance is required.');
-    await apiCall(() => api.put(commandRoute(guildId), { body }), { timeoutMs, label: 'Command deploy' });
+    await apiCall(() => api.put(commandRoute(guildId), { body }), {
+      timeoutMs,
+      label: 'Command deploy',
+      notifyWait,
+    });
     saveDeployState({ scope, hash, count: body.length });
+    try {
+      saveDeployHistory({ scope, guildId, actorId, source, changes, count: body.length });
+    } catch (error) {
+      log.warn(`Could not save deploy history: ${error.message}`);
+    }
 
     return { skipped: false, count: body.length, scope, hashMatches, missing, different, stale, changes };
   } finally {

@@ -7,6 +7,13 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Dummy values: the tests never call Discord. A missing token must not
+      # break CI, and a real token must never live in this file.
+      DISCORD_TOKEN: ci-test-token
+      DISCORD_CLIENT_ID: '000000000000000000'
+      DISCORD_DEV_GUILD_ID: '000000000000000000'
+      OFFICIAL_GUILD_ID: '000000000000000000'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,3 +23,5 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run smoke
+      - run: npm run test:deploy
+      - run: npm run test:backup

@@ -16,6 +16,7 @@
     "restore-db": "node --experimental-sqlite scripts/restore-db.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",
     "test:deploy": "node --experimental-sqlite scripts/test-command-deploy.js",
+    "test:backup": "node --experimental-sqlite scripts/test-server-backup.js",
     "migrate": "node --experimental-sqlite scripts/migrate.js",
     "audit-panels": "node --experimental-sqlite scripts/audit-panels.js",
     "icons": "node --env-file=.env scripts/upload-icons.js",

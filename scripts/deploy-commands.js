@@ -17,7 +17,7 @@ async function main() {
   const { payloads } = await loadRegistry();
   const rest = new REST({ version: '10' }).setToken(env.discord.token);
 
-  const result = await deployCommands({ rest, payloads, force: true, dryRun });
+  const result = await deployCommands({ rest, payloads, force: true, dryRun, source: 'cli' });
 
   if (dryRun) {
     const lines = [
@@ -28,6 +28,8 @@ async function main() {
     logger.info(`Dry run: ${result.wouldDeploy ? `${lines.length} difference(s)` : 'no differences'}. No PUT sent.`);
     for (const line of lines.slice(0, 20)) logger.info(line);
     if (lines.length > 20) logger.info(`…and ${lines.length - 20} more`);
+    // CI uses this exit code to detect drift between the code and Discord.
+    if (result.wouldDeploy) process.exitCode = 1;
     closeDatabase();
     return;
   }
