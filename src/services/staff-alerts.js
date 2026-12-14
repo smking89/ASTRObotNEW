@@ -63,13 +63,22 @@ export function pickBotLogChannel(guild, settingsOverride = undefined) {
 /** A short restart line. It never lists other Discord servers by name. */
 export function restartNoticeText({ changed = 0, unchanged = 0, live = 0 } = {}) {
   const servers = changed + unchanged;
-  if (changed === 0) return `Commands unchanged, ${live} live on ${servers} server(s).`;
-  return `Commands updated on ${changed} of ${servers} server(s), ${live} live.`;
+  const scope = servers === 1 ? '1 Discord server' : `${servers} Discord servers`;
+  if (changed === 0) return `Commands unchanged, ${live} live on ${scope}.`;
+  return `Commands updated on ${changed} of ${scope}, ${live} live.`;
+}
+
+/**
+ * The guild that gets bot notices: the official guild, else the first one.
+ * Both the sender and the switch read it here, so they never disagree.
+ */
+export function alertGuild(client) {
+  return client?.guilds?.cache?.get?.(env.discord.officialGuildId) ?? client?.guilds?.cache?.first?.() ?? null;
 }
 
 /** The staff switch for restart and shutdown notices. On unless turned off. */
 export function restartNoticeOn(client) {
-  const guild = client?.guilds?.cache?.get?.(env.discord.officialGuildId) ?? client?.guilds?.cache?.first?.() ?? null;
+  const guild = alertGuild(client);
   if (!guild) return true;
   try {
     return getGuildSettings(guild.id)?.notifications?.restartNotice !== false;
@@ -89,7 +98,7 @@ export function restartNoticeOn(client) {
  */
 export async function sendStaffAlert(client, { title, description, color = COLORS.warning, fields = [], silent = false }) {
   if (!client?.isReady?.()) return false;
-  const guild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first() ?? null;
+  const guild = alertGuild(client);
 
   let channel = guild ? pickBotLogChannel(guild) : null;
   if (!channel && env.discord.developerLogChannelId) {

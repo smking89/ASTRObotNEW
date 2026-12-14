@@ -6145,8 +6145,7 @@ async function main() {
   );
   const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
   ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
-  const { restartNoticeText } = await import('../src/services/staff-alerts.js');
-  const { sendStaffAlert: sendAlert } = await import('../src/services/staff-alerts.js');
+  const { restartNoticeText, sendStaffAlert: sendAlert } = await import('../src/services/staff-alerts.js');
   const pushedAlerts = [];
   const probeChannel = { id: 'alert-log', name: 'bot-logs', isTextBased: () => true, send: async (payload) => { pushedAlerts.push(payload); return {}; } };
   const probeGuild = { id: 'alert-guild', channels: { cache: new Map([['alert-log', probeChannel]]) } };
@@ -6159,12 +6158,22 @@ async function main() {
   await sendAlert(probeClient, { title: 'problem', description: 'loud' });
   ok(
     'a silent notice does not push and a problem notice does',
-    pushedAlerts.length === 2 && pushedAlerts[0].flags === 4096 && pushedAlerts[1].flags === undefined,
+    pushedAlerts.length === 2 &&
+      pushedAlerts[0].flags === MessageFlags.SuppressNotifications &&
+      pushedAlerts[1].flags === undefined,
   );
   ok(
     'the restart notice is one line and names no server',
-    restartNoticeText({ changed: 0, unchanged: 3, live: 81 }) === 'Commands unchanged, 81 live on 3 server(s).' &&
-      restartNoticeText({ changed: 1, unchanged: 2, live: 81 }) === 'Commands updated on 1 of 3 server(s), 81 live.',
+    restartNoticeText({ changed: 0, unchanged: 3, live: 81 }) === 'Commands unchanged, 81 live on 3 Discord servers.' &&
+      restartNoticeText({ changed: 1, unchanged: 2, live: 81 }) === 'Commands updated on 1 of 3 Discord servers, 81 live.' &&
+      restartNoticeText({ changed: 0, unchanged: 1, live: 80 }) === 'Commands unchanged, 80 live on 1 Discord server.',
+  );
+  const bootSource = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
+  const deployFailureAt = bootSource.indexOf("title: 'Command deploy failed'");
+  const deployFailureAlert = bootSource.slice(deployFailureAt, bootSource.indexOf('});', deployFailureAt));
+  ok(
+    'a deploy failure alert stays loud',
+    deployFailureAt > 0 && deployFailureAlert.length > 0 && !deployFailureAlert.includes('silent'),
   );
   ok(
     'bot notices go to the bot log channel, not staff chat',

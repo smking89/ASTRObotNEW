@@ -13,7 +13,6 @@ import { runtime } from './core/runtime.js';
 import { deployCommands } from './services/command-deploy.js';
 import { deployToGuilds } from './services/startup-deploy.js';
 import { restartNoticeOn, restartNoticeText, sendStaffAlert } from './services/staff-alerts.js';
-import { getGuildSettings } from './db/repositories/guilds.js';
 import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
 
 /**
@@ -56,7 +55,7 @@ async function main() {
       if (restartNoticeOn(client)) {
         await sendStaffAlert(client, {
           title: 'AstroBot shutting down',
-          description: `The bot received ${signal}. Commands stay registered. A restart will post a new notice.`,
+          description: `The bot received ${signal}. Commands stay registered.`,
           color: COLORS.warning,
           silent: true,
         });
@@ -104,8 +103,9 @@ async function main() {
   });
 
   for (const { guildId, result } of deployed.results) {
+    const label = guildId ? client.guilds.cache.get(guildId)?.name ?? guildId : 'global';
     if (result.skipped) {
-      logger.info(`Commands unchanged: ${result.count} already live (${result.scope}) in ${guildId ?? 'global'}.`);
+      logger.info(`Commands unchanged: ${result.count} already live (${result.scope}) in ${label}.`);
     } else {
       const why = [
         result.missing.length ? `missing: ${cap(result.missing)}` : '',
@@ -113,7 +113,7 @@ async function main() {
         result.stale.length ? `stale: ${cap(result.stale)}` : '',
         result.hashMatches ? '' : 'hash changed',
       ].filter(Boolean);
-      logger.info(`Commands deployed on start: ${result.count} (${result.scope}) in ${guildId ?? 'global'} — ${why.join('; ')}.`);
+      logger.info(`Commands deployed on start: ${result.count} (${result.scope}) in ${label} — ${why.join('; ')}.`);
     }
   }
 
