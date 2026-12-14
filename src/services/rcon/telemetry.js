@@ -20,11 +20,13 @@ import { recordKillStreak } from '../killstreak-service.js';
 import { completeLinkFromChat } from '../link-challenge-service.js';
 import { claimKitFromChat } from '../kit-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
-import { handleBoothEntry, handleBoothReturn, parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
+import { parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 
 const log = createLogger('telemetry');
+// Warn once per booth when an old zone still carries marker text.
+const warnedOldMarkers = new Set();
 
 /**
  * Routes parsed RCON events to Discord channels and economy hooks.
@@ -465,26 +467,17 @@ export class TelemetryRouter {
       client: this.client,
     }).catch((error) => log.warn('Kit bind claim failed', error));
 
-    // Box booths announce entry and exit with `[BOOTH:name]` and
-    // `[BOOTH_LEAVE:name]`. Teleport, kit and queue actions run here.
-    // The console sends the message as `SERVER`, so the player is found from
-    // their live position, not from the speaker name.
-    const marker = parseBoothMarker(event.message);
-    if (marker?.back) {
+    // Booth actions have one trigger now: the position watch in
+    // `booth-watch.js`. Old zones may still carry `[BOOTH:name]` text, so keep
+    // the line for `/dev booth` but do not run an action twice.
+    const oldMarker = parseBoothMarker(event.message);
+    if (oldMarker) {
       recordZoneLine(event.guildId, event.message.trim());
-      await handleBoothReturn({
-        guildId: event.guildId,
-        connection: this.rconManager.connectionFor(event.guildId),
-        boothName: marker.name,
-      }).catch((error) => log.warn(`Booth return failed for ${marker.name}: ${error.message}`));
-    } else if (marker) {
-      recordZoneLine(event.guildId, event.message.trim());
-      await handleBoothEntry({
-        guildId: event.guildId,
-        connection: this.rconManager.connectionFor(event.guildId),
-        boothName: marker.name,
-        leaving: marker.leaving,
-      }).catch((error) => log.warn(`Booth entry failed for ${marker.name}: ${error.message}`));
+      const markerKey = `${event.guildId}:${oldMarker.name}`;
+      if (!warnedOldMarkers.has(markerKey)) {
+        warnedOldMarkers.add(markerKey);
+        log.warn(`Old booth marker text seen for ${oldMarker.name}. Booths now trigger from player positions; update the text in the booth panel.`);
+      }
     }
 
     // Portal domes announce entry with `[PORTAL:name]` on the outer shell. If
@@ -510,8 +503,8 @@ export class TelemetryRouter {
 
   /**
    * Captures a zone marker printed as console output rather than chat.
-   * The raw line is logged, the speaker is matched against the online list,
-   * then the booth or portal action runs with the same checks as chat.
+   * A portal line runs its teleport. A booth line is history only: the position
+   * watch is the one trigger for booth entry and return.
    */
   async handleZoneLine(server, line) {
     const text = String(line ?? '').trim();
@@ -536,19 +529,7 @@ export class TelemetryRouter {
       return;
     }
 
-    if (booth.back) {
-      await handleBoothReturn({ guildId: server.guildId, connection: server, boothName: booth.name }).catch((error) =>
-        log.warn(`Booth return line failed for ${booth.name}: ${error.message}`),
-      );
-      return;
-    }
-
-    await handleBoothEntry({
-      guildId: server.guildId,
-      connection: server,
-      boothName: booth.name,
-      leaving: booth.leaving,
-    }).catch((error) => log.warn(`Booth line failed for ${booth.name}: ${error.message}`));
+    // A booth marker line at this point is history for `/dev booth` only.
   }
 
   async handlePve(server, event) {

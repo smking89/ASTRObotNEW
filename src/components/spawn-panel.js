@@ -22,6 +22,9 @@ export default {
       return ctx.panel('spawn', { category, entity: ctx.values?.[0] ?? null, amount });
     }
     if (action === 'amount') return ctx.panel('spawn', { category, entity: entityArg, amount: clampAmount(ctx.values?.[0]) });
+    if (action === 'refresh') {
+      return ctx.panel('spawn', { category, amount, entity: entityArg === 'none' ? null : entityArg });
+    }
 
     const entity = findSpawnEntity(entityArg);
     if (!entity) throw new ValidationError('Pick an entity on the panel first.');

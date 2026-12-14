@@ -1366,12 +1366,19 @@ async function main() {
     const view = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: {} });
     const parts = view.components.flatMap((element) => element.components);
     const ids = parts.map((part) => part.data?.custom_id ?? '');
-    if (!ids.some((id) => id.endsWith('spawn:category')) || !ids.some((id) => id.endsWith('spawn:entity')) || !ids.some((id) => id.endsWith('spawn:amount'))) {
+    if (!ids.some((id) => id.includes('spawn:category')) || !ids.some((id) => id.includes('spawn:entity')) || !ids.some((id) => id.includes('spawn:amount'))) {
       throw new Error(`selects missing: ${ids.join(',')}`);
     }
     const go = parts.find((part) => part.data?.custom_id?.includes('spawn:go'));
     if (!go || !go.data.disabled) throw new Error('Spawn now must wait for an entity choice');
     if (!/Spawn an entity/.test(view.embeds[0].data.title)) throw new Error('panel title missing');
+
+    // A pick must keep the other choices: amount on the entity, entity on amount.
+    const picked = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: { entity: 'bear', amount: 5 } });
+    const pickedIds = picked.components.flatMap((element) => element.components).map((part) => part.data?.custom_id ?? '');
+    if (!pickedIds.some((id) => id.endsWith('spawn:category:npc:5'))) throw new Error('category pick lost the amount');
+    if (!pickedIds.some((id) => id.endsWith('spawn:entity:npc:5'))) throw new Error('entity pick lost the amount');
+    if (!pickedIds.some((id) => id.endsWith('spawn:amount:npc:5:bear'))) throw new Error('amount pick lost the entity');
   });
 
   await okAsync('spawn panel switches entity list when the category changes', async () => {
@@ -1381,7 +1388,7 @@ async function main() {
     const values = (view) =>
       view.components
         .flatMap((element) => element.components)
-        .find((part) => part.data?.custom_id?.endsWith('spawn:entity'))
+        .find((part) => part.data?.custom_id?.includes('spawn:entity'))
         ?.options.map((option) => option.data.value) ?? [];
     if (!values(npc).includes('bear') || values(npc).includes('minicopter.entity') || !values(vehicle).includes('minicopter.entity')) {
       throw new Error(`category lists are wrong: npc=${values(npc).slice(0, 3)} vehicle=${values(vehicle).slice(0, 3)}`);
@@ -5608,6 +5615,26 @@ async function main() {
         throw new Error(`the return guard failed: ${afterReturn.action}`);
       }
 
+      // Two booths, two players with no cached point: one shared lookup must
+      // not starve the second booth.
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'fairA', playerX: 100, playerY: 10, playerZ: 100 });
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'fairB', playerX: 300, playerY: 10, playerZ: 300 });
+      const fairPoints = { FairOne: '(100,11,100)', FairTwo: '(300,11,300)' };
+      const fairFake = {
+        connected: true,
+        request: async (command) => {
+          if (command === 'playerlist') return JSON.stringify([{ displayname: 'FairOne' }, { displayname: 'FairTwo' }]);
+          const match = String(command).match(/server\.printpos "([^"]+)"/);
+          if (match) return fairPoints[match[1]] ?? '';
+          return '[CustomZone] ok';
+        },
+      };
+      const fair = await sweepBooths({ guildId: 'smoke-booth', connection: fairFake });
+      if (fair.entries < 2) throw new Error(`one shared lookup starved a booth: ${fair.entries}`);
+      if (!boothOccupants('smoke-booth', 'fairA').includes('FairOne') || !boothOccupants('smoke-booth', 'fairB').includes('FairTwo')) {
+        throw new Error('both booths did not mark their player');
+      }
+
       // The first sweep after a restart marks players inside without actions.
       await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'seed', playerX: 10, playerY: 10, playerZ: 10 });
       await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'seed', x: 50, y: 12, z: 50 });
@@ -5656,6 +5683,8 @@ async function main() {
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'rd' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'seed' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'fairA' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'fairB' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
       if ((await readBooths()).booths.length !== 0) throw new Error('delete did not clear booths.json');
     } finally {

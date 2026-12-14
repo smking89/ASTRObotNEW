@@ -3,7 +3,7 @@ import { COLORS } from '../config/constants.js';
 import { SPAWN_CATEGORIES, findSpawnEntity, searchSpawnEntities } from '../config/entities.js';
 import { listSpawnPoints } from '../services/spawn-points.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { button, customId, row, stringSelect } from '../ui/components.js';
 
 /** The order staff see first: the day-to-day NPCs, then loot and vehicles. */
 const CATEGORY_ORDER = ['npc', 'crate', 'vehicle', 'interactable', 'world'];
@@ -49,14 +49,15 @@ export default {
     const controls = [
       row(
         stringSelect({
-          id: customId('spawn', 'category'),
+          // The amount travels with the pick, so changing the category keeps it.
+          id: customId('spawn', 'category', category, String(amount)),
           placeholder: 'Category',
           options: CATEGORY_ORDER.map((key) => ({ label: categoryLabel(key), value: key, default: key === category })),
         }),
       ),
       row(
         stringSelect({
-          id: customId('spawn', 'entity'),
+          id: customId('spawn', 'entity', category, String(amount)),
           placeholder: chosen ? `Entity (${chosen.name})` : 'Entity',
           options: entities.slice(0, 25).map((entry) => ({
             label: entry.name,
@@ -68,7 +69,7 @@ export default {
       ),
       row(
         stringSelect({
-          id: customId('spawn', 'amount'),
+          id: customId('spawn', 'amount', category, String(amount), chosen?.shortname ?? 'none'),
           placeholder: `How many (${amount})`,
           options: AMOUNTS.map((value) => ({ label: `${value}`, value: String(value), default: value === amount })),
         }),
@@ -88,7 +89,16 @@ export default {
           disabled: !chosen,
         }),
       ),
-      navRow({ backPanel: 'spawn' }),
+      row(
+        // Refresh keeps the picks; a nav refresh would drop them.
+        button({
+          id: customId('spawn', 'refresh', category, String(amount), chosen?.shortname ?? 'none'),
+          label: 'Refresh',
+          emoji: '🔄',
+        }),
+        button({ id: customId('nav', 'back', 'spawn'), label: 'Back', emoji: '↩️' }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+      ),
     ];
 
     return { embeds: [embed], components: controls };

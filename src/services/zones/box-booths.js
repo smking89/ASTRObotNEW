@@ -971,30 +971,41 @@ export function parseBoothMarker(value) {
 }
 
 /** Players the server reports inside the booth right now, with their point. */
-async function playersInsideBooth({ guildId, connection, booth, nearOnly = false }) {
+async function playersInsideBooth({ guildId, connection, booth, nearOnly = false, memo = null, budget = null }) {
   const players = (await fetchOnlinePlayers(connection).catch(() => null)) ?? [];
   const inside = [];
-  let fallbacks = 0;
+  const key = (name) => String(name).toLowerCase();
+
+  // One shared memo per watch tick: each player is looked up at most once, and
+  // a later booth reuses the same point instead of spending the budget again.
+  const remember = (name, position) => {
+    if (memo && position) memo.set(key(name), position);
+    return position;
+  };
+  const memorized = (name, maxAgeMs) => {
+    const row = memo?.get(key(name));
+    if (!row) return null;
+    return Date.now() - Number(row.at ?? 0) <= maxAgeMs ? row : null;
+  };
+  const lookup = async (player) => {
+    if (budget && budget.left <= 0) return null;
+    if (budget) budget.left -= 1;
+    const point = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
+    return point ? remember(player.name, { ...point, at: Date.now() }) : null;
+  };
+
   for (const player of players) {
-    let position = player.position ?? trackedPosition(guildId, player.name) ?? null;
+    let position = player.position ?? trackedPosition(guildId, player.name) ?? memorized(player.name, 15_000) ?? null;
     if (nearOnly) {
       // The watch runs often, so it only asks the server about a player the
       // position tracker saw near the box. The gate follows the box size, so a
       // large booth has no blind corners.
       const reach = Math.max(Number(booth.sizeX) || 0, Number(booth.sizeZ) || 0) / 2 + NEAR_METERS;
       if (!position) {
-        // The tracker may be off or behind. A few lookups per tick keep booths
-        // working without turning every tick into a full position scan.
-        if (fallbacks >= 5) continue;
-        fallbacks += 1;
-        position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
+        position = await lookup(player);
       } else {
-        if (distanceToBox(booth, position) > reach) continue;
-        // A point the tracker just wrote is good enough; do not ask again.
-        const age = position.at ? Date.now() - position.at : Number.POSITIVE_INFINITY;
-        if (age > 4_000) {
-          position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? position;
-        }
+        const age = position.at ? Date.now() - position.at : 0;
+        if (age > 4_000) position = memorized(player.name, 4_000) ?? (await lookup(player)) ?? position;
       }
       if (!position || distanceToBox(booth, position) > reach) continue;
     } else if (!position) {
@@ -1183,9 +1194,13 @@ export async function sweepBooths({ guildId, connection, seedOnly = false }) {
   if (!connection?.connected) return { booths: 0, entries: 0 };
   const booths = await listBooths({ guildId });
   let entries = 0;
+  // One memo and one lookup budget per tick, shared by every booth and return
+  // box, so one busy booth cannot starve the next one.
+  const memo = new Map();
+  const budget = { left: 12 };
 
   for (const booth of booths) {
-    const { inside } = await playersInsideBooth({ guildId, connection, booth, nearOnly: true });
+    const { inside } = await playersInsideBooth({ guildId, connection, booth, nearOnly: true, memo, budget });
     const insideNow = new Set(inside.map((player) => player.gamertag.toLowerCase()));
 
     for (const name of boothOccupants(guildId, booth.name)) {
@@ -1220,7 +1235,7 @@ export async function sweepBooths({ guildId, connection, seedOnly = false }) {
     }
 
     if (!booth.returnBox) continue;
-    const { inside: back } = await playersInsideBooth({ guildId, connection, booth: booth.returnBox, nearOnly: true });
+    const { inside: back } = await playersInsideBooth({ guildId, connection, booth: booth.returnBox, nearOnly: true, memo, budget });
     for (const player of back.slice(0, 5)) {
       if (justTeleported(guildId, booth.name, player.gamertag)) continue;
       const command = buildTeleportCommand({ gamertag: player.gamertag, x: booth.x, y: booth.y, z: booth.z });
