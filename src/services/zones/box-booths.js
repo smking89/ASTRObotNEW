@@ -990,7 +990,11 @@ async function playersInsideBooth({ guildId, connection, booth, nearOnly = false
         position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
       } else {
         if (distanceToBox(booth, position) > reach) continue;
-        position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? position;
+        // A point the tracker just wrote is good enough; do not ask again.
+        const age = position.at ? Date.now() - position.at : Number.POSITIVE_INFINITY;
+        if (age > 4_000) {
+          position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? position;
+        }
       }
       if (!position || distanceToBox(booth, position) > reach) continue;
     } else if (!position) {

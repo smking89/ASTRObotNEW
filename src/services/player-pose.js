@@ -22,7 +22,8 @@ async function requestForPlayer({ connection, targets, build, parse, label }) {
     try {
       const reply = await connection.request(command, 5000);
       const value = parse(reply);
-      log.info(`${label} "${name}" -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+      // Debug, not info: the position tracker and booth watch poll this often.
+      log.debug(`${label} "${name}" -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
       if (value != null) return value;
     } catch (error) {
       log.warn(`${label} failed for ${name}: ${error.message}`);
