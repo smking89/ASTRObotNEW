@@ -170,6 +170,14 @@ export function renameKitReferences({ guildId, from, to }) {
     changed += 1;
   }
 
+  // Daily login rewards also give a kit by name.
+  const rewards = settings.streak?.rewards ?? [];
+  const nextRewards = rewards.map((reward) => (same(reward.kit) ? { ...reward, kit: to } : reward));
+  if (nextRewards.some((reward, index) => reward !== rewards[index])) {
+    patchGuildSetting(guildId, 'streak.rewards', nextRewards);
+    changed += 1;
+  }
+
   return changed;
 }
 

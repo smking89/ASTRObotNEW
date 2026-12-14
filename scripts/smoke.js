@@ -1215,12 +1215,15 @@ async function main() {
     (() => {
       patchGuildSetting(GUILD, 'shop.products', [{ id: 'p1', name: 'VIP box', kit: 'vipkit' }]);
       patchGuildSetting(GUILD, 'streak.login.milestones', [{ days: 7, kit: 'vipkit' }, { days: 14, kit: 'other' }]);
+      patchGuildSetting(GUILD, 'streak.rewards', [{ day: 1, coins: 100, kit: 'vipkit' }, { day: 2, coins: 125, kit: null }]);
       renameKitReferences({ guildId: GUILD, from: 'VIPKIT', to: 'Vip Kit' });
       const settings = getGuildSettings(GUILD);
       return (
         settings.shop.products[0].kit === 'Vip Kit' &&
         settings.streak.login.milestones[0].kit === 'Vip Kit' &&
-        settings.streak.login.milestones[1].kit === 'other'
+        settings.streak.login.milestones[1].kit === 'other' &&
+        settings.streak.rewards[0].kit === 'Vip Kit' &&
+        settings.streak.rewards[1].kit === null
       );
     })(),
   );

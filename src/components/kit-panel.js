@@ -11,6 +11,7 @@ import {
   bindMatches,
   DEFAULT_KIT_COMMAND,
   kitEditFailed,
+  parseKitList,
   renameKitInList,
   renameKitReferences,
   renameServerClaim,
@@ -266,6 +267,14 @@ export default {
         throw new ValidationError(`The server did not rename the kit: ${text.slice(0, 200)}`);
       }
 
+      // An empty reply proves nothing, so read the kit list back.
+      const listed = parseKitList(await connection.request('kit list', 8000).catch(() => null));
+      if (!listed.some((name) => name.toLowerCase() === result.name.toLowerCase())) {
+        throw new ValidationError(
+          `The game does not list **${result.name}** after the change, so AstroBot kept the old name.${text ? ` Console: ${text.slice(0, 200)}` : ''}`,
+        );
+      }
+
       try {
         patchGuildSetting(ctx.guildId, 'misc.kits', result.kits, { actorId: ctx.userId });
         renameKitClaim({ guildId: ctx.guildId, from: kit.name, to: result.name });
@@ -281,9 +290,28 @@ export default {
           }`,
         });
       } catch (error) {
-        // Put the game name back, so both sides keep the same name.
-        await connection.request(`kit edit "${result.name}" changename "${kit.name}"`, 8000).catch(() => null);
-        throw new ValidationError(`The name change failed and was rolled back: ${error.message}`);
+        // Put the game name and every local copy back, so both sides match.
+        const attempts = [
+          () => connection.request(`kit edit "${result.name}" changename "${kit.name}"`, 8000),
+          () => patchGuildSetting(ctx.guildId, 'misc.kits', kits, { actorId: ctx.userId }),
+          () => renameKitReferences({ guildId: ctx.guildId, from: result.name, to: kit.name }),
+          () => renameKitClaim({ guildId: ctx.guildId, from: result.name, to: kit.name }),
+          () => renameServerClaim(ctx.guildId, result.name, kit.name),
+          () => renameBoothKit({ guildId: ctx.guildId, from: result.name, to: kit.name }),
+        ];
+        let restored = true;
+        for (const attempt of attempts) {
+          try {
+            await attempt();
+          } catch {
+            restored = false;
+          }
+        }
+        throw new ValidationError(
+          restored
+            ? `The name change failed and was rolled back: ${error.message}`
+            : `The name change failed. Put the old name back by hand: ${error.message}`,
+        );
       }
     }
 
