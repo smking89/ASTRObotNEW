@@ -112,6 +112,9 @@ word fits.
   choose one.
 - `/sign rebuild:true name:…` puts a saved sign back after a restart, because a
   restart clears spawned entities.
+- The bot also rebuilds signs by itself. It reads the server uptime every 2 min.
+  A smaller uptime means the game server started again, so every saved sign goes
+  back up. A bot restart alone does not rebuild anything.
 - `/sign list:true` shows the saved signs, their text and their dot count.
 - `/sign remove:true name:…` removes the sign without a restart. The bot runs
   `entid kill <id>` for each saved dot, then drops the saved row. Dots that the

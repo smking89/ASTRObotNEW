@@ -6,7 +6,9 @@ import { runtime } from '../core/runtime.js';
 import { positionForUser } from '../services/player-pose.js';
 import {
   buildEntitySignPlan,
+  findEntitySign,
   listEntitySigns,
+  rebuildSignRow,
   removeSignEntities,
   restoreEntitySign,
   saveEntitySign,
@@ -87,18 +89,11 @@ export default {
     if (ctx.option('rebuild')) {
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
-      const row = await takeEntitySign({ guildId: ctx.guildId, name });
-      if (!Array.isArray(row.pixels) || row.pixels.length === 0) {
-        await restoreEntitySign(row);
-        throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
-      }
+      const row = await findEntitySign({ guildId: ctx.guildId, name });
+      if (!row) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
 
-      const result = await spawnEntitySign({ connection, shortname: row.shortname, plan: { pixels: row.pixels } });
-      if (result.spawned === 0) {
-        await restoreEntitySign(row);
-        throw new ValidationError(`The server refused the sign${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`);
-      }
-      await restoreEntitySign({ ...row, ids: result.ids, rebuiltAt: Date.now() });
+      // Old dots are removed first, so a rebuild never doubles the sign.
+      const result = await rebuildSignRow({ connection, row });
 
       await ctx.reply({
         embeds: [
@@ -106,6 +101,7 @@ export default {
             title: `Sign rebuilt: ${row.name}`,
             description: [
               `${result.spawned} of ${row.pixels.length} dots back in the world.`,
+              result.removed ? `Removed ${result.removed} old dot(s) first.` : null,
               result.failed ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}` : null,
               `Position (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)}).`,
             ]

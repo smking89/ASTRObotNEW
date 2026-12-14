@@ -26,7 +26,7 @@ import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-br
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
 import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
-import { buildEntitySignPlan, parseSpawnedEntityId } from '../src/services/entity-signs.js';
+import { buildEntitySignPlan, parseServerUptime, serverRestarted, parseSpawnedEntityId } from '../src/services/entity-signs.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -1288,6 +1288,22 @@ async function main() {
         // A 90 degree turn puts the text along z instead of x.
         turned.pixels.every((point) => point.x === 2) &&
         Math.max(...zs) - Math.min(...zs) > 10
+      );
+    })(),
+  );
+  ok(
+    'server uptime is read and a restart is spotted',
+    (() => {
+      const reply = '{\n  "Hostname": "Astro 3X",\n  "EntityCount": 108432,\n  "Uptime": 167359,\n  "Map": "Procedural Map"\n}';
+      return (
+        parseServerUptime(reply) === 167359 &&
+        parseServerUptime('no json here') === null &&
+        serverRestarted({ previous: 90_000, current: 30 }) === true &&
+        serverRestarted({ previous: 30, current: 90_000 }) === false &&
+        // A server that was up for 100 s and comes back at 20 s did restart.
+        serverRestarted({ previous: 100, current: 20 }) === true &&
+        serverRestarted({ previous: 990, current: 1000 }) === false &&
+        serverRestarted({ previous: null, current: 30 }) === false
       );
     })(),
   );

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { entitySpawnSucceeded } from '../config/entities.js';
 import { env } from '../config/env.js';
@@ -10,6 +11,8 @@ import { FONT_5X7, GLYPH_HEIGHT, GLYPH_WIDTH, LETTER_GAP } from './zones/font-5x
  * placed on a 5x7 grid. This is the way signs work on Rust Console without
  * plugins; the custom-zone route stops at five nearby zones.
  */
+
+const log = createLogger('entity-signs');
 
 export const MAX_SIGN_PIXELS = 140;
 export const MAX_SIGN_TEXT = 12;
@@ -139,6 +142,13 @@ const store = createJsonStore({
   label: 'entity-signs',
 });
 
+/** Last uptime seen per server, so a restart is easy to spot. */
+const uptimeStore = createJsonStore({
+  file: () => path.join(path.dirname(path.resolve(env.databasePath)), 'sign-rebuild.json'),
+  key: 'servers',
+  label: 'sign-rebuild',
+});
+
 export const readEntitySigns = store.read;
 const writeEntitySigns = store.write;
 
@@ -190,6 +200,21 @@ export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, 
   });
 }
 
+/** `serverinfo` reply -> uptime in seconds, or null. */
+export function parseServerUptime(reply) {
+  const raw = typeof reply === 'string' ? reply : JSON.stringify(reply ?? '');
+  const match = raw.match(/"Uptime"\s*:\s*(\d+(?:\.\d+)?)/i);
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}
+
+/** A smaller uptime than last time means the game server started again. */
+export function serverRestarted({ previous, current, slackSeconds = 5 }) {
+  if (!Number.isFinite(previous) || !Number.isFinite(current)) return false;
+  return current + slackSeconds < previous;
+}
+
 export async function listEntitySigns({ guildId }) {
   const data = await readEntitySigns();
   return (data.signs ?? []).filter((row) => row.guildId === guildId);
@@ -208,6 +233,19 @@ export function takeEntitySign({ guildId, name }) {
   });
 }
 
+/** Changes one saved sign, for example new ids after a rebuild. */
+export function updateEntitySign({ guildId, name, patch }) {
+  return withStore(async () => {
+    const data = await readEntitySigns();
+    const rows = data.signs ?? [];
+    const index = rows.findIndex((row) => row.guildId === guildId && row.name === name);
+    if (index < 0) return null;
+    rows[index] = { ...rows[index], ...patch };
+    await writeEntitySigns({ ...data, signs: rows });
+    return rows[index];
+  });
+}
+
 /** Puts a row back after a partial removal, so the ids are not lost. */
 export function restoreEntitySign(row) {
   return withStore(async () => {
@@ -216,4 +254,117 @@ export function restoreEntitySign(row) {
     if (!rows.some((entry) => entry.guildId === row.guildId && entry.name === row.name)) rows.push(row);
     await writeEntitySigns({ ...data, signs: rows });
   });
+}
+
+/** Finds a saved sign without removing it. */
+export async function findEntitySign({ guildId, name }) {
+  const wanted = cleanSignName(name);
+  const rows = await listEntitySigns({ guildId });
+  return rows.find((row) => row.name.toLowerCase() === wanted.toLowerCase()) ?? null;
+}
+
+/**
+ * Spawns one saved sign again. Dots that are still alive are removed first, so
+ * a rebuild never leaves a second copy behind with ids nobody saved.
+ */
+export async function rebuildSignRow({ connection, row, now = () => Date.now() }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  if (!Array.isArray(row?.pixels) || row.pixels.length === 0) {
+    throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
+  }
+
+  const old = await removeSignEntities({ connection, ids: Array.isArray(row.ids) ? row.ids : [] });
+  const result = await spawnEntitySign({ connection, shortname: row.shortname, plan: { pixels: row.pixels } });
+  if (result.spawned === 0) {
+    throw new ValidationError(
+      `The server refused the sign${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`,
+    );
+  }
+  await updateEntitySign({ guildId: row.guildId, name: row.name, patch: { ids: result.ids, rebuiltAt: now() } });
+  return { ...result, removed: old.removed };
+}
+
+/** Spawns every saved sign again after a server start, up to `limit` signs. */
+export async function rebuildSavedSigns({ guildId, connection, limit = 10, now = () => Date.now() }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const rows = (await listEntitySigns({ guildId })).filter(
+    (row) => Array.isArray(row.pixels) && row.pixels.length > 0,
+  );
+  let rebuilt = 0;
+  let failed = 0;
+  let dots = 0;
+  for (const row of rows.slice(0, limit)) {
+    try {
+      const result = await rebuildSignRow({ connection, row, now });
+      rebuilt += 1;
+      dots += result.spawned;
+    } catch (error) {
+      failed += 1;
+      log.warn(`Sign ${row.name} stayed down: ${error.message.slice(0, 160)}`);
+    }
+  }
+  return { rebuilt, failed, dots, left: Math.max(0, rows.length - limit) };
+}
+
+/** The `serverinfo` uptime saved for a server, or null. */
+async function readUptimeState(guildId) {
+  const { servers } = await uptimeStore.read();
+  const row = (servers ?? []).find((entry) => String(entry.guildId) === String(guildId));
+  const value = Number(row?.uptime);
+  return Number.isFinite(value) ? value : null;
+}
+
+async function writeUptimeState(guildId, uptime, now = Date.now()) {
+  const state = await uptimeStore.read();
+  const servers = (state.servers ?? []).filter((entry) => String(entry.guildId) !== String(guildId));
+  servers.push({ guildId: String(guildId), name: 'state', uptime, seenAt: now });
+  await uptimeStore.write({ ...state, servers });
+}
+
+/**
+ * Watches `serverinfo` uptime. A smaller uptime means the game server started
+ * again and spawned entities are gone, so the saved signs go back up. A bot
+ * restart alone does not trigger a rebuild. A sign that fails keeps the old
+ * uptime, so the next check tries again.
+ */
+export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit = 10 } = {}) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      for (const connection of rconManager?.connections?.values?.() ?? []) {
+        if (!connection?.connected) continue;
+        const guildId = String(connection.guildId);
+        const uptime = parseServerUptime(await connection.request('serverinfo', 6000).catch(() => null));
+        if (uptime == null) continue;
+
+        const previous = await readUptimeState(guildId);
+        if (!serverRestarted({ previous, current: uptime })) {
+          await writeUptimeState(guildId, uptime);
+          continue;
+        }
+
+        log.info(`Server ${guildId} started again (uptime ${Math.round(previous)}s -> ${Math.round(uptime)}s). Signs go back up.`);
+        const result = await rebuildSavedSigns({ guildId, connection, limit });
+        if (result.rebuilt > 0) log.info(`Signs rebuilt for ${guildId}: ${result.rebuilt} sign(s), ${result.dots} dot(s).`);
+        if (result.left > 0) log.warn(`${result.left} sign(s) wait for the next check.`);
+        if (result.failed > 0) {
+          log.warn(`${result.failed} sign(s) did not go back up. The next check tries again.`);
+          continue;
+        }
+        await writeUptimeState(guildId, uptime);
+      }
+    } catch (error) {
+      log.warn(`Sign rebuild check failed: ${error.message}`);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(tick, intervalMs);
+  timer.unref?.();
+  log.info(`Sign rebuild checks every ${Math.round(intervalMs / 1000)}s.`);
+
+  return () => clearInterval(timer);
 }

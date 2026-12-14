@@ -31,6 +31,7 @@ import { COLORS } from '../config/constants.js';
 import { startOnboardingLoop } from './onboarding-service.js';
 import { startGameBroadcastLoop } from './game-broadcast.js';
 import { startSpawnPointLoop } from './spawn-points.js';
+import { startSignRebuildLoop } from './entity-signs.js';
 import { settleExpiredAuctions } from './marketplace-service.js';
 import { closeExpiredPolls } from './poll-service.js';
 import { sweepAnnouncementRetries } from './announcement-service.js';
@@ -263,6 +264,7 @@ export function startJobs(client) {
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
   const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
   const stopSpawnPoints = startSpawnPointLoop({ rconManager });
+  const stopSignRebuild = startSignRebuildLoop({ rconManager });
 
   const marketLoop = setInterval(() => {
     settleExpiredAuctions(client).catch((error) => log.warn('Marketplace auction settlement failed', error));
@@ -537,6 +539,7 @@ export function startJobs(client) {
       stopOnboarding();
       stopGameBroadcast();
       stopSpawnPoints();
+      stopSignRebuild();
       stopPlaytime();
       stopStats();
       stopPositions();
