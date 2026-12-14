@@ -42,8 +42,6 @@ export default {
       return ctx.reply({ embeds: [buildEmbed({ description: 'War ended.', color: COLORS.neutral })], flags: MessageFlags.Ephemeral });
     }
 
-    if (war) throw new ValidationError('Your team is already at war.');
-
     const opponent = getTeamByName(ctx.guildId, ctx.option('team').trim());
     if (!opponent || opponent.id === team.id) throw new ValidationError('No opposing team with that tag.');
 

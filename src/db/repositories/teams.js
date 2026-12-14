@@ -1,5 +1,9 @@
 import { getDb, transaction } from '../index.js';
 import { uniqueId } from '../../utils/random.js';
+import { ValidationError } from '../../core/errors.js';
+
+/** A war ends by itself after seven days. */
+export const WAR_LENGTH_MS = 7 * 86_400_000;
 
 export const TEAM_RANKS = Object.freeze(['leader', 'officer', 'member']);
 
@@ -125,6 +129,10 @@ export function pendingInvitesFor(guildId, inviteeId) {
 }
 
 export function createWar({ guildId, teamId, opponentTeamId }) {
+  // One war at a time. The guard lives here, so every caller obeys it.
+  if (activeWarFor(teamId)) throw new ValidationError('Your team is already at war.');
+  if (activeWarFor(opponentTeamId)) throw new ValidationError('That team is already at war with someone else.');
+
   const id = uniqueId('war');
   getDb()
     .prepare(
@@ -139,14 +147,20 @@ export function getWar(warId) {
   return getDb().prepare('SELECT * FROM team_wars WHERE id = ?').get(warId) ?? null;
 }
 
-export function activeWarFor(teamId) {
-  return (
+export function activeWarFor(teamId, now = Date.now()) {
+  const war =
     getDb()
       .prepare("SELECT * FROM team_wars WHERE status = 'active' AND (team_id = ? OR opponent_team_id = ?)")
-      .get(teamId, teamId) ?? null
-  );
+      .get(teamId, teamId) ?? null;
+  if (!war) return null;
+
+  // A war older than the limit is over. Ending it here keeps a stale row from
+  // blocking the next war and needs no timer.
+  if (Number(war.started_at) + WAR_LENGTH_MS > now) return war;
+  endWar(war.id, now);
+  return null;
 }
 
-export function endWar(warId) {
-  getDb().prepare("UPDATE team_wars SET status = 'ended', ended_at = ? WHERE id = ?").run(Date.now(), warId);
+export function endWar(warId, now = Date.now()) {
+  getDb().prepare("UPDATE team_wars SET status = 'ended', ended_at = ? WHERE id = ?").run(now, warId);
 }

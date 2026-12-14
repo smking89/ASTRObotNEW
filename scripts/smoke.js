@@ -2465,6 +2465,36 @@ async function main() {
     );
   });
 
+  await okAsync('a war ends after seven days and the repository refuses a second one', async () => {
+    const { activeWarFor, createTeam, createWar, getWar, WAR_LENGTH_MS } = await import('../src/db/repositories/teams.js');
+    const guildId = `${GUILD}3`;
+    const team = createTeam({ guildId, name: 'War Clock', tag: 'WC', ownerId: `${GUILD}1` });
+    const rival = createTeam({ guildId, name: 'War Rival', tag: 'WR', ownerId: `${GUILD}2` });
+    const war = createWar({ guildId, teamId: team.id, opponentTeamId: rival.id });
+
+    let refused = null;
+    try {
+      createWar({ guildId, teamId: rival.id, opponentTeamId: team.id });
+    } catch (error) {
+      refused = error;
+    }
+
+    // An old war is over: the read closes it instead of blocking a new one.
+    getDb()
+      .prepare('UPDATE team_wars SET started_at = ? WHERE id = ?')
+      .run(Date.now() - WAR_LENGTH_MS - 60_000, war.id);
+    const afterExpiry = activeWarFor(team.id);
+    const stored = getWar(war.id);
+
+    return (
+      refused instanceof ValidationError &&
+      /already at war/i.test(refused.message) &&
+      afterExpiry === null &&
+      stored.status === 'ended' &&
+      Boolean(stored.ended_at)
+    );
+  });
+
   ok('customer layouts drop official channels and the AstroBot name', () => {
     const layout = customerLayout({
       categories: [{ name: 'AstroBot Operations' }, { name: 'Information' }],

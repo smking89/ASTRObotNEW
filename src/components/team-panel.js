@@ -1,6 +1,5 @@
 import { MessageFlags, TextInputStyle } from 'discord.js';
 import {
-  activeWarFor,
   addMember,
   closeInvite,
   createInvite,
@@ -149,7 +148,6 @@ export default {
       }
 
       if (!settings.clan.warsEnabled) throw new ValidationError('Team wars are disabled.');
-      if (activeWarFor(team.id)) throw new ValidationError('Your team is already at war.');
       const { getTeamByName } = await import('../db/repositories/teams.js');
       const opponent = getTeamByName(ctx.guildId, String(ctx.option('opponent')).trim());
       if (!opponent || opponent.id === team.id) throw new ValidationError('No opposing team with that tag.');

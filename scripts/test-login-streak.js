@@ -411,6 +411,44 @@ export async function testLoginStreak() {
   ok(JSON.stringify(dms[0].payload).includes('7 day'), 'the reminder does not name the milestone');
   await runLoginStreakSweep(remindClient, { now: NOW + 60_000 });
   is(dms.length, 1, 'the same reminder was sent twice');
+
+  // A closed inbox must not burn the reminder: the next sweep tries again.
+  for (let offset = 0; offset < 6; offset += 1) playDay(REMIND_GUILD, 'retry-remind', 'RetryPlayer', offset, 60);
+  const retryDms = [];
+  let refuseSends = 1;
+  const retryClient = {
+    guilds: {
+      cache: new Map([
+        [REMIND_GUILD, { id: REMIND_GUILD, name: 'Reminder server', members: { fetch: async () => member } }],
+      ]),
+    },
+    users: {
+      fetch: async (id) => ({
+        send: async (payload) => {
+          if (refuseSends > 0) {
+            refuseSends -= 1;
+            throw new Error('Cannot send messages to this user');
+          }
+          retryDms.push({ id, payload });
+          return { id: 'dm' };
+        },
+      }),
+    },
+  };
+  const failedSweep = await runLoginStreakSweep(retryClient, { now: NOW });
+  ok(
+    !failedSweep.some((entry) => entry.userId === 'retry-remind' && entry.reminder),
+    'a failed reminder was reported as sent',
+  );
+  is(retryDms.length, 0, 'a failed reminder was counted as delivered');
+  const retrySweep = await runLoginStreakSweep(retryClient, { now: NOW + 60_000 });
+  ok(
+    retrySweep.some((entry) => entry.userId === 'retry-remind' && entry.reminder === 7),
+    'a failed reminder was not retried',
+  );
+  is(retryDms.length, 1, 'the retried reminder sent the wrong number of messages');
+  await runLoginStreakSweep(retryClient, { now: NOW + 120_000 });
+  is(retryDms.length, 1, 'the retried reminder was sent twice');
   ok(
     claimLoginStreakReminder({
       guildId: REMIND_GUILD,
