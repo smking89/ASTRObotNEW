@@ -68,12 +68,17 @@ export default {
     if (action === 'booth-snap') {
       if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can snap a booth.' });
       if (!boothName) throw new ValidationError('That button has no booth name. Run `/tp booth` again.');
-      const { booth, moved } = await snapBoxBooth({ guildId: ctx.guildId, connection, boothName });
+      const { booth, moved, dx, dz } = await snapBoxBooth({ guildId: ctx.guildId, connection, boothName });
+      const jump = Math.hypot(Number(dx) || 0, Number(dz) || 0);
       return ctx.update(
         boothView({
           booth,
           notice: moved
-            ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. If your map grid is offset, use the 0.1 m buttons.`
+            ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. The box moved **${jump.toFixed(1)} m**.${
+                jump > 0.75
+                  ? ' If that pushed it out of your room, stand in the middle of the room, press **Move booth here**, then **Use this booth as grid**.'
+                  : ''
+              }`
             : `**${booth.name}** is already on the 3 m grid.`,
         }),
       );
@@ -86,7 +91,7 @@ export default {
       return ctx.update(
         boothView({
           booth: await findBooth({ guildId: ctx.guildId, boothName }),
-          notice: `Grid set from **${boothName}**: X offset ${offset.x}, Z offset ${offset.z}. **Snap to 3 m grid** now follows this line.`,
+          notice: `Grid saved from **${boothName}**: X offset ${offset.x}, Z offset ${offset.z}. This box did not move. To centre this box, stand in the middle of the room and press **Move booth here**. **Snap to 3 m grid** follows this line for every booth.`,
         }),
       );
     }

@@ -130,8 +130,8 @@ export function boothView({ booth, notice = null } = {}) {
   }
   lines.push(
     'The buttons below move the box 0.1 m or turn it 5° per press.',
-    '**Snap to 3 m grid** puts the box centre on the nearest grid line on X and Z.',
-    'If that line is off your foundation, move this booth by hand once, then press **Use this booth as grid**. Every later snap follows it.',
+    '**Snap to 3 m grid** puts the box centre on the nearest grid line on X and Z. A jump over 0.75 m usually means the line is wrong for this room.',
+    '**Use this booth as grid** only saves the line through this box. It does not move the box. To centre the box, stand in the middle of the room and press **Move booth here**. Then press **Use this booth as grid** so later booths follow the same line.',
     '**Gather POS here** sets where players arrive.',
     '**Return box here** puts a box at your feet that sends players back to the booth.',
     '**Move booth here** puts the booth box where you stand now. The return box stays where it is.',

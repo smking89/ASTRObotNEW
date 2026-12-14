@@ -836,7 +836,9 @@ export async function snapBoxBooth({ guildId, connection, boothName }) {
   const grid = await boothGrid(guildId);
   const nextX = round(snapToGrid(entry.x, grid.x));
   const nextZ = round(snapToGrid(entry.z, grid.z));
-  if (nextX === entry.x && nextZ === entry.z) return { booth: entry, moved: false };
+  const dx = round(nextX - entry.x);
+  const dz = round(nextZ - entry.z);
+  if (nextX === entry.x && nextZ === entry.z) return { booth: entry, moved: false, dx: 0, dz: 0 };
 
   const failures = await runCommands({
     guildId,
@@ -847,8 +849,8 @@ export async function snapBoxBooth({ guildId, connection, boothName }) {
 
   Object.assign(entry, { x: nextX, z: nextZ });
   await writeBooths(state);
-  log.info(`Booth ${entry.name} snapped to ${nextX},${entry.z}.`);
-  return { booth: entry, moved: true };
+  log.info(`Booth ${entry.name} snapped to ${nextX},${entry.z} (moved ${dx},${dz}).`);
+  return { booth: entry, moved: true, dx, dz };
 }
 
 // --- Occupancy and entry actions -------------------------------------------
