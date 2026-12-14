@@ -1,17 +1,24 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
+import { createLogger } from '../core/logger.js';
+
+const log = createLogger('war-feed');
 
 /** Channel name used when the guild has not picked a war channel. */
 const WAR_CHANNEL_NAME = /^(team[-_. ]?)?wars?$/i;
 
-/** The configured war channel, else a channel named #wars or #team-wars. */
+/**
+ * The configured war channel wins. When staff set one, a missing channel means
+ * no post: posting in a guessed channel would hide the broken setting.
+ * With no setting, a channel named #wars or #team-wars is used.
+ */
 function warChannel(guildId, guild) {
-  const settings = getGuildSettings(guildId);
-  const configured = settings.clan?.warChannelId;
+  const configured = getGuildSettings(guildId).clan?.warChannelId;
   if (configured) {
     const channel = guild?.channels?.cache?.get(configured);
-    if (channel) return channel;
+    if (!channel) log.warn(`war channel ${configured} is not in this server; war news is not posted`);
+    return channel ?? null;
   }
   return [...(guild?.channels?.cache?.values() ?? [])].find((channel) => WAR_CHANNEL_NAME.test(channel.name)) ?? null;
 }
@@ -41,7 +48,8 @@ export async function postWarFeed({ guildId, guild, team, opponent, ended = fals
       ],
       allowedMentions: { parse: [] },
     });
-  } catch {
+  } catch (error) {
+    log.warn(`war news not posted in channel ${channel.id ?? '?'}: ${error.message}`);
     return null;
   }
 }

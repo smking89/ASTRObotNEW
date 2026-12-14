@@ -2,6 +2,7 @@ import { getDb, transaction } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import {
   claimLoginStreakReminder,
+  hasLoginStreakReminder,
   claimLoginStreakReward,
   getLoginStreakReward,
   listAlertableLoginStreakRewards,
@@ -519,19 +520,20 @@ export async function alertStuckLoginStreakGrants(client, { now = Date.now(), li
 
 /**
  * One direct message the day before a milestone. The reminder row is claimed
- * first, so a sweep cannot send the same reminder twice.
+ * only after the message is sent, so a closed inbox or a failed request can be
+ * tried again on the next sweep. Sweeps never overlap, so this cannot send the
+ * same reminder twice.
  */
 async function remindOneDayBefore(client, guild, config, userId, state, now) {
   if (!config.remindersEnabled) return 0;
   const next = state.nextMilestone;
   if (!next || !state.streakStart || next.days - state.streak !== 1) return 0;
   if (
-    !claimLoginStreakReminder({
+    hasLoginStreakReminder({
       guildId: guild.id,
       userId,
       milestone: next.days,
       streakStart: state.streakStart,
-      at: now,
     })
   ) {
     return 0;
@@ -543,14 +545,23 @@ async function remindOneDayBefore(client, guild, config, userId, state, now) {
       embeds: [
         buildEmbed({
           title: 'One day to go',
-          description: `You are one day from the **${next.days} day** login streak reward on **${guild.name}**. Spend ${config.minutesPerDay} min on the server today to keep the run.`,
+          description: `You are one day from the **${next.days} day** login streak reward on **${guild.name}**. Come back tomorrow and play ${config.minutesPerDay} min to reach it.`,
           color: COLORS.brand,
           footer: guild.name,
         }),
       ],
     })
     .catch(() => null);
-  return sent ? next.days : 0;
+  if (!sent) return 0;
+
+  claimLoginStreakReminder({
+    guildId: guild.id,
+    userId,
+    milestone: next.days,
+    streakStart: state.streakStart,
+    at: now,
+  });
+  return next.days;
 }
 
 /**

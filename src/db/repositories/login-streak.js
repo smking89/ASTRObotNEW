@@ -150,6 +150,18 @@ export function getLoginStreakReward({ guildId, userId, milestone, streakStart }
   );
 }
 
+/** True when this reminder was already sent for this run. */
+export function hasLoginStreakReminder({ guildId, userId, milestone, streakStart }) {
+  return Boolean(
+    getDb()
+      .prepare(
+        `SELECT 1 FROM login_streak_reminders
+          WHERE guild_id = ? AND user_id = ? AND milestone = ? AND streak_start = ?`,
+      )
+      .get(String(guildId), String(userId), Number(milestone), String(streakStart)),
+  );
+}
+
 /** Marks a reminder as sent. False means it was already sent. */
 export function claimLoginStreakReminder({ guildId, userId, milestone, streakStart, at = Date.now() }) {
   const info = getDb()

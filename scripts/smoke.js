@@ -2415,6 +2415,55 @@ async function main() {
     })(),
   );
 
+  ok('every deployed panel card opens a public panel', () => {
+    const opened = [];
+    for (const definition of Object.values(PANEL_DEFINITIONS)) {
+      for (const actionRow of definition.payload().components ?? []) {
+        for (const component of actionRow.components ?? []) {
+          const json = component?.toJSON ? component.toJSON() : component;
+          const id = String(json?.custom_id ?? '');
+          if (id.startsWith('ab:openpanel:')) opened.push(id.split(':')[2]);
+        }
+      }
+    }
+    return opened.length > 0 && opened.every((id) => PUBLIC_PANELS.has(id));
+  });
+
+  await okAsync('war feed posts once per war to the chosen channel', async () => {
+    const { postWarFeed } = await import('../src/services/war-feed.js');
+    const guildId = `${GUILD}9`;
+    const sent = [];
+    const wars = { id: '1', name: 'wars', isTextBased: () => true, send: async (payload) => { sent.push(payload); return { id: 'm1' }; } };
+    const general = { id: '2', name: 'general', isTextBased: () => true, send: async () => { throw new Error('missing access'); } };
+    const guild = { channels: { cache: new Map([['1', wars], ['2', general]]) } };
+    const team = { name: 'Astro', tag: 'AST' };
+    const opponent = { name: 'Raiders', tag: 'RDR' };
+
+    await postWarFeed({ guildId, guild, team, opponent });
+    await postWarFeed({ guildId, guild, team, opponent, ended: true });
+    const start = sent[0]?.embeds?.[0]?.data ?? {};
+    const end = sent[1]?.embeds?.[0]?.data ?? {};
+
+    // A configured channel wins, and a broken setting is not replaced by #wars.
+    patchGuildSetting(guildId, 'clan.warChannelId', '2');
+    const broken = await postWarFeed({ guildId, guild, team, opponent });
+    patchGuildSetting(guildId, 'clan.warChannelId', '999');
+    const missing = await postWarFeed({ guildId, guild, team, opponent });
+    const nowhere = await postWarFeed({ guildId: `${GUILD}7`, guild: { channels: { cache: new Map() } }, team, opponent });
+
+    return (
+      sent.length === 2 &&
+      String(start.title).includes('War declared') &&
+      String(start.description).includes('Astro') &&
+      String(start.description).includes('Raiders') &&
+      String(end.title).includes('War ended') &&
+      String(end.description).includes('ended the war') &&
+      broken === null &&
+      missing === null &&
+      nowhere === null
+    );
+  });
+
   ok('closed ticket list filters by owner before the limit', () => {
     const guildId = `${GUILD}8`;
     for (let index = 0; index < 20; index += 1) {

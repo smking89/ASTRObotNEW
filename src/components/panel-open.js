@@ -27,6 +27,8 @@ export const PUBLIC_PANELS = new Set([
   'checkout',
   'history',
   'timeline',
+  'referral',
+  'progression',
 ]);
 
 export default {
