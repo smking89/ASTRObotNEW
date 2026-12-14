@@ -6,6 +6,7 @@ import { runtime } from '../core/runtime.js';
 import { positionForUser } from '../services/player-pose.js';
 import {
   buildEntitySignPlan,
+  buildSignEditPlan,
   findEntitySign,
   listEntitySigns,
   protectSign,
@@ -69,6 +70,7 @@ export default {
     .addBooleanOption((option) =>
       option.setName('autobuild').setDescription('Turn the rebuild after a game-server start on or off for this server.').setRequired(false),
     )
+    .addBooleanOption((option) => option.setName('edit').setDescription('Change the text of a saved sign. It stays in the same place.').setRequired(false))
     .addBooleanOption((option) => option.setName('rebuild').setDescription('Spawn a saved sign again, for example after a restart.').setRequired(false))
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved sign and its entities by name.').setRequired(false))
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
@@ -140,6 +142,76 @@ export default {
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+    if (ctx.option('edit')) {
+      const name = ctx.option('name');
+      if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
+      const text = ctx.option('text');
+      if (!text) throw new ValidationError('Give the new sign text with `text:`.');
+      const row = await findEntitySign({ guildId: ctx.guildId, name });
+      if (!row) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+
+      // The new dots go up before the old ones go down, so a refused sign does
+      // not leave an empty space.
+      const plan = buildSignEditPlan({
+        row,
+        text,
+        flip: ctx.option('flip') ?? undefined,
+        rotate: ctx.option('rotate') != null ? Number(ctx.option('rotate')) : undefined,
+      });
+      const result = await spawnEntitySign({ connection, shortname: row.shortname, plan });
+      if (result.spawned === 0) {
+        throw new ValidationError(`The server refused the new text${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`);
+      }
+
+      const old = await removeSignEntities({ connection, ids: row.ids });
+      let updated = await updateEntitySign({
+        guildId: ctx.guildId,
+        name: row.name,
+        patch: {
+          text: plan.text,
+          // Any old dot the console did not kill stays saved, so `/sign remove`
+          // can still find it.
+          ids: [...result.ids, ...old.remaining],
+          pixels: plan.pixels,
+          spacing: plan.spacing,
+          flip: plan.flip,
+          rotate: plan.rotate,
+          editedAt: Date.now(),
+        },
+      });
+
+      let protectNote = null;
+      if (updated?.protect) {
+        try {
+          const protect = await protectSign({ guildId: ctx.guildId, connection, row: updated });
+          updated = (await updateEntitySign({ guildId: ctx.guildId, name: updated.name, patch: { protect } })) ?? updated;
+          protectNote = `Box zone \`${protect.name}\` is now ${protect.size.x}×${protect.size.y}×${protect.size.z} m.`;
+        } catch (error) {
+          protectNote = `The Box zone did not change: ${error.message.slice(0, 160)}`;
+        }
+      }
+
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Sign edited: ${plan.text}`,
+            description: [
+              `${result.spawned} new dot(s), ${old.removed} old dot(s) removed.`,
+              result.failed ? `${result.failed} new dot(s) failed. The sign has gaps.` : null,
+              `Name stays \`${row.name}\` · position (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)}).`,
+              protectNote,
+              `Remove it with \`/sign remove:true name:${row.name}\`.`,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            color: COLORS.success,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     if (ctx.option('rebuild')) {
       const name = ctx.option('name');
@@ -248,6 +320,7 @@ export default {
         x: pose.position.x,
         y: pose.position.y,
         z: pose.position.z,
+        yaw: pose.yaw ?? 0,
         ids: result.ids,
         pixels: plan.pixels,
         flip: plan.flip,

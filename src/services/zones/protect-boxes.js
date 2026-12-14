@@ -152,6 +152,9 @@ export async function ensureProtectBox({
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
   const plan = buildProtectCommands({ name, x, y, z, yaw, width, height, depth, color });
+  // The console refuses a name that already exists, so the old zone goes first.
+  // A missing zone answers with an error too; that reply is not a problem here.
+  await runZoneCommands({ guildId, connection, commands: [`zones.deletecustomzone "${plan.zoneName}"`] }).catch(() => null);
   const failures = await runZoneCommands({ guildId, connection, commands: plan.commands });
   if (failures.length > 0) {
     await runZoneCommands({ guildId, connection, commands: [`zones.deletecustomzone "${plan.zoneName}"`] }).catch(() => null);

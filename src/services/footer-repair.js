@@ -1,4 +1,4 @@
-import { getCopyright } from '../config/branding.js';
+import { getBrandName, getCopyright } from '../config/branding.js';
 import { decodeFooterNote, encodeFooterNote } from '../ui/embed-markers.js';
 
 /**
@@ -34,7 +34,9 @@ export function repairFooterText(text, { copyright = getCopyright() } = {}) {
 
   const hidden = decodeFooterNote(raw);
   const visible = visibleFooter(raw);
-  if (!visible.includes('©')) return null;
+  // Only a footer that holds the bot brand plus a copyright line is repaired.
+  // Rules text such as "© 2026 KOBA GAMES" belongs to the owner and is skipped.
+  if (!visible.includes('©') || !visible.includes(getBrandName())) return null;
   if (visible === copyright) return null;
 
   // A store card needs only its kit id back, not the whole old note.
@@ -53,6 +55,8 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export async function repairGuildFooters({ guild, apply = false, limit = 50, maxEdits = 150, delayMs = 300 } = {}) {
   const botId = guild?.members?.me?.id ?? guild?.client?.user?.id ?? null;
   const result = { scanned: 0, found: 0, edited: 0, failed: 0, samples: [] };
+  // Without a known bot id, every post looks owned. Stay read-only instead.
+  if (!botId) return result;
 
   for (const channel of guild?.channels?.cache?.values?.() ?? []) {
     if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== 'function') continue;
@@ -60,7 +64,7 @@ export async function repairGuildFooters({ guild, apply = false, limit = 50, max
 
     const messages = await channel.messages.fetch({ limit }).catch(() => null);
     for (const message of messages?.values?.() ?? []) {
-      if (botId && message.author?.id && message.author.id !== botId) continue;
+      if (!message.author?.id || message.author.id !== botId) continue;
       const embed = message.embeds?.[0];
       if (!embed?.footer?.text) continue;
       result.scanned += 1;

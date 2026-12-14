@@ -197,7 +197,7 @@ function cleanSignName(value, fallback) {
 }
 
 /** Saves a sign record. A name that exists gets -2, -3, ... */
-export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, ids, pixels = [], flip = false, rotate = 0, now = () => Date.now() }) {
+export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, yaw = 0, ids, pixels = [], flip = false, rotate = 0, now = () => Date.now() }) {
   if (!Array.isArray(ids) || ids.length === 0) throw new ValidationError('The sign has no saved entities.');
   return withStore(async () => {
     const data = await readEntitySigns();
@@ -216,6 +216,7 @@ export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, 
       x,
       y,
       z,
+      yaw: Number(yaw) || 0,
       ids,
       pixels,
       flip,
@@ -288,6 +289,65 @@ export async function findEntitySign({ guildId, name }) {
   const wanted = cleanSignName(name);
   const rows = await listEntitySigns({ guildId });
   return rows.find((row) => row.name.toLowerCase() === wanted.toLowerCase()) ?? null;
+}
+
+/**
+ * The facing of a sign, from its saved dots. A sign made before the yaw was
+ * saved still keeps its direction. The text runs along the widest spread, so
+ * the principal axis of the dots is the right vector.
+ */
+export function deriveSignYaw({ pixels, x = 0, z = 0 } = {}) {
+  const points = (pixels ?? []).filter(
+    (point) => Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.z)),
+  );
+  if (points.length === 0) return 0;
+
+  const meanX = points.reduce((sum, point) => sum + Number(point.x), 0) / points.length;
+  const meanZ = points.reduce((sum, point) => sum + Number(point.z), 0) / points.length;
+  const offX = meanX - Number(x);
+  const offZ = meanZ - Number(z);
+
+  // The text runs wide, so the thin direction of the dots is the way the sign
+  // faces. The dots sit 2 m in front of the saved point, which gives the sign.
+  let sxx = 0;
+  let szz = 0;
+  let sxz = 0;
+  for (const point of points) {
+    const dx = Number(point.x) - meanX;
+    const dz = Number(point.z) - meanZ;
+    sxx += dx * dx;
+    szz += dz * dz;
+    sxz += dx * dz;
+  }
+  if (Math.hypot(offX, offZ) < 0.5 || (sxx === 0 && szz === 0)) return 0;
+
+  const theta = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+  let forwardX = -Math.sin(theta);
+  let forwardZ = Math.cos(theta);
+  if (forwardX * offX + forwardZ * offZ < 0) {
+    forwardX = -forwardX;
+    forwardZ = -forwardZ;
+  }
+
+  const yaw = (Math.atan2(forwardX, forwardZ) * 180) / Math.PI;
+  return Math.round(((yaw % 360) + 360) % 360);
+}
+
+/** A new word or number for a saved sign, at the same place and direction. */
+export function buildSignEditPlan({ row, text, flip, rotate, spacing }) {
+  const yaw = Number.isFinite(Number(row.yaw))
+    ? Number(row.yaw)
+    : deriveSignYaw({ pixels: row.pixels, x: row.x, z: row.z });
+  return buildEntitySignPlan({
+    text,
+    x: row.x,
+    y: row.y,
+    z: row.z,
+    yaw,
+    spacing: spacing ?? row.spacing,
+    flip: flip ?? row.flip,
+    rotate: rotate ?? row.rotate,
+  });
 }
 
 /** A short zone name for a sign, so two long sign names stay different. */

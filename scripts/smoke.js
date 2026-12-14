@@ -29,7 +29,9 @@ import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
 import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
 import {
   buildEntitySignPlan,
+  buildSignEditPlan,
   buildSignProtectPlan,
+  deriveSignYaw,
   parseServerUptime,
   parseSpawnedEntityId,
   serverRestarted,
@@ -6189,6 +6191,30 @@ async function main() {
         !footer.slice(0, getCopyright().length).includes('preview') &&
         footerHas('AstroBot preview · shop', 'preview') &&
         !footerHas(getCopyright(), 'preview')
+      );
+    })(),
+  );
+  ok(
+    'a sign edit keeps the place and the direction',
+    (() => {
+      const row = { x: 100, y: 20, z: 50, yaw: 90, spacing: 2, flip: true, rotate: 0 };
+      const plan = buildSignEditPlan({ row, text: 'GO' });
+      const centre = plan.pixels.reduce((sum, point) => sum + point.z, 0) / plan.pixels.length;
+
+      // A sign saved before the yaw was stored: the dots give it back.
+      const old = buildEntitySignPlan({ text: 'GO', x: 10, y: 5, z: 20, yaw: 180, spacing: 3 });
+      const oldRow = { x: 10, y: 5, z: 20, spacing: 3, pixels: old.pixels };
+      const edited = buildSignEditPlan({ row: oldRow, text: 'BYE' });
+      const backTo = deriveSignYaw({ pixels: edited.pixels, x: 10, z: 20 });
+      return (
+        plan.text === 'GO' &&
+        plan.flip === true &&
+        plan.spacing === 2 &&
+        // Yaw 90 turns the text along z, 2 m in front of the saved point.
+        Math.abs(centre - 50) < 1 &&
+        plan.pixels.every((point) => point.x === 102) &&
+        // Yaw 180 still faces the same way after the edit.
+        Math.abs(backTo - 180) <= 5
       );
     })(),
   );

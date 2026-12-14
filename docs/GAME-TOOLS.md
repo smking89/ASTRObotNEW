@@ -110,6 +110,9 @@ word fits.
   (0, 90, 180, 270) to turn the whole sign. You do not type coordinates.
 - Every sign is saved by name (default: the text), with its dots. Use `name:` to
   choose one.
+- `/sign edit:true name:… text:…` changes the text of a saved sign. It stays at
+  the same place and keeps its name, dots and Box zone. The new dots go up
+  before the old ones go down.
 - `/sign rebuild:true name:…` puts a saved sign back after a restart, because a
   restart clears spawned entities.
 - A sign is protected by default. One Box zone covers the dots plus 4 m on
