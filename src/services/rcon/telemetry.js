@@ -8,7 +8,8 @@ import { evaluateProtection, formatRaidAlert, parseZone } from './protection.js'
 import { expectedDeathPenalty, settleKill } from '../economy-service.js';
 import { awardXp } from '../progression-service.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../../db/repositories/players.js';
-import { isNpc } from './parser.js';
+import { isEntityId, isNpc } from './parser.js';
+import { knownNpcLabel } from './killfeed.js';
 import { scoreWarKill } from '../../db/repositories/teams.js';
 import { safeZoneAt } from '../zone-service.js';
 import { recordAutoEventKill } from '../auto-event-service.js';
@@ -17,8 +18,9 @@ import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
 import { recordKillStreak } from '../killstreak-service.js';
 import { completeLinkFromChat } from '../link-challenge-service.js';
+import { claimKitFromChat } from '../kit-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
-import { handleBoothEntry, recordZoneLine } from '../zones/box-booths.js';
+import { handleBoothEntry, parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 
@@ -99,6 +101,18 @@ export class TelemetryRouter {
   }
 
   async handleKill(server, event) {
+    if (event.npc) {
+      // Keep the exact console line for every NPC name that has no readable
+      // label, so a missing prefab can be added to NPC_LABELS without guessing.
+      const npcSide = isNpc(event.victim?.name) || isEntityId(event.victim?.name) ? event.victim : event.killer;
+      const npcName = String(npcSide?.name ?? '');
+      if (!knownNpcLabel(npcName)) {
+        log.warn(`Unknown NPC — raw console line: ${event.raw ?? '(none)'} | parsed name: ${npcName}`);
+      } else {
+        log.debug(`NPC line: ${event.raw ?? '(none)'}`);
+      }
+    }
+
     const settings = getGuildSettings(event.guildId);
     const killer = resolveIdentity(event.guildId, event.killer?.name);
     const victim = resolveIdentity(event.guildId, event.victim?.name);
@@ -442,22 +456,28 @@ export class TelemetryRouter {
       connection: this.rconManager.connectionFor(event.guildId),
     }).catch((error) => log.warn('Chat link check failed', error));
 
+    // A kit bind is a chat word an owner set on a kit, for example `!starter`.
+    await claimKitFromChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+      client: this.client,
+    }).catch((error) => log.warn('Kit bind claim failed', error));
+
     // Box booths announce entry and exit with `[BOOTH:name]` and
     // `[BOOTH_LEAVE:name]`. Teleport, kit and queue actions run here.
-    // Only an exact marker counts. A player who types "hi [BOOTH:tp]" in chat
-    // must not trigger the booth action.
-    const marker = event.message.trim().match(/^\[(BOOTH_LEAVE|BOOTH):([A-Za-z0-9_-]{1,20})\]$/i);
+    // The console sends the message as `SERVER`, so the player is found from
+    // their live position, not from the speaker name.
+    const marker = parseBoothMarker(event.message);
     if (marker) {
       recordZoneLine(event.guildId, event.message.trim());
-      const boothLeave = marker[1].toUpperCase() === 'BOOTH_LEAVE';
-      const boothName = marker[2];
       await handleBoothEntry({
         guildId: event.guildId,
         connection: this.rconManager.connectionFor(event.guildId),
-        boothName,
-        gamertag: event.player?.name,
-        leaving: boothLeave,
-      }).catch((error) => log.warn(`Booth entry failed for ${boothName}: ${error.message}`));
+        boothName: marker.name,
+        leaving: marker.leaving,
+      }).catch((error) => log.warn(`Booth entry failed for ${marker.name}: ${error.message}`));
     }
 
     // Portal domes announce entry with `[PORTAL:name]` on the outer shell. If
@@ -488,25 +508,23 @@ export class TelemetryRouter {
    */
   async handleZoneLine(server, line) {
     const text = String(line ?? '').trim();
-    const marker = text.match(/\[(BOOTH_LEAVE|BOOTH|PORTAL):([A-Za-z0-9_-]{1,20})\]/i);
-    if (!marker) return;
+    const booth = parseBoothMarker(text);
+    const portal = text.match(/\[PORTAL:([A-Za-z0-9_-]{1,20})\]/i);
+    if (!booth && !portal) return;
 
     recordZoneLine(server.guildId, text);
     log.info(`Zone line captured: ${truncate(text, 300)}`);
 
-    const online = this.rconManager.onlinePlayers(server.guildId).sort((a, b) => b.length - a.length);
-    const lowered = text.toLowerCase();
-    const gamertag = online.find((name) => lowered.includes(String(name).toLowerCase())) ?? null;
-    if (!gamertag) {
-      log.warn(`Zone line had no online player: ${truncate(text, 200)}`);
-      return;
-    }
-
-    const kind = marker[1].toUpperCase();
-    const name = marker[2];
-    if (kind === 'PORTAL') {
-      await teleportThroughPortal({ guildId: server.guildId, connection: server, portalName: name, gamertag }).catch((error) =>
-        log.warn(`Portal teleport failed for ${name}: ${error.message}`),
+    if (portal) {
+      const online = this.rconManager.onlinePlayers(server.guildId).sort((a, b) => b.length - a.length);
+      const lowered = text.toLowerCase();
+      const gamertag = online.find((name) => lowered.includes(String(name).toLowerCase())) ?? null;
+      if (!gamertag) {
+        log.warn(`Zone line had no online player: ${truncate(text, 200)}`);
+        return;
+      }
+      await teleportThroughPortal({ guildId: server.guildId, connection: server, portalName: portal[1], gamertag }).catch(
+        (error) => log.warn(`Portal teleport failed for ${portal[1]}: ${error.message}`),
       );
       return;
     }
@@ -514,10 +532,9 @@ export class TelemetryRouter {
     await handleBoothEntry({
       guildId: server.guildId,
       connection: server,
-      boothName: name,
-      gamertag,
-      leaving: kind === 'BOOTH_LEAVE',
-    }).catch((error) => log.warn(`Booth line failed for ${name}: ${error.message}`));
+      boothName: booth.name,
+      leaving: booth.leaving,
+    }).catch((error) => log.warn(`Booth line failed for ${booth.name}: ${error.message}`));
   }
 
   async handlePve(server, event) {

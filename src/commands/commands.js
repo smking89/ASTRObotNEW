@@ -7,6 +7,7 @@ import { ValidationError } from '../core/errors.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { truncate } from '../utils/format.js';
+import { commandIdsFor, commandLink } from '../services/command-links.js';
 
 const LADDER = ['player', 'team', 'staff', 'admin', 'restricted', 'developer'];
 
@@ -35,6 +36,8 @@ export default {
     const inTeam = self ? Boolean(ctx.team) : Boolean(getTeamForUser(ctx.guildId, member.id));
     const grants = self && ctx.grants ? ctx.grants : resolveGrants({ member, guild: ctx.guild, guildConfig, inTeam });
 
+    // Live ids turn each name into a clickable command mention.
+    const ids = await commandIdsFor(ctx.guildId);
     const byTier = new Map();
     for (const command of registry.commands.values()) {
       if (command.name === 'commands') continue;
@@ -46,9 +49,13 @@ export default {
       const lines = byTier.get(tier) ?? [];
       const description = truncate(String(command.data?.description ?? ''), 90);
       if (subcommands.length > 0) {
-        lines.push(`\`/${command.name}\`${description ? ` — ${description}` : ''}\n↳ ${subcommands.map((sub) => `**${sub.name}**`).join(', ')}`);
+        lines.push(
+          `${commandLink(command.name, ids)}${description ? ` — ${description}` : ''}\n↳ ${subcommands
+            .map((sub) => commandLink(command.name, ids, sub.name))
+            .join(', ')}`,
+        );
       } else {
-        lines.push(`\`/${command.name}\`${description ? ` — ${description}` : ''}`);
+        lines.push(`${commandLink(command.name, ids)}${description ? ` — ${description}` : ''}`);
       }
       byTier.set(tier, lines);
     }

@@ -4,7 +4,7 @@ import { env } from '../../config/env.js';
 export default {
   name: 'dev',
   label: 'Developer Administration',
-  description: 'Developer administration: guild approvals, memberships, licenses and ads.',
+  description: 'Developer administration: guild approvals, memberships and licenses.',
   access: 'developer',
   // /dev is platform tooling. It only runs in a developer server, even if a
   // stale global or guild copy is still registered somewhere else.

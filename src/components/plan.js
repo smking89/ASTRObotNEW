@@ -1,5 +1,5 @@
 import { getGuild } from '../db/repositories/guilds.js';
-import { attachGuildSeat, detachGuildSeat, transferGuildSeat } from '../services/plan-service.js';
+import { attachGuildSeat, detachGuildSeat, startProTrial, transferGuildSeat } from '../services/plan-service.js';
 import { ValidationError } from '../core/errors.js';
 
 /** Subscription seat buttons and the source-server picker. */
@@ -14,6 +14,14 @@ export default {
 
     if (!isGuildOwner && !isBillingOwner) {
       throw new ValidationError('Only the server owner can manage this subscription.');
+    }
+
+    if (action === 'trial') {
+      if (!isGuildOwner) throw new ValidationError('Only the server owner can start the server trial.');
+      const plan = startProTrial({ guildId: ctx.guildId, actorId: ctx.userId });
+      return ctx.panel('plan', {
+        notice: `🎁 The **Pro trial** is active until <t:${Math.floor(plan.expiresAt / 1000)}:f>. All Pro features are on in this server.`,
+      });
     }
 
     if (action === 'attach') {

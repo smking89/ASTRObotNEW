@@ -44,6 +44,22 @@ export const QUICK_SECTIONS = {
       { path: 'killfeed.globalLayout', label: 'Global killfeed layout', type: 'text' },
       { path: 'messages.rotating', label: 'Rotating messages', type: 'json' },
       { path: 'frank.answers', label: 'Frank answers', type: 'json' },
+      { path: 'gameBroadcast.enabled', label: 'In-game ad (Powered by AstroBot)', type: 'boolean' },
+      { path: 'gameBroadcast.minutes', label: 'Ad interval in minutes', type: 'number' },
+      { path: 'gameBroadcast.message', label: 'Ad message', type: 'text' },
+      { path: 'gameBroadcast.includePlan', label: 'Add the server plan to the ad', type: 'boolean' },
+    ],
+  },
+  platform: {
+    id: 'platform',
+    label: 'Platform roles',
+    emoji: '🎮',
+    description: 'Ask new members which console they play on. Xbox, PlayStation and Steam roles come from /link-roles.',
+    fields: [
+      { path: 'onboarding.platforms.enabled', label: 'Ask on join', type: 'boolean' },
+      { path: 'onboarding.platforms.required', label: 'Required (no Skip button)', type: 'boolean' },
+      { path: 'onboarding.platforms.channelId', label: 'Question channel', type: 'channel' },
+      { path: 'onboarding.platforms.message', label: 'Question text', type: 'text' },
     ],
   },
   style: {

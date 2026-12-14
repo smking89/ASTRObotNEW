@@ -38,8 +38,10 @@ export function getBrandWordmarkUrl() {
   return getBranding().wordmarkUrl;
 }
 
-export function getBrandLogoUrl() {
-  return validUrl(getBrandWordmarkUrl()) || validUrl(env.branding.logoUrl) || runtimeLogoUrl;
+export function getBrandFooterIconUrl() {
+  // Discord shows footer icons at about 20 px, so the small square favicon is
+  // the right art. The wide wordmark does not read at that size.
+  return validUrl(getBrandFaviconUrl()) || validUrl(env.branding.logoUrl) || runtimeLogoUrl;
 }
 
 export function getBrandColor() {

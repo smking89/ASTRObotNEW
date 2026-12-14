@@ -3,18 +3,19 @@ import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 import { ValidationError } from '../../core/errors.js';
 import { runtime } from '../../core/runtime.js';
-import { clearBoothDestination, setBoothDestination } from '../../services/zones/box-booths.js';
+import { clearBoothDestination, findBooth, setBoothDestination } from '../../services/zones/box-booths.js';
+import { boothView } from '../../ui/tp-views.js';
 
 export default {
   name: 'destination',
-  description: 'Set or clear a booth teleport target by coordinates. No linked account needed.',
+  description: 'Set or clear a booth teleport target. Use the Gather POS button for the spot you stand on.',
   access: 'restricted',
   cooldownMs: 3000,
   configure(builder) {
     builder
       .addStringOption((option) => option.setName('name').setDescription('Booth name.').setRequired(true).setMaxLength(20))
       .addBooleanOption((option) => option.setName('clear').setDescription('Remove the teleport target. The kit stays.').setRequired(false))
-      .addNumberOption((option) => option.setName('x').setDescription('Destination X.').setRequired(false))
+      .addNumberOption((option) => option.setName('x').setDescription('Destination X. Leave x, y and z empty to use the button.').setRequired(false))
       .addNumberOption((option) => option.setName('y').setDescription('Destination Y, above the ground.').setRequired(false))
       .addNumberOption((option) => option.setName('z').setDescription('Destination Z.').setRequired(false));
   },
@@ -48,8 +49,24 @@ export default {
     const x = ctx.option('x');
     const y = ctx.option('y');
     const z = ctx.option('z');
+
+    // No coordinates: show the booth with the Gather POS button. Staff stand at
+    // the destination and press it, so nothing has to be typed.
+    if (x === null && y === null && z === null) {
+      const booth = await findBooth({ guildId: ctx.guildId, boothName: name });
+      if (!booth) throw new ValidationError(`There is no booth named **${name}**.`);
+      await ctx.reply({
+        ...boothView({
+          booth,
+          notice: 'Stand at the destination, then press **Gather POS here**. The bot reads your live position.',
+        }),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     if (x === null || y === null || z === null) {
-      throw new ValidationError('Give all three of x, y and z, or set `clear:True` to remove the teleport.');
+      throw new ValidationError('Give all three of x, y and z, or leave all three empty to use the button.');
     }
 
     const booth = await setBoothDestination({
@@ -68,7 +85,7 @@ export default {
           description: [
             `**${booth.name}** now sends players to **(${booth.teleportData})**.`,
             booth.kitName ? `Kit **${booth.kitName}** still comes on entry.` : 'No kit on entry.',
-            'Clear it with `/booth destination clear:True`, or change it with new coordinates.',
+            'Clear it with `/booth destination clear:True`, or change it with the button.',
           ].join('\n'),
           color: COLORS.success,
         }),

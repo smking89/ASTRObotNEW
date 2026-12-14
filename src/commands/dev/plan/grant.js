@@ -19,8 +19,8 @@ export default {
         .setDescription('Plan to grant')
         .setRequired(true)
         .addChoices(
-          { name: 'Pro — $12/mo or $120/yr', value: 'pro' },
-          { name: 'Max — $29/mo or $290/yr', value: 'max' },
+          { name: `Pro — ${PLAN_CATALOG.pro.priceLabels.monthly} or ${PLAN_CATALOG.pro.priceLabels.yearly}`, value: 'pro' },
+          { name: `Max — ${PLAN_CATALOG.max.priceLabels.monthly} or ${PLAN_CATALOG.max.priceLabels.yearly}`, value: 'max' },
         ),
     );
     sub.addStringOption((option) =>

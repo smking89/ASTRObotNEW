@@ -12,7 +12,12 @@ import { gridRef } from '../../utils/format.js';
  *   "Wall took 250 damage from Alice[7656...]"
  *   "Cargo Ship spawned" / "Supply Drop inbound"
  */
-export const NPC_PATTERN = /\b(scientist|bear|wolf|boar|stag|chicken|helicopter|patrol|bradley|tank|npc)\b/i;
+export const NPC_PATTERN = /\b(heavy\s*scientist|scientist|bear|wolf|boar|stag|chicken|helicopter|patrol|bradley|tank|npc)\b/i;
+// Console prefabs often carry an id: `scientist_1234`, `scientistnpc_2`,
+// `bradleyapc`. A leading NPC word with a separator, a digit or the end of the
+// name counts; a player name such as `ChickenWing` does not.
+export const NPC_PREFIX_PATTERN =
+  /^(?:heavy[ _-]?)?(?:scientist(?:npc)?|bradley(?:apc)?|patrol(?:helicopter)?|tunnel(?:dweller)?|bear|wolf|boar|stag|chicken|helicopter|tank|npc)(?:[ _-]?\d|[ _-]|$)/i;
 export const STRUCTURE_PATTERN = /\b(wall|door|foundation|roof|floor|gate|turret|tc|cupboard|box|furnace|sleeping bag|bed)\b/i;
 
 const COORD_PATTERN = /\(?\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*\)?/;
@@ -60,7 +65,19 @@ export function prettyWeapon(raw) {
 }
 
 export function isNpc(name) {
-  return NPC_PATTERN.test(String(name ?? ''));
+  const text = String(name ?? '').trim();
+  if (!text) return false;
+  return NPC_PATTERN.test(text) || NPC_PREFIX_PATTERN.test(text);
+}
+
+/**
+ * Rust Console sends an unnamed NPC as its entity id, for example `8307901`.
+ * A player always has a gamertag, so a bare id in a kill line is an NPC.
+ */
+export const ENTITY_ID_PATTERN = /^\d{3,12}$/;
+
+export function isEntityId(name) {
+  return ENTITY_ID_PATTERN.test(String(name ?? '').trim());
 }
 
 /**
@@ -185,7 +202,8 @@ export function parseLine(rawLine, context = {}) {
           at: Date.now(),
         };
       }
-      event.npc = isNpc(victim) || isNpc(killer);
+      event.entity = isEntityId(victim) || isEntityId(killer);
+      event.npc = isNpc(victim) || isNpc(killer) || event.entity;
       event.suicide = event.kind === 'suicide';
       event.serverId = context.serverId ?? null;
       event.guildId = context.guildId ?? null;

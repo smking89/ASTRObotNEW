@@ -6,6 +6,10 @@ import { env } from './env.js';
  * setting never breaks an existing guild.
  */
 export const DEFAULT_GUILD_SETTINGS = Object.freeze({
+  // Owner-set display name for this server. Used on the welcome card and in
+  // developer commands, so an owner with several servers can tell them apart.
+  serverName: '',
+
   access: {
     staffRoleIds: [],
     adminRoleIds: [],
@@ -243,6 +247,14 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     announcementChannelId: null,
   },
 
+  // Timed in-game ad through `say`. The owner picks the text and the minutes.
+  gameBroadcast: {
+    enabled: false,
+    minutes: 30,
+    message: 'Powered by AstroBot',
+    includePlan: false,
+  },
+
   onboarding: {
     enabled: true,
     welcome: {
@@ -254,11 +266,25 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
       dmMessage: 'Welcome to {server}, {user}! Read the rules in the server to get started.',
       imageUrl: '',
       color: '#8b5cf6',
+      // A drawn 1100×500 card with the avatar, name, member number, inviter,
+      // the owner's logo and the AstroBot brand bar.
+      card: {
+        enabled: false,
+        preset: 'ember',
+        greeting: 'Welcome to {server}',
+        showInviter: true,
+      },
     },
     autoroles: {
       enabled: false,
       roleIds: [],
       delaySeconds: 0,
+    },
+    platforms: {
+      enabled: false,
+      required: false,
+      channelId: null,
+      message: 'Which platform do you play Rust on?',
     },
     borderwall: {
       enabled: false,
@@ -545,6 +571,30 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     },
   },
 
+  // Bot-owner VIP store. One card per kit in the vip-store channel: image,
+  // price, contents and the role the buyer gets. Money moves on Cash App, so
+  // staff hand out the role after they see the receipt.
+  vipStore: {
+    enabled: true,
+    channelId: null,
+    // The owner sets this in /vip-store. No env value is needed.
+    cashAppTag: '',
+    // Hide a sold-out kit card instead of showing it with no buy buttons.
+    hideSoldOut: false,
+    note: '',
+    items: [],
+  },
+
+  // Account link roles. /link-roles creates the four roles and saves their ids
+  // here; the link and unlink flows then add or remove them.
+  links: {
+    linkedRoleId: null,
+    unlinkedRoleId: null,
+    xboxRoleId: null,
+    playstationRoleId: null,
+    steamRoleId: null,
+  },
+
   checkout: {
     // Paid plans. The usual flow is manual: the buyer pays the owner on Cash
     // App, then staff give the plan role and a licence key by hand.
@@ -576,14 +626,6 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     seatMonthlyProductId: '',
     seatYearlyProductId: '',
     membershipDays: 30,
-  },
-
-  ads: {
-    enabled: false,
-    lines: [],
-    color: '#8b5cf6',
-    size: 12,
-    intervalSeconds: 900,
   },
 
   backup: {

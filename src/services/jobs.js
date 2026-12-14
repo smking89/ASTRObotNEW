@@ -29,6 +29,7 @@ import { stopZoneQueues } from './zones/zone-queue.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { startOnboardingLoop } from './onboarding-service.js';
+import { startGameBroadcastLoop } from './game-broadcast.js';
 import { settleExpiredAuctions } from './marketplace-service.js';
 import { closeExpiredPolls } from './poll-service.js';
 import { sweepAnnouncementRetries } from './announcement-service.js';
@@ -39,6 +40,7 @@ import { settleShopAuctions } from './shop-auction-service.js';
 import { flushAnalytics, trackPopulationSample } from './analytics-tracker.js';
 import { runDropOffAlerts } from './analytics-alerts.js';
 import { grantPartnerRoles } from './partner-board.js';
+import { tickVipPurchases, tickVipRestocks } from './vip-store-service.js';
 import { refreshPanelCards } from './panel-deploy.js';
 import { reloadIcons } from '../ui/icons.js';
 import { pruneAllGuildIcons } from './icon-prune.js';
@@ -223,6 +225,27 @@ export function startJobs(client) {
   }, 60_000);
   firstPartnerRoles.unref?.();
 
+  // VIP store roles: a DM reminder three days before the end, then remove the
+  // role when the term runs out. Both steps are in the purchase log, so a
+  // restart does not lose a pending reminder.
+  const vipRenewalLoop = setInterval(() => {
+    tickVipPurchases({ client }).catch((error) => log.warn('VIP role renewal tick failed', error));
+  }, 15 * 60_000);
+  vipRenewalLoop.unref?.();
+  const firstVipRenewal = setTimeout(() => {
+    tickVipPurchases({ client }).catch((error) => log.warn('VIP role renewal tick failed', error));
+  }, 60_000);
+  firstVipRenewal.unref?.();
+
+  const vipRestockLoop = setInterval(() => {
+    tickVipRestocks({ client }).catch((error) => log.warn('VIP restock tick failed', error));
+  }, 15 * 60_000);
+  vipRestockLoop.unref?.();
+  const firstVipRestock = setTimeout(() => {
+    tickVipRestocks({ client }).catch((error) => log.warn('VIP restock tick failed', error));
+  }, 90_000);
+  firstVipRestock.unref?.();
+
   const sampleLoop = setInterval(samplePopulation, 5 * 60_000);
   sampleLoop.unref?.();
   const firstSample = setTimeout(samplePopulation, 30_000);
@@ -237,6 +260,7 @@ export function startJobs(client) {
   const stopQueueWatchdog = startQueueWatchdog(client, { rconManager });
   const webhook = startTip4ServWebhook({ client, rconManager });
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
+  const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
 
   const marketLoop = setInterval(() => {
     settleExpiredAuctions(client).catch((error) => log.warn('Marketplace auction settlement failed', error));
@@ -509,6 +533,7 @@ export function startJobs(client) {
       clearTimeout(firstSignSweep);
       stopZoneQueues();
       stopOnboarding();
+      stopGameBroadcast();
       stopPlaytime();
       stopStats();
       stopPositions();

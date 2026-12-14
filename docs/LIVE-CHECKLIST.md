@@ -11,14 +11,21 @@ Run these in order with at least one player online. Tick each box and note the r
 
 ## 2. Kit sync
 
-- [ ] `/kit-panel` → **Sync from game** → the panel lists the game kits.
+- [ ] `/kit-panel` → **Register kit** → the picker lists the game kits that are not in AstroBot yet. Pick one.
+  - The kit opens with price free and role everyone. No command and no id is typed.
+- [ ] On the kit, press **Set price** → type only the price. Pick a role from the role list.
+- [ ] Press **Set bind** → type a chat word such as `!starter`.
+  - Type `!starter` in game chat as a linked player: the kit arrives and your claim message shows.
+  - Type it again: the cooldown message shows with the wait time.
+- [ ] Press **Cooldown & messages** → set minutes and both messages.
+- [ ] `/kit-panel` → **Sync from game** → the panel lists every game kit.
 - [ ] `/booth create` → the `kit:` dropdown lists those kits.
 
 ## 3. Booth with kit and teleport
 
 - [ ] `/booth create name:test color:Green kit:freekit teleport:True`
-  - Reply shows `Position from ...` and yaw.
-- [ ] `/booth destination name:test x:500 y:35 z:900`
+  - Reply shows `Position from ...` and yaw, plus **Gather POS here** and **Teleport me there**.
+- [ ] Stand at the destination and press **Gather POS here**.
   - Reply confirms the point; the kit line stays.
 - [ ] Walk into the booth.
   - The kit arrives.
@@ -45,7 +52,8 @@ Run these in order with at least one player online. Tick each box and note the r
 
 ## 7. Portal
 
-- [ ] `/dome create name:p1 radius:5 colors:cyan dest_x:500 dest_y:35 dest_z:900`
+- [ ] Stand at the centre, then `/dome create name:p1 radius:5 colors:cyan portal:True`
+- [ ] Stand at the arrival spot, then press **Gather POS here** on the reply.
 - [ ] Walk through the dome and confirm the teleport.
 
 ## 8. Template apply

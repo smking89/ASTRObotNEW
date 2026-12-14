@@ -14,6 +14,17 @@ import { withinZone } from './rcon/protection.js';
  */
 export const ZONE_MODES = Object.freeze(['safe', 'pvp', 'nobuild']);
 
+// A kill asks for the zones at its point. Keep one parsed list per guild so a
+// busy killfeed does not read and parse the whole table for every kill. Staff
+// edits clear the entry, and the short age keeps another process in step.
+const ZONE_CACHE_MS = 30_000;
+const zoneCache = new Map();
+
+export function invalidateZoneCache(guildId = null) {
+  if (guildId) zoneCache.delete(String(guildId));
+  else zoneCache.clear();
+}
+
 function parseShape(raw) {
   try {
     const shape = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -49,6 +60,7 @@ export function addZone({ guildId, name, mode = 'safe', shape, createdBy = null 
   getDb()
     .prepare('INSERT INTO kill_zones (id, guild_id, name, mode, shape, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(id, String(guildId), label.slice(0, 60), mode, JSON.stringify(parsed), createdBy ? String(createdBy) : null, Date.now());
+  invalidateZoneCache(guildId);
   return getZone(id);
 }
 
@@ -57,16 +69,24 @@ export function getZone(zoneId) {
 }
 
 export function listZones(guildId) {
-  return getDb()
+  const key = String(guildId);
+  const now = Date.now();
+  const cached = zoneCache.get(key);
+  if (cached && now - cached.at < ZONE_CACHE_MS) return [...cached.zones];
+
+  const zones = getDb()
     .prepare('SELECT * FROM kill_zones WHERE guild_id = ? ORDER BY created_at ASC')
-    .all(String(guildId))
+    .all(key)
     .map(hydrate);
+  zoneCache.set(key, { at: now, zones });
+  return [...zones];
 }
 
 export function removeZone(guildId, zoneId) {
   const info = getDb()
     .prepare('DELETE FROM kill_zones WHERE guild_id = ? AND id = ?')
     .run(String(guildId), String(zoneId));
+  if (Number(info.changes ?? 0) > 0) invalidateZoneCache(guildId);
   return Number(info.changes ?? 0) > 0;
 }
 

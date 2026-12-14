@@ -26,7 +26,7 @@ export default {
             title: '💎 Jackpot & Raffle',
             color: COLORS.gold,
             description:
-              'The progressive jackpot and ticket raffle are part of **Pro and Max**. This server is on Basic. Upgrade from `/checkout` to unlock them.',
+              'The progressive jackpot and ticket raffle are part of **Pro and Max**. This server is on Basic. Ask the server owner to upgrade the plan.',
           }),
         ],
         components: [navRow({ backPanel: 'play' })],

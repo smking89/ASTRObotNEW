@@ -9,9 +9,9 @@ import { truncate } from '../../utils/format.js';
 /** Plain words for the last entry result. */
 function describeEntry(last) {
   if (last.reason === 'unknown-booth') return 'the zone marker had no saved booth';
-  if (last.reason === 'no-player') return 'the marker had no player name';
   if (last.reason === 'position-unknown') return 'the server gave no position for this player';
-  if (last.reason === 'outside') return 'the marker was seen, but the player was outside the box';
+  if (last.reason === 'outside') return 'the marker fired, but no online player was inside the box';
+  if (last.reason === 'no-action') return 'the player inside was already counted';
   return last.action ?? last.reason ?? 'no action';
 }
 

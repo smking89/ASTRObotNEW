@@ -9,6 +9,7 @@ import { supportPayload } from '../panels/support.js';
 import { invitePayload } from '../config/invite.js';
 import playerProfilePanel from '../panels/player-profile.js';
 import { deletePostedPanel, getPostedPanel, savePostedPanel } from '../db/repositories/posted-panels.js';
+import { commandIdsFor, commandLink } from './command-links.js';
 
 /**
  * Builds and posts the interactive panels a template wants in place.
@@ -24,8 +25,11 @@ import { deletePostedPanel, getPostedPanel, savePostedPanel } from '../db/reposi
  * through here, so a template card never falls back to unicode emoji when the
  * guild has the uploaded icons.
  */
-export function panelPayload(definition, guildId) {
-  return runWithIcons(guildId, () => definition.payload());
+export async function panelPayload(definition, guildId) {
+  // A card that lists commands needs the live command ids to make them
+  // clickable. The fetch is cached, so a sweep of many panels is cheap.
+  const ids = definition?.commandLinks ? await commandIdsFor(guildId) : null;
+  return runWithIcons(guildId, () => definition.payload(ids));
 }
 
 const open = (panelId, label, emoji) =>
@@ -35,7 +39,7 @@ const open = (panelId, label, emoji) =>
 const PANEL_ALIASES = Object.freeze({ tickets: 'support' });
 const canonicalPanelType = (type) => PANEL_ALIASES[String(type ?? '').toLowerCase()] ?? String(type ?? '').toLowerCase();
 
-export function featuresPayload() {
+export function featuresPayload(ids = null) {
   return {
     embeds: [
       buildEmbed({
@@ -52,6 +56,11 @@ export function featuresPayload() {
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
           { name: '🎨 White-label branding', value: 'Backup-first brand controls from `/white-label`, with transparent favicon and wordmark uploads, a reusable asset library and reset-to-default.', inline: false },
+          {
+            name: '⌨️ Command list',
+            value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('claim', ids)}, ${commandLink('team', ids)} or ${commandLink('support', ids)}.`,
+            inline: false,
+          },
         ],
         footer: 'AstroBot panel · astro features · v2',
       }),
@@ -330,8 +339,9 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 2,
-    payload: () => featuresPayload(),
+    revision: 3,
+    commandLinks: true,
+    payload: (ids) => featuresPayload(ids),
   },
   wiki: {
     marker: 'AstroBot panel · astro wiki',
@@ -495,7 +505,7 @@ export async function refreshPanelCards({ guild } = {}) {
     const state = await inspectPanelMessage(channel, definition);
     if (!state.found || !state.message) continue;
     try {
-      await state.message.edit({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+      await state.message.edit({ ...(await panelPayload(definition, guild.id)), allowedMentions: { parse: [] } });
       rememberPanel(guild.id, channel, state.message, definition);
       refreshed += 1;
     } catch {
@@ -536,12 +546,12 @@ export async function deployTemplatePanels({ guild, template, channelIds = new M
 
     try {
       if (state.found && state.message) {
-        await state.message.edit({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+        await state.message.edit({ ...(await panelPayload(definition, guild.id)), allowedMentions: { parse: [] } });
         rememberPanel(guild.id, channel, state.message, definition);
         repaired += 1;
         posted.push(`${entry.type} → <#${channel.id}> (buttons restored)`);
       } else if (!state.unknown) {
-        const sent = await channel.send({ ...panelPayload(definition, guild.id), allowedMentions: { parse: [] } });
+        const sent = await channel.send({ ...(await panelPayload(definition, guild.id)), allowedMentions: { parse: [] } });
         rememberPanel(guild.id, channel, sent, definition);
         posted.push(`${entry.type} → <#${channel.id}>`);
       }

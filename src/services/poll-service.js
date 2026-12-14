@@ -59,6 +59,7 @@ function pollStatus(poll) {
 function platformLabel(platform) {
   if (platform === 'playstation') return 'PSN';
   if (platform === 'xbox') return 'Xbox';
+  if (platform === 'steam') return 'Steam';
   return null;
 }
 

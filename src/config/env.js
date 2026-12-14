@@ -57,9 +57,9 @@ export const env = Object.freeze({
   // Optional Discord webhook. The unit posts here when the bot stops.
   alertWebhookUrl: str('ALERT_WEBHOOK_URL'),
 
-  // The bot owner's Cash App $cashtag. Every /checkout card shows it, so a
-  // server owner can pay for Pro or Max. A server's own tag is used only when
-  // this is empty.
+  // Optional fallback Cash App $cashtag. The bot owner sets the tag in
+  // /vip-store, so normal use needs no env value. This is used only when that
+  // setting is empty.
   cashAppTag: str('CASHAPP_TAG'),
 
   runtime: Object.freeze({

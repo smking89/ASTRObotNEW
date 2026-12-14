@@ -1,7 +1,7 @@
 import { ButtonStyle } from 'discord.js';
 import { getGuild, getGuildSettings } from '../db/repositories/guilds.js';
 import { EXTRA_SERVER_PRICING, PLAN_CATALOG, normalizePlanId } from '../config/plans.js';
-import { guildPlan, seatSummary } from '../services/plan-service.js';
+import { guildPlan, seatSummary, trialForGuild } from '../services/plan-service.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, linkButton, navRow, row, stringSelect } from '../ui/components.js';
@@ -16,6 +16,8 @@ export default {
     const guild = getGuild(ctx.guildId);
     const summary = seatSummary(ctx.userId);
     const current = guildPlan(ctx.guildId);
+    const trial = trialForGuild(ctx.guildId);
+    const trialAvailable = !trial && current.id === 'basic';
     const isOwner = ctx.guild?.ownerId === ctx.userId;
     const attachedToYou = guild?.plan_owner_id === ctx.userId && current.id !== 'basic';
     const canManage = isOwner || attachedToYou;
@@ -23,7 +25,7 @@ export default {
 
     const membershipLine = summary.active
       ? `✅ **${summary.label}**${summary.lifetime ? ' · lifetime' : summary.expiresAt ? ` · ends ${relativeTimestamp(summary.expiresAt, 'R')}` : ''}`
-      : 'No active membership. Start the 14-day Pro trial or buy Pro/Max from `/checkout`.';
+      : 'No active membership. Ask staff about a Pro or Max plan.';
     const seatLine = summary.active
       ? `**${summary.used}/${summary.seatLimit}** in use${summary.used < summary.seatLimit ? ` · ${summary.seatLimit - summary.used} available` : ' · all seats used'}`
       : 'No seats until a Pro or Max membership is active.';
@@ -50,6 +52,17 @@ export default {
       { name: 'Your membership', value: membershipLine, inline: false },
       { name: 'Server seats', value: seatLine, inline: true },
       { name: 'This server', value: currentLine, inline: true },
+      {
+        name: 'Free trial',
+        value: trial
+          ? current.trial && current.expiresAt
+            ? `Pro trial · ends ${relativeTimestamp(current.expiresAt, 'R')}`
+            : 'The 14-day trial was already used.'
+          : trialAvailable
+            ? 'Not started · 14 days of Pro, one time per server.'
+            : 'Available on Basic only.',
+        inline: false,
+      },
       { name: 'Attached servers', value: attachedLine, inline: false },
       {
         name: 'Extra Discord servers',
@@ -128,6 +141,18 @@ export default {
         }
       }
       if (actions.length > 0) rows.push(row(...actions));
+      if (isOwner && trialAvailable) {
+        rows.push(
+          row(
+            button({
+              id: customId('plan', 'trial'),
+              label: 'Start 14-day Pro trial',
+              emoji: '🎁',
+              style: ButtonStyle.Success,
+            }),
+          ),
+        );
+      }
     }
 
     const addOns = [];

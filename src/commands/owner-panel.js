@@ -3,7 +3,7 @@ import { SlashCommandBuilder } from 'discord.js';
 export default {
   data: new SlashCommandBuilder()
     .setName('owner-panel')
-    .setDescription('Open the server owner hub: announcements, polls, checkout and config.')
+    .setDescription('Open the server owner hub: announcements, polls, features and config.')
     .setDMPermission(false),
   access: 'admin',
   async execute(ctx) {

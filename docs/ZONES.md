@@ -59,12 +59,11 @@ crossing sends one message. The teleport itself needs a test with a player in ga
 
 ## Box booths
 
-`/booth create` builds one `Box` zone over a foundation. It reads your live position and
-yaw from `server.printrot`. The yaw snaps to the nearest 90° step for now; free angles wait
-for a live test. It reads the position from
-`playerlist` (`posi`). If that reply has no position, it tries the last tracked point, then
-`server.printpos "<name or id>"` from the Console wiki. Give `x`, `y` and `z` to place a booth
-without a link or a live position. Tiles are 3 m:
+`/booth create` builds one `Box` zone over a foundation. Only the name is needed: the bot reads
+the live position and yaw from `server.printrot`. The yaw snaps to the nearest 90° step for now;
+free angles wait for a live test. It reads the position from `playerlist` (`posi`). If that reply
+has no position, it tries the last tracked point, then `server.printpos "<name or id>"` from the
+Console wiki. Tiles are 3 m:
 `sizeX = width * 3`, `sizeY = height * 3`, `sizeZ = depth * 3`, and the centre Y is
 `playerY + sizeY / 2` so the glow floor sits on the foundation. Yaw snaps to 90°
 steps unless `snap:false` is given.
@@ -74,25 +73,35 @@ zones.createcustomzone "booth_queue1" (500,36.5,900) 90 Box (3,3,3) 0 0 0 0 0
 zones.editcustomzone "booth_queue1" showarea 1
 zones.editcustomzone "booth_queue1" color (0,255,255)
 zones.editcustomzone "booth_queue1" showchatmessage 1
-zones.editcustomzone "booth_queue1" entermessage "[BOOTH:queue1]"
-zones.editcustomzone "booth_queue1" leavemessage "[BOOTH_LEAVE:queue1]"
+zones.editcustomzone "booth_queue1" entermessage "Welcome to queue1 [BOOTH:queue1]"
+zones.editcustomzone "booth_queue1" leavemessage "You left queue1 [BOOTH_LEAVE:queue1]"
 ```
 
-- `/booth destination name x y z` sets the teleport target without a link or a live position.
-  Add `clear:True` to remove the target; a kit on the booth stays.
+- The marker stays in the message because it is the trigger. Players read the
+  words before it: `Welcome to queue1` and `You left queue1`.
+- `/booth destination name:queue1` needs no coordinates. It shows a panel;
+  stand at the destination and press **Gather POS here**. x, y and z are still
+  accepted for a target you cannot stand on. `clear:True` removes the target and
+  keeps the kit.
+- `/booth create` has no x/y/z options. The reply has **Gather POS here** and
+  **Teleport me there** buttons.
+- Before a new box goes down, the bot deletes a leftover zone with the same
+  name. A failed create can leave one behind, and two zones at one spot look
+  like a doubled glow box. A saved row whose zone is gone is replaced too.
+- Pressing **Gather POS here** on an older booth also rewrites its enter and
+  leave messages.
 - `/booth nudge` uses `position (x,y,z)` and `rotation <yaw>` edits, then saves the new values.
 - `/dev booth` shows the last entry attempt and the last five attempts. Both survive a restart, because they are saved on the booth in `booths.json`.
 - `/booth delete` removes the one zone and its `booths.json` row.
 - Entry and exit messages track occupants in memory. `teleport` moves the player,
   `kit` delivers a **registered kit** from `misc.kits` (console gift + inventory row, free),
   `queue` only tracks the booth.
-- An entry marker only counts when the whole chat line is the marker **and** the
-  player's live position is inside the box. A marker typed by a player elsewhere
-  is ignored. A kit pays once per player per 10 minutes.
+- The console sends the zone message as `SERVER`, with no player name. The bot
+  asks for `playerlist`, finds the players whose live position is inside the box,
+  and compares that list with the occupants it knows. An entry marker from a
+  player outside the box does nothing. A kit pays once per player per 10 minutes.
 - A marker printed as console output is also captured: the bot logs
-  `Zone line captured: ...`, finds the speaker in the online player list, then
-  runs the same entry check. This covers builds that do not echo zone messages
-  to chat.
+  `Zone line captured: ...`, then runs the same position check.
 - One booth is one zone, so the console's five-zone local limit is not an issue.
 
 ## Shared helpers

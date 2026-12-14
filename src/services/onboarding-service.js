@@ -1,4 +1,4 @@
-import { ChannelType } from 'discord.js';
+import { AttachmentBuilder, ButtonStyle, ChannelType } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import {
   createVerification,
@@ -22,15 +22,23 @@ import { uniqueId, weightedDraw } from '../utils/random.js';
 import { parseHexColor } from '../utils/parse.js';
 import { createLogger } from '../core/logger.js';
 import { truncate } from '../utils/format.js';
+import { getLink } from '../db/repositories/links.js';
+import { syncMemberLinkRoles } from './platform-role-service.js';
+import { buildWelcomeCard, welcomeCardConfig } from './welcome-card-service.js';
+import { buildChallengeImage, randomChallengeCode } from './captcha-service.js';
+import { memberInviteSummary, trackMemberJoin, trackMemberLeave } from './invite-service.js';
 
 const log = createLogger('onboarding');
 
-export function fillTemplate(text, member) {
+export function fillTemplate(text, member, vars = {}) {
   return String(text ?? '')
     .replaceAll('{user}', `<@${member.id}>`)
     .replaceAll('{username}', member.user?.username ?? 'member')
-    .replaceAll('{server}', member.guild?.name ?? 'the server')
-    .replaceAll('{memberCount}', String(member.guild?.memberCount ?? 0));
+    .replaceAll('{server}', vars.server ?? member.guild?.name ?? 'the server')
+    .replaceAll('{memberCount}', String(member.guild?.memberCount ?? 0))
+    .replaceAll('{memberNumber}', String(member.guild?.memberCount ?? 0))
+    .replaceAll('{inviter}', vars.inviter ?? 'a friend')
+    .replaceAll('{inviteCount}', String(vars.inviteCount ?? 0));
 }
 
 function normalizeId(value) {
@@ -43,27 +51,65 @@ function channelFor(guild, settings, pathValue) {
   return id ? guild.channels.cache.get(id) ?? null : null;
 }
 
-async function sendWelcome(member, settings) {
+async function sendWelcome(member, settings, invite = null) {
   const welcome = settings.onboarding?.welcome;
   if (!welcome?.enabled) return;
 
-  const embed = buildEmbed({
-    title: fillTemplate(welcome.title, member),
-    description: fillTemplate(welcome.message, member),
-    color: safeColor(welcome.color),
-    image: welcome.imageUrl || member.guild.bannerURL?.({ size: 1024 }) || null,
-  });
+  const vars = {
+    server: settings.serverName || member.guild.name,
+    inviter: invite?.inviterId ? `<@${invite.inviterId}>` : 'a friend',
+    inviteCount: invite?.inviteCount ?? 0,
+  };
+  const cardConfig = welcomeCardConfig(member.guild.id);
+  let card = null;
+  if (cardConfig.enabled) {
+    card = await buildWelcomeCard({ member, inviter: invite, inviteCount: vars.inviteCount, config: cardConfig }).catch(
+      (error) => {
+        log.warn(`Welcome card failed for ${member.id}: ${error.message}`);
+        return null;
+      },
+    );
+  }
+
   const channel = channelFor(member.guild, settings, welcome.channelId ?? settings.channels?.welcome);
-  if (channel?.isTextBased?.()) await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
+  if (channel?.isTextBased?.()) {
+    if (card) {
+      // Raw attachment: Discord shows the full width without an embed frame.
+      await channel
+        .send({
+          content: fillTemplate(welcome.message, member, vars),
+          files: [new AttachmentBuilder(card, { name: 'welcome.png' })],
+          allowedMentions: { parse: [] },
+        })
+        .catch(() => null);
+    } else {
+      const embed = buildEmbed({
+        title: fillTemplate(welcome.title, member, vars),
+        description: fillTemplate(welcome.message, member, vars),
+        color: safeColor(welcome.color),
+        image: welcome.imageUrl || member.guild.bannerURL?.({ size: 1024 }) || null,
+      });
+      await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
+    }
+  }
 
   if (welcome.dm) {
-    const dm = buildEmbed({
-      title: fillTemplate(welcome.title, member),
-      description: fillTemplate(welcome.dmMessage || welcome.message, member),
-      color: safeColor(welcome.color),
-      image: welcome.imageUrl || null,
-    });
-    await member.send({ embeds: [dm] }).catch(() => null);
+    if (card) {
+      await member
+        .send({
+          content: fillTemplate(welcome.dmMessage || welcome.message, member, vars),
+          files: [new AttachmentBuilder(card, { name: 'welcome.png' })],
+        })
+        .catch(() => null);
+    } else {
+      const dm = buildEmbed({
+        title: fillTemplate(welcome.title, member, vars),
+        description: fillTemplate(welcome.dmMessage || welcome.message, member, vars),
+        color: safeColor(welcome.color),
+        image: welcome.imageUrl || null,
+      });
+      await member.send({ embeds: [dm] }).catch(() => null);
+    }
   }
 }
 
@@ -103,23 +149,29 @@ async function sendChallenge(member, settings) {
     member.guild.systemChannel;
   if (!channel?.isTextBased?.()) return;
 
+  const code = randomChallengeCode();
   const verification = createVerification({
     guildId: member.guild.id,
     userId: member.id,
     channelId: channel.id,
     expiresAt: Date.now() + Math.max(1, Number(borderwall.timeoutMinutes) || 10) * 60_000,
+    code,
   });
 
   const embed = buildEmbed({
     title: '🛡️ Borderwall verification',
-    description: fillTemplate(borderwall.message, member),
+    description: `${fillTemplate(borderwall.message, member)}\n\n**Type the code in the image.** You have 3 tries.`,
     color: COLORS.warning,
+    image: 'attachment://challenge.png',
   });
   const message = await channel
     .send({
       content: `<@${member.id}>`,
       embeds: [embed],
-      components: [row(button({ id: customId('onboarding', 'verify', verification.id), label: 'Verify', emoji: '✅', style: 3 }))],
+      files: [new AttachmentBuilder(buildChallengeImage(code), { name: 'challenge.png' })],
+      components: [
+        row(button({ id: customId('onboarding', 'verify', verification.id), label: 'Enter code', emoji: '🔒', style: 3 })),
+      ],
       allowedMentions: { users: [member.id] },
     })
     .catch(() => null);
@@ -133,7 +185,54 @@ async function sendChallenge(member, settings) {
   }
 }
 
+/** Asks the new member which platform they play on and offers the link roles. */
+async function sendPlatformQuestion(member, settings) {
+  const config = settings.onboarding?.platforms;
+  if (!config?.enabled) return;
+
+  const links = settings.links ?? {};
+  const entries = [
+    ['xbox', 'Xbox', links.xboxRoleId],
+    ['playstation', 'PlayStation', links.playstationRoleId],
+    ['steam', 'Steam', links.steamRoleId],
+  ].filter(([, , roleId]) => Boolean(roleId));
+  if (entries.length === 0) return;
+
+  const channel = channelFor(member.guild, settings, config.channelId ?? settings.channels?.welcome);
+  if (!channel?.isTextBased?.()) return;
+
+  const buttons = entries.map(([key, label]) =>
+    button({ id: customId('onboarding', 'platform', key), label, emoji: '🎮' }),
+  );
+  if (!config.required) {
+    buttons.push(button({ id: customId('onboarding', 'platform', 'skip'), label: 'Skip', style: ButtonStyle.Secondary }));
+  }
+
+  await channel
+    .send({
+      content: `<@${member.id}> ${config.message || 'Which platform do you play Rust on?'}`,
+      components: [row(...buttons.slice(0, 5))],
+      allowedMentions: { users: [member.id] },
+    })
+    .catch(() => null);
+}
+
 export async function onMemberJoin(member) {
+  // Link roles depend on a saved link, not on the onboarding switch.
+  const link = getLink(member.guild.id, member.id);
+  await syncMemberLinkRoles({
+    guild: member.guild,
+    userId: member.id,
+    platform: link?.platform ?? null,
+    linked: Boolean(link),
+  }).catch(() => null);
+
+  // Invite tracking also runs when the onboarding switch is off.
+  const invite = await trackMemberJoin(member).catch(() => null);
+  if (invite?.inviterId) {
+    invite.inviteCount = memberInviteSummary(member.guild.id, invite.inviterId).joins;
+  }
+
   const settings = getGuildSettings(member.guild.id);
   if (!settings.onboarding?.enabled) return;
 
@@ -158,11 +257,13 @@ export async function onMemberJoin(member) {
   }
 
   await sendChallenge(member, settings);
-  await sendWelcome(member, settings);
+  await sendWelcome(member, settings, invite);
+  await sendPlatformQuestion(member, settings);
   await sendRules(member, settings);
 }
 
 export async function onMemberLeave(member) {
+  await trackMemberLeave(member).catch(() => null);
   const settings = getGuildSettings(member.guild.id);
   if (!settings.onboarding?.enabled) return;
 

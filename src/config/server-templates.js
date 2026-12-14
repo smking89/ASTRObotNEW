@@ -893,6 +893,18 @@ if (!officialChannels.some((entry) => entry.name === OFFICIAL_WIKI_CHANNEL)) {
     'AstroBot wiki: guides for commands, coins, games, teams, support and staff tools.',
   ));
 }
+// The bot owner sells VIP kits from one public channel. It belongs to the
+// official guild like the feature guide, not to a customer layout.
+const OFFICIAL_VIP_STORE_CHANNEL = 'vip-store';
+if (!officialChannels.some((entry) => String(entry.name) === OFFICIAL_VIP_STORE_CHANNEL)) {
+  const after = officialChannels.findIndex((entry) => String(entry.name) === OFFICIAL_WIKI_CHANNEL);
+  officialChannels.splice(
+    after >= 0 ? after + 1 : 0,
+    0,
+    text(OFFICIAL_VIP_STORE_CHANNEL, 'info', 'VIP kits: image, contents, price and the role each kit gives.'),
+  );
+}
+
 const officialPanels = [...(networkPreset?.payload.panels ?? [])];
 if (!officialPanels.some((entry) => entry.type === 'features')) {
   officialPanels.push({ type: 'features', channelName: OFFICIAL_FEATURES_CHANNEL });

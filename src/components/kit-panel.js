@@ -1,52 +1,53 @@
 import { TextInputStyle } from 'discord.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
-import { modal, customId } from '../ui/components.js';
+import { customId, modal } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { syncKitsFromServer } from '../services/kit-service.js';
+import { DEFAULT_KIT_COMMAND, syncKitsFromServer } from '../services/kit-service.js';
 
-/** /kit-panel admin buttons. */
+const findIndex = (kits, name) =>
+  kits.findIndex((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase());
+
+/** /kit-panel admin buttons. Buttons reference a kit by name, never by id. */
 export default {
   id: 'kit',
   access: 'restricted',
   async execute(ctx) {
     const [action] = ctx.args;
     const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
+    // Select menus carry the kit name in their value; buttons carry it in args.
+    const kitName = String(ctx.values?.[0] ?? ctx.args[1] ?? '').trim();
+
+    const requireIndex = () => {
+      const index = findIndex(kits, kitName);
+      if (index === -1) throw new ValidationError('That kit is no longer registered. Pick it again from the list.');
+      return index;
+    };
 
     if (action === 'add') {
-      if (!ctx.isModal) {
-        return ctx.modal(
-          modal({
-            id: customId('kit', 'add'),
-            title: 'Register a kit',
-            fields: [
-              { id: 'name', label: 'Kit name', required: true, maxLength: 40 },
-              { id: 'price', label: 'Price in coins (0 = free)', placeholder: '0', required: true },
-              {
-                id: 'command',
-                label: 'RCON command',
-                placeholder: 'kit givetoplayer "{kit}" "{user}"',
-                required: true,
-                maxLength: 200,
-              },
-              { id: 'role', label: 'Required role ID (optional)', required: false, maxLength: 25 },
-            ],
-          }),
-        );
-      }
+      return ctx.panel('kit-panel', { pick: 1 });
+    }
 
-      const price = parseIntStrict(ctx.option('price'), { min: 0, max: 10_000_000, label: 'price' });
-      const kit = {
-        name: String(ctx.option('name')).trim(),
-        price,
-        rconCommand: String(ctx.option('command')).trim(),
-        roleId: ctx.option('role') ? String(ctx.option('role')).replaceAll(/\D/g, '') : null,
-      };
+    if (action === 'list') {
+      return ctx.panel('kit-panel');
+    }
 
+    if (action === 'manage') {
+      return ctx.panel('kit-panel', { kit: kitName });
+    }
+
+    if (action === 'pick') {
+      const name = kitName;
+      if (!name) throw new ValidationError('Pick a kit from the list.');
+      if (findIndex(kits, name) !== -1) throw new ValidationError(`Kit **${name}** is already registered.`);
+      const kit = { name, price: 0, rconCommand: DEFAULT_KIT_COMMAND, roleId: null };
       const { settings } = patchGuildSetting(ctx.guildId, 'misc.kits', [...kits, kit], { actorId: ctx.userId });
       ctx.guildConfig = settings;
-      return ctx.panel('kit-panel', { notice: `Kit **${kit.name}** registered.` });
+      return ctx.panel('kit-panel', {
+        kit: name,
+        notice: `Kit **${name}** added. Set a price, or leave it free.`,
+      });
     }
 
     if (action === 'sync') {
@@ -60,28 +61,161 @@ export default {
       });
     }
 
-    if (action === 'remove') {
+    if (action === 'price') {
+      const index = requireIndex();
+      const kit = kits[index];
       if (!ctx.isModal) {
-        if (kits.length === 0) throw new ValidationError('There are no kits to remove.');
         return ctx.modal(
           modal({
-            id: customId('kit', 'remove'),
-            title: 'Remove a kit',
-            fields: [{ id: 'index', label: `Kit number (1-${kits.length})`, required: true }],
+            id: customId('kit', 'price', kit.name),
+            title: `Price for ${kit.name}`.slice(0, 45),
+            fields: [
+              {
+                id: 'price',
+                label: 'Price in coins (0 = free)',
+                value: String(Number(kit.price) || 0),
+                required: true,
+                maxLength: 9,
+              },
+            ],
+          }),
+        );
+      }
+      const price = parseIntStrict(ctx.option('price'), { min: 0, max: 10_000_000, label: 'price' });
+      const next = kits.map((entry, position) => (position === index ? { ...entry, price } : entry));
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', {
+        kit: kit.name,
+        notice: `**${kit.name}** now costs ${price ? `${price.toLocaleString('en-US')} coins` : 'nothing'}.`,
+      });
+    }
+
+    if (action === 'bind') {
+      const index = requireIndex();
+      const kit = kits[index];
+      if (!ctx.isModal) {
+        return ctx.modal(
+          modal({
+            id: customId('kit', 'bind', kit.name),
+            title: `Bind for ${kit.name}`.slice(0, 45),
+            fields: [
+              {
+                id: 'bind',
+                label: 'Chat word (blank removes it)',
+                placeholder: '!starter',
+                value: kit.bind ?? '',
+                required: false,
+                maxLength: 24,
+              },
+            ],
           }),
         );
       }
 
-      const index = parseIntStrict(ctx.option('index'), { min: 1, max: kits.length, label: 'kit number' }) - 1;
+      const bind = String(ctx.option('bind') ?? '').trim().toLowerCase();
+      if (bind && !/^![a-z0-9_-]{1,23}$/i.test(bind)) {
+        throw new ValidationError('Start the bind with **!** and use letters, numbers, _ or -. Example: `!starter`.');
+      }
+      const clash = kits.find(
+        (entry, position) => position !== index && String(entry.bind ?? '').trim().toLowerCase() === bind,
+      );
+      if (bind && clash) throw new ValidationError(`**${clash.name}** already uses \`${bind}\`.`);
+
+      const next = kits.map((entry, position) => (position === index ? { ...entry, bind: bind || null } : entry));
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', {
+        kit: kit.name,
+        notice: bind ? `Players may type \`${bind}\` in game chat to claim **${kit.name}**.` : 'Bind removed.',
+      });
+    }
+
+    if (action === 'limits') {
+      const index = requireIndex();
+      const kit = kits[index];
+      if (!ctx.isModal) {
+        return ctx.modal(
+          modal({
+            id: customId('kit', 'limits', kit.name),
+            title: 'Cooldown & messages',
+            fields: [
+              {
+                id: 'cooldown',
+                label: 'Cooldown in minutes (0 = none)',
+                value: String(Number(kit.cooldownMinutes) || 0),
+                required: true,
+                maxLength: 5,
+              },
+              {
+                id: 'claim',
+                label: 'Claim message (blank = default)',
+                placeholder: 'Kit {kit} is yours. Have fun!',
+                value: kit.claimMessage ?? '',
+                required: false,
+                maxLength: 200,
+                style: TextInputStyle.Paragraph,
+              },
+              {
+                id: 'cooldownmsg',
+                label: 'Cooldown message',
+                placeholder: 'Kit {kit} is on cooldown. Try again in {time}.',
+                value: kit.cooldownMessage ?? '',
+                required: false,
+                maxLength: 200,
+                style: TextInputStyle.Paragraph,
+              },
+            ],
+          }),
+        );
+      }
+
+      const cooldownMinutes = parseIntStrict(ctx.option('cooldown') ?? '0', { min: 0, max: 10_080, label: 'cooldown' });
+      const claimMessage = String(ctx.option('claim') ?? '').trim().slice(0, 200) || null;
+      const cooldownMessage = String(ctx.option('cooldownmsg') ?? '').trim().slice(0, 200) || null;
+      const next = kits.map((entry, position) =>
+        position === index ? { ...entry, cooldownMinutes, claimMessage, cooldownMessage } : entry,
+      );
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', {
+        kit: kit.name,
+        notice: cooldownMinutes
+          ? `Cooldown set to **${cooldownMinutes} min**. Use {kit}, {time}, {user} and {price} in the messages.`
+          : 'Cooldown is off. Messages saved.',
+      });
+    }
+
+    if (action === 'role') {
+      const index = requireIndex();
+      const roleId = String(ctx.values?.[0] ?? '').trim() || null;
+      const next = kits.map((entry, position) => (position === index ? { ...entry, roleId } : entry));
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', {
+        kit: kits[index].name,
+        notice: roleId ? `Only members with <@&${roleId}> may claim **${kits[index].name}**.` : `**${kits[index].name}** is open to everyone.`,
+      });
+    }
+
+    if (action === 'roleclear') {
+      const index = requireIndex();
+      const next = kits.map((entry, position) => (position === index ? { ...entry, roleId: null } : entry));
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', { kit: kits[index].name, notice: 'Role cleared. Everyone may claim this kit.' });
+    }
+
+    if (action === 'remove') {
+      requireIndex();
+      return ctx.panel('kit-panel', { kit: kitName, confirm: 1 });
+    }
+
+    if (action === 'confirmremove') {
+      const index = requireIndex();
       const removed = kits[index];
-      const { settings } = patchGuildSetting(
+      patchGuildSetting(
         ctx.guildId,
         'misc.kits',
         kits.filter((_, position) => position !== index),
         { actorId: ctx.userId },
       );
-      ctx.guildConfig = settings;
-      return ctx.panel('kit-panel', { notice: `Kit **${removed.name}** removed.` });
+      return ctx.panel('kit-panel', { notice: `Kit **${removed.name}** removed. The kit stays in the game.` });
     }
 
     return ctx.panel('kit-panel');

@@ -62,7 +62,7 @@ function assertPlanGame(guildId, gameId, mode) {
   if (allowed) return;
   const label = [...GAME_CATALOG, ...MULTIPLAYER_CATALOG].find((entry) => entry.id === gameId)?.label ?? gameId;
   throw new ValidationError(
-    `${label} is not included in the ${plan.label} plan. Upgrade from /checkout to unlock the full game suite.`,
+    `${label} is not included in the ${plan.label} plan. Ask the server owner to upgrade to unlock the full game suite.`,
   );
 }
 

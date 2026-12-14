@@ -78,11 +78,11 @@ export default {
 
       try {
         if (state.found && state.message) {
-          await state.message.edit({ ...panelPayload(definition, ctx.guildId), allowedMentions: { parse: [] } });
+          await state.message.edit({ ...(await panelPayload(definition, ctx.guildId)), allowedMentions: { parse: [] } });
           repaired += 1;
           lines.push(`🔧 **${type}** — buttons restored in <#${channel.id}>`);
         } else {
-          await channel.send({ ...panelPayload(definition, ctx.guildId), allowedMentions: { parse: [] } });
+          await channel.send({ ...(await panelPayload(definition, ctx.guildId)), allowedMentions: { parse: [] } });
           deployed += 1;
           lines.push(`✅ **${type}** — deployed in <#${channel.id}>`);
         }

@@ -1,6 +1,6 @@
 import { MessageFlags } from 'discord.js';
 import { setManualPlan, assertGuildSeatAvailable } from '../../../services/plan-service.js';
-import { DAY_MS } from '../../../config/plans.js';
+import { DAY_MS, PLAN_CATALOG } from '../../../config/plans.js';
 import { ValidationError } from '../../../core/errors.js';
 import { buildEmbed } from '../../../ui/embeds.js';
 import { COLORS } from '../../../config/constants.js';
@@ -18,9 +18,9 @@ export default {
         .setDescription('Plan to apply')
         .setRequired(true)
         .addChoices(
-          { name: 'Basic — free', value: 'basic' },
-          { name: 'Pro — $12/mo or $120/yr', value: 'pro' },
-          { name: 'Max — $29/mo or $290/yr', value: 'max' },
+          { name: `Basic — ${PLAN_CATALOG.basic.priceLabels.monthly}`, value: 'basic' },
+          { name: `Pro — ${PLAN_CATALOG.pro.priceLabels.monthly} or ${PLAN_CATALOG.pro.priceLabels.yearly}`, value: 'pro' },
+          { name: `Max — ${PLAN_CATALOG.max.priceLabels.monthly} or ${PLAN_CATALOG.max.priceLabels.yearly}`, value: 'max' },
         ),
     );
     sub.addUserOption((option) => option.setName('owner').setDescription('Billing owner (required for Pro and Max seats)'));

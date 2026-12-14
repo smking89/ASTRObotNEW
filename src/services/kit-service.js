@@ -1,5 +1,7 @@
 import { runtime } from '../core/runtime.js';
 import { transaction } from '../db/index.js';
+import { getLinkByGamertag } from '../db/repositories/links.js';
+import { getKitClaim, recordKitClaim } from '../db/repositories/kit-claims.js';
 import { claimRewardDeliveryKey, hasRewardDeliveryKey, releaseRewardDeliveryKey } from '../db/repositories/reward-delivery.js';
 import { addItem, consumeItem } from '../db/repositories/inventory.js';
 import { balances, credit, debit } from './economy-service.js';
@@ -97,6 +99,130 @@ export function buildKitCommand({ kitName, gamertag = null, template = null }) {
 
 export function kitsFor(guildId) {
   return getGuildSettings(guildId).misc.kits ?? [];
+}
+
+/** The kit names the Rust server reports. Used by the kit panel picker. */
+export async function serverKitNames({ connection }) {
+  if (!connection?.connected) throw new Error('The Rust server is not connected right now.');
+  return parseKitList(await connection.request('kit list', 8000));
+}
+
+/** Default console command. The bot builds it, so an owner never types one. */
+export const DEFAULT_KIT_COMMAND = 'kit givetoplayer "{kit}" "{user}"';
+
+export const DEFAULT_COOLDOWN_MESSAGE = 'Kit **{kit}** is on cooldown. Try again in **{time}**.';
+
+/** Per-kit cooldown in milliseconds. 0 and a missing value both mean none. */
+export function kitCooldownMs(kit) {
+  return Math.max(0, Number(kit?.cooldownMinutes) || 0) * 60_000;
+}
+
+/** "25 min" or "2 h 5 min". Rounds up, so a short wait never reads as 0. */
+export function kitCooldownText(ms) {
+  const minutes = Math.max(1, Math.ceil(Number(ms) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+/** Fills the small set of placeholders in an owner-written kit message. */
+export function kitMessage(template, values = {}) {
+  const source = String(template ?? '').trim();
+  if (!source) return '';
+  return source
+    .replaceAll('{kit}', String(values.kit ?? ''))
+    .replaceAll('{user}', String(values.user ?? ''))
+    .replaceAll('{time}', String(values.time ?? ''))
+    .replaceAll('{price}', String(values.price ?? ''))
+    .trim();
+}
+
+/** The kit whose in-game bind matches a chat line, or null. */
+export function findKitByBind(kits, message) {
+  const text = String(message ?? '').trim().toLowerCase();
+  if (!text) return null;
+  return (kits ?? []).find((kit) => String(kit.bind ?? '').trim().toLowerCase() === text) ?? null;
+}
+
+/** Same player, same kit, at most once every 10 seconds. */
+export const CHAT_CLAIM_GAP_MS = 10_000;
+const chatClaims = new Map();
+
+/**
+ * Claims a kit when a linked player types its bind in game chat.
+ * Rust Console has no player console, so the bind is a chat word such as
+ * `!starter`. The reply goes to game chat with `say`, like the link check.
+ */
+export async function claimKitFromChat({ guildId, gamertag, message, connection, client = null }) {
+  const kit = findKitByBind(getGuildSettings(guildId).misc.kits ?? [], message);
+  if (!kit) return null;
+  if (!gamertag) return { claimed: false, reason: 'no-player' };
+
+  const key = `${guildId}:${String(gamertag).toLowerCase()}:${String(kit.name).toLowerCase()}`;
+  if (Date.now() - Number(chatClaims.get(key) ?? 0) < CHAT_CLAIM_GAP_MS) return { claimed: false, reason: 'busy' };
+  chatClaims.set(key, Date.now());
+
+  const say = (line) => {
+    if (!connection?.connected) return;
+    const safe = String(line).replaceAll('"', "'").replaceAll(/\s+/g, ' ').slice(0, 220);
+    connection.request(`say "${safe}"`, 5000).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
+  };
+
+  const link = getLinkByGamertag(guildId, gamertag);
+  if (!link) {
+    say(`${gamertag}: link your console account on Discord before claiming kits.`);
+    return { claimed: false, reason: 'no-link' };
+  }
+
+  if (kit.roleId) {
+    const member = await client?.guilds?.cache?.get(String(guildId))?.members?.fetch(link.user_id).catch(() => null);
+    if (!member?.roles?.cache?.has(kit.roleId)) {
+      say(`${gamertag}: you do not have the role for kit ${kit.name}.`);
+      return { claimed: false, reason: 'no-role' };
+    }
+  }
+
+  const cooldownMs = kitCooldownMs(kit);
+  if (cooldownMs > 0) {
+    const last = getKitClaim(guildId, link.user_id, kit.name);
+    const left = last ? cooldownMs - (Date.now() - Number(last.last_claimed_at)) : 0;
+    if (left > 0) {
+      say(
+        kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
+          kit: kit.name,
+          user: gamertag,
+          time: kitCooldownText(left),
+        }),
+      );
+      return { claimed: false, reason: 'cooldown', left };
+    }
+  }
+
+  let result;
+  try {
+    result = await provideKit({ guildId, userId: link.user_id, kit, gamertag, connection });
+  } catch (error) {
+    say(`${gamertag}: ${error.message}`);
+    return { claimed: false, reason: 'refused' };
+  }
+
+  if (result.refused) {
+    say(`${gamertag}: the server refused kit ${kit.name}. Ask staff.`);
+    return { claimed: false, reason: 'refused' };
+  }
+
+  if (result.delivered || result.queued) {
+    recordKitClaim({ guildId, userId: link.user_id, kitKey: kit.name });
+    say(
+      kitMessage(kit.claimMessage || '{user}: kit {kit} is yours.', {
+        kit: kit.name,
+        user: gamertag,
+        price: kit.price ? String(kit.price) : 'free',
+      }),
+    );
+  }
+  return { claimed: Boolean(result.delivered || result.queued), result };
 }
 
 /** Reads the names from a `kit list` reply, dropping the plugin header. */

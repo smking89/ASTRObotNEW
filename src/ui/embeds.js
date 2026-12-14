@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { COLORS, DISCORD_LIMITS } from '../config/constants.js';
-import { brandFooter, getBrandColor, getBrandLogoUrl } from '../config/branding.js';
+import { brandFooter, getBrandColor, getBrandFooterIconUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
 import { applyIcons } from './icons.js';
 import { embedCharacterCount } from './limits.js';
@@ -116,7 +116,7 @@ export function buildEmbed({ title = null, description = null, color = COLORS.br
     author,
   });
   if (fields.length > 0) addBudgetedFields(embed, fields, fixedChars);
-  const iconURL = getBrandLogoUrl();
+  const iconURL = getBrandFooterIconUrl();
   if (footerText) {
     embed.setFooter(
       iconURL

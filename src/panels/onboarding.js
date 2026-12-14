@@ -58,6 +58,7 @@ export default {
           button({ id: customId('cfg', 'section', 'config', 'onboarding-security'), label: 'Leaver & channels', emoji: '🚪' }),
           button({ id: customId('cfg', 'section', 'config', 'onboarding-roles'), label: 'Roles & events', emoji: '🎭' }),
           button({ id: customId('openpanel-admin', 'reaction-roles'), label: 'Post role menu', emoji: '📌' }),
+          button({ id: customId('openpanel-admin', 'welcome-card'), label: 'Welcome card', emoji: '🖼️' }),
         ),
         row(
           button({ id: customId('openpanel-admin', 'polls'), label: 'Polls & analytics', emoji: '📊', style: ButtonStyle.Success }),

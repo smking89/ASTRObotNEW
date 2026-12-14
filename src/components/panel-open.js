@@ -24,7 +24,6 @@ export const PUBLIC_PANELS = new Set([
   'market',
   'freeroles',
   'hub',
-  'checkout',
   'history',
   'timeline',
   'referral',

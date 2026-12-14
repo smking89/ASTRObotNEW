@@ -87,7 +87,7 @@ export default {
             fields: [
               {
                 id: 'platform',
-                label: 'Platform: xbox or playstation',
+                label: 'Platform: xbox or playstation (Steam: use /link)',
                 required: true,
                 maxLength: 12,
               },

@@ -32,13 +32,18 @@ export function recentJoins(guildId, since = Date.now() - 30 * 86_400_000) {
     .all(guildId, since);
 }
 
-export function createVerification({ guildId, userId, channelId = null, messageId = null, expiresAt }) {
+export function createVerification({ guildId, userId, channelId = null, messageId = null, expiresAt, code = null }) {
   const id = uniqueId('verify');
   getDb()
     .prepare(
-      'INSERT INTO onboarding_verifications (id, guild_id, user_id, channel_id, message_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO onboarding_verifications (id, guild_id, user_id, channel_id, message_id, expires_at, created_at, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run(id, guildId, userId, channelId, messageId, expiresAt, Date.now());
+    .run(id, guildId, userId, channelId, messageId, expiresAt, Date.now(), code ? String(code) : null);
+  return getVerification(id);
+}
+
+export function recordVerificationAttempt(id) {
+  getDb().prepare('UPDATE onboarding_verifications SET attempts = attempts + 1 WHERE id = ?').run(id);
   return getVerification(id);
 }
 

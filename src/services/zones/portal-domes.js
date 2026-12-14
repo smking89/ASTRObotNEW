@@ -59,6 +59,8 @@ export function buildDomeCommands({
   colors = ['cyan'],
   ringStep = 3,
   portal = null,
+  enterMessage = null,
+  leaveMessage = null,
   zoneSettings = {},
 }) {
   const name = cleanDomeName(domeName);
@@ -90,11 +92,11 @@ export function buildDomeCommands({
     );
 
     if (outer && portal) {
-      const enter = String(portal.enterMessage ?? `[PORTAL:${portal.name}]`).slice(0, 100);
-      const leave = String(portal.leaveMessage ?? `Leaving ${portal.name}.`).slice(0, 100);
+      const enter = cleanDomeMessage(enterMessage ?? portal.enterMessage) ?? `Entering ${name}.`;
+      const leave = cleanDomeMessage(leaveMessage ?? portal.leaveMessage) ?? `Leaving ${name}.`;
       commands.push(
         `zones.editcustomzone "${zoneName}" showchatmessage 1`,
-        `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(enter)}"`,
+        `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(enter)} [PORTAL:${name}]"`,
         `zones.editcustomzone "${zoneName}" leavemessage "${escapeQuotes(leave)}"`,
       );
     } else {
@@ -109,6 +111,30 @@ export function buildDomeCommands({
 
 function escapeQuotes(value) {
   return String(value).replaceAll('"', "'");
+}
+
+/** Staff text for a dome, without any old portal marker, cut to 80 characters. */
+export function cleanDomeMessage(value) {
+  return (
+    String(value ?? '')
+      .replace(/\[PORTAL:[^\]]*\]/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || null
+  );
+}
+
+/** The enter and leave text for a dome, with {name} filled in. */
+export function domeMessages(dome) {
+  const name = String(dome?.name ?? '');
+  const fill = (value, fallback) => {
+    const text = cleanDomeMessage(value) ?? '';
+    return (text || fallback).replaceAll('{name}', name);
+  };
+  return {
+    enter: fill(dome?.messages?.enter ?? dome?.portal?.enterMessage, `Entering ${name}.`),
+    leave: fill(dome?.messages?.leave ?? dome?.portal?.leaveMessage, `Leaving ${name}.`),
+  };
 }
 
 const runCommands = runZoneCommands;
@@ -131,6 +157,8 @@ export async function createLayeredDome({
   ringStep = 3,
   zoneSettings = {},
   portal = null,
+  enterMessage = null,
+  leaveMessage = null,
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -141,7 +169,23 @@ export async function createLayeredDome({
     throw new ValidationError(`A dome named **${name}** already exists. Delete it first.`);
   }
 
-  const plan = buildDomeCommands({ domeName: name, x, y, z, baseRadius, colors, ringStep, portal, zoneSettings });
+  const messages = {
+    enter: cleanDomeMessage(enterMessage ?? portal?.enterMessage) ?? `Entering ${name}.`,
+    leave: cleanDomeMessage(leaveMessage ?? portal?.leaveMessage) ?? `Leaving ${name}.`,
+  };
+  const plan = buildDomeCommands({
+    domeName: name,
+    x,
+    y,
+    z,
+    baseRadius,
+    colors,
+    ringStep,
+    portal,
+    enterMessage: messages.enter,
+    leaveMessage: messages.leave,
+    zoneSettings,
+  });
   const failures = await runCommands({ guildId, connection, commands: plan.commands });
   if (failures.length > 0) {
     await deleteRings({ guildId, connection, zoneNames: plan.rings.map((ring) => ring.zoneName) }).catch(() => null);
@@ -156,11 +200,12 @@ export async function createLayeredDome({
     ringStep: Number(ringStep),
     colors: plan.rings.map((ring) => ring.color),
     rings: plan.rings,
+    messages,
     portal: portal
       ? {
           name: plan.name,
-          enterMessage: portal.enterMessage ?? `[PORTAL:${plan.name}]`,
-          leaveMessage: portal.leaveMessage ?? `Leaving ${plan.name}.`,
+          enterMessage: messages.enter,
+          leaveMessage: messages.leave,
           destination: { x: Number(portal.destination.x), y: Number(portal.destination.y), z: Number(portal.destination.z) },
         }
       : null,
@@ -212,6 +257,86 @@ export async function createPortalDome({
   });
 }
 
+/**
+ * Saves a portal destination for an existing dome and turns the outer shell into
+ * a portal. The rings do not move, so it must be called after the dome exists.
+ */
+export async function setDomeDestination({ guildId, connection, domeName, x, y, z }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+  const state = await readPortals();
+  const name = cleanDomeName(domeName);
+  const index = state.domes.findIndex((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase());
+  if (index === -1) throw new ValidationError(`There is no dome named **${name}**.`);
+
+  const entry = state.domes[index];
+  const outer = [...(entry.rings ?? [])].sort((a, b) => Number(b.radius) - Number(a.radius))[0];
+  if (!outer?.zoneName) throw new ValidationError('That dome has no shells to use as a portal.');
+
+  const destination = { x: round(x), y: round(y), z: round(z) };
+  if (![destination.x, destination.y, destination.z].every(Number.isFinite)) {
+    throw new ValidationError('The destination needs three numbers.');
+  }
+
+  const messages = domeMessages(entry);
+  const failures = await runCommands({
+    guildId,
+    connection,
+    commands: [
+      `zones.editcustomzone "${outer.zoneName}" showchatmessage 1`,
+      `zones.editcustomzone "${outer.zoneName}" entermessage "${escapeQuotes(messages.enter)} [PORTAL:${name}]"`,
+      `zones.editcustomzone "${outer.zoneName}" leavemessage "${escapeQuotes(messages.leave)}"`,
+    ],
+  });
+  if (failures.length > 0) throw new ValidationError(`The server refused the portal: ${failures[0].slice(0, 300)}`);
+
+  entry.messages = messages;
+  entry.portal = { name, enterMessage: messages.enter, leaveMessage: messages.leave, destination };
+  await writePortals(state);
+  log.info(`Set portal destination for dome ${entry.name} to (${destination.x}, ${destination.y}, ${destination.z}).`);
+  return entry;
+}
+
+/** Saves staff text and writes it to the outer shell straight away. */
+export async function setDomeMessages({ guildId, connection, domeName, enterText = null, leaveText = null }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+  const state = await readPortals();
+  const name = cleanDomeName(domeName);
+  const index = state.domes.findIndex((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase());
+  if (index === -1) throw new ValidationError(`There is no dome named **${name}**.`);
+
+  const entry = state.domes[index];
+  const outer = [...(entry.rings ?? [])].sort((a, b) => Number(b.radius) - Number(a.radius))[0];
+  if (!outer?.zoneName) throw new ValidationError('That dome has no shells to use as a portal.');
+
+  const messages = {
+    enter: cleanDomeMessage(enterText) ?? `Entering ${name}.`,
+    leave: cleanDomeMessage(leaveText) ?? `Leaving ${name}.`,
+  };
+  const failures = await runCommands({
+    guildId,
+    connection,
+    commands: [
+      `zones.editcustomzone "${outer.zoneName}" showchatmessage 1`,
+      `zones.editcustomzone "${outer.zoneName}" entermessage "${escapeQuotes(messages.enter)} [PORTAL:${name}]"`,
+      `zones.editcustomzone "${outer.zoneName}" leavemessage "${escapeQuotes(messages.leave)}"`,
+    ],
+  });
+  if (failures.length > 0) throw new ValidationError(`The server refused the messages: ${failures[0].slice(0, 200)}`);
+
+  entry.messages = messages;
+  entry.portal = {
+    name,
+    enterMessage: messages.enter,
+    leaveMessage: messages.leave,
+    destination: entry.portal?.destination ?? null,
+  };
+  await writePortals(state);
+  log.info(`Dome ${entry.name} messages updated.`);
+  return entry;
+}
+
 export async function deleteDome({ guildId, connection, domeName }) {
   const state = await readPortals();
   const name = cleanDomeName(domeName);
@@ -234,6 +359,11 @@ export async function deleteDome({ guildId, connection, domeName }) {
 export async function listDomes({ guildId = null } = {}) {
   const state = await readPortals();
   return state.domes.filter((entry) => guildId == null || String(entry.guildId) === String(guildId));
+}
+
+export async function findDome({ guildId, domeName }) {
+  const name = String(domeName ?? '').toLowerCase();
+  return (await listDomes({ guildId })).find((entry) => entry.name.toLowerCase() === name) ?? null;
 }
 
 export async function findPortal({ guildId, portalName }) {
@@ -259,6 +389,7 @@ export async function teleportThroughPortal({ guildId, connection, portalName, g
   if (!gamertag) throw new ValidationError('The portal message did not include a player name.');
   const dome = await findPortal({ guildId, portalName });
   if (!dome?.portal) return { moved: false, reason: 'unknown-portal' };
+  if (!dome.portal.destination) return { moved: false, reason: 'no-destination' };
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected.');
 
   const { x, y, z } = dome.portal.destination;

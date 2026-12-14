@@ -33,6 +33,42 @@ export function homeView({ home = null, notice = null } = {}) {
   };
 }
 
+export function domeView({ dome, notice = null } = {}) {
+  const lines = [];
+  if (notice) lines.push(notice);
+  if (dome) {
+    const destination = dome.portal?.destination ?? null;
+    lines.push(
+      `Dome **${dome.name}** at **(${number(dome.center.x)}, ${number(dome.center.y)}, ${number(dome.center.z)})**`,
+      `${dome.rings?.length ?? 0} shell(s): ${(dome.colors ?? []).join(' → ') || 'none'}`,
+      destination
+        ? `Portal sends players to **(${number(destination.x)}, ${number(destination.y)}, ${number(destination.z)})**`
+        : 'Portal destination: **not set**',
+    );
+  } else {
+    lines.push('Dome not found.');
+  }
+  lines.push('Stand where the portal should send players, then press **Gather POS here**. You do not type coordinates.');
+
+  return {
+    embeds: [
+      buildEmbed({
+        title: dome ? `Dome: ${dome.name}` : 'Dome',
+        description: lines.join('\n'),
+        color: COLORS.brand,
+      }),
+    ],
+    components: dome
+      ? [
+          row(
+            button({ id: customId('tp', 'dome-save', dome.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'dome-messages', dome.name), label: 'Messages', emoji: '💬' }),
+          ),
+        ]
+      : [],
+  };
+}
+
 export function boothView({ booth, notice = null } = {}) {
   const lines = [];
   if (notice) lines.push(notice);
@@ -40,13 +76,17 @@ export function boothView({ booth, notice = null } = {}) {
     const kit = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);
     const destination = booth.teleportData ?? (['teleport', 'both'].includes(booth.actionType) ? booth.actionData : null);
     lines.push(
-      `Booth **${booth.name}** at **(${number(booth.x)}, ${number(booth.y)}, ${number(booth.z)})**`,
-      `Kit: **${kit ?? 'none'}** · Teleport: **${destination ? `(${destination})` : 'not set'}**`,
+      `Booth **${booth.name}** · where players step in: **(${number(booth.x)}, ${number(booth.y)}, ${number(booth.z)})**`,
+      `Kit on entry: **${kit ?? 'none'}**`,
+      destination ? `Sends players to: **(${destination})**` : 'Sends players to: **not set**',
     );
   } else {
     lines.push('Booth not found.');
   }
-  lines.push('Stand at the destination and press **Gather POS** to make this booth teleport there.');
+  lines.push(
+    '**Gather POS here** sets where players arrive. Stand away from the booth and press it.',
+    '**Move booth here** puts the booth box where you stand now.',
+  );
 
   return {
     embeds: [
@@ -59,7 +99,9 @@ export function boothView({ booth, notice = null } = {}) {
     components: booth
       ? [
           row(
-            button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS', emoji: '📍', style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'booth-move', booth.name), label: 'Move booth here', emoji: '📦' }),
+            button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: '💬' }),
             button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
           ),
         ]

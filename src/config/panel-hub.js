@@ -22,7 +22,6 @@ export const HUB_PLAYER_DESTINATIONS = Object.freeze([
   { id: 'lfg', label: 'Looking for group', emoji: '🤝', description: 'Find teammates for the next wipe.' },
   { id: 'referral', label: 'Referrals', emoji: '🎟️', description: 'Invite codes and rewards.' },
   { id: 'support', label: 'Support', emoji: '🎫', description: 'Open a private ticket.' },
-  { id: 'checkout', label: 'Astro Pro checkout', emoji: '💳', description: 'Plans, membership status and store links.' },
 ]);
 
 export const HUB_MOD_DESTINATIONS = Object.freeze([
@@ -38,6 +37,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'staff', label: 'Staff panel', emoji: '🛡️', description: 'Applications, reports and staff tools.' },
   { id: 'mod', label: 'Moderation', emoji: '🔨', description: 'Cases, warnings and bans.' },
   { id: 'config', label: 'Configuration', emoji: '⚙️', description: 'Every guild setting.' },
+  { id: 'feature-switches', label: 'Feature switches', emoji: '⚙️', description: 'Turn server features on or off.' },
   { id: 'shop-admin', label: 'Shop admin', emoji: '🛒', description: 'Currencies, categories and products.' },
   { id: 'shop-manage', label: 'Shop manager', emoji: '📦', description: 'Stock, pricing and product edits.' },
   { id: 'kit-panel', label: 'Kit management', emoji: '🎒', description: 'Register and remove kits.' },
@@ -60,7 +60,7 @@ export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'config', label: 'Configuration', emoji: '⚙️', description: 'Every guild setting.' },
   { id: 'onboarding', label: 'Onboarding', emoji: '👋', description: 'Welcome, verification and roles.' },
   { id: 'polls', label: 'Polls', emoji: '📊', description: 'Polls, automation and voter analytics.' },
-  { id: 'checkout', label: 'Checkout', emoji: '💳', description: 'Astro Pro plans and store links.' },
+  { id: 'feature-switches', label: 'Feature switches', emoji: '⚙️', description: 'Turn server features on or off.' },
   { id: 'staff', label: 'Staff panel', emoji: '🛡️', description: 'Applications, reports and staff tools.' },
   { id: 'mod', label: 'Moderation', emoji: '🔨', description: 'Cases, warnings and bans.' },
   { id: 'templates', label: 'Templates', emoji: '🧱', description: 'Apply layouts and repair the server.' },
@@ -74,6 +74,7 @@ export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'leaderboard-prizes', label: 'Leaderboard prizes', emoji: '🏆', description: 'Set the prize table for every board.' },
   { id: 'streak-admin', label: 'Daily rewards setup', emoji: '🎁', description: 'Streak rewards and badges.' },
   { id: 'game-setup', label: 'Game setup', emoji: '🎮', description: 'Casino limits and toggles.' },
+  { id: 'vip-store-admin', label: 'VIP store', emoji: '💎', description: 'Kit prices, images, contents and roles.' },
 ]);
 
 export const HUB_ASTRO_DESTINATIONS = Object.freeze([

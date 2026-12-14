@@ -5,6 +5,7 @@ import {
   StringSelectMenuBuilder,
   ChannelSelectMenuBuilder,
   RoleSelectMenuBuilder,
+  UserSelectMenuBuilder,
   LabelBuilder,
   ModalBuilder,
   TextInputBuilder,
@@ -99,6 +100,10 @@ export function channelSelect({ id, placeholder, channelTypes = [ChannelType.Gui
 
 export function roleSelect({ id, placeholder, min = 1, max = 1 }) {
   return new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder.slice(0, 150)).setMinValues(min).setMaxValues(max);
+}
+
+export function userSelect({ id, placeholder, min = 1, max = 1 }) {
+  return new UserSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder.slice(0, 150)).setMinValues(min).setMaxValues(max);
 }
 
 export function modal({ id, title, fields }) {

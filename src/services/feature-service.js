@@ -24,6 +24,7 @@ const COMMAND_FEATURES = Object.freeze({
   leaderboards: 'leaderboards.enabled',
   support: 'tickets.enabled',
   mod: 'moderation.enabled',
+  'kill-race': 'events.enabled',
 });
 
 const PANEL_FEATURES = Object.freeze({

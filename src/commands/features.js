@@ -1,5 +1,6 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { featuresPayload } from '../services/panel-deploy.js';
+import { commandIdsFor } from '../services/command-links.js';
 
 /** Player-facing catalogue of every AstroBot system. */
 export default {
@@ -9,6 +10,8 @@ export default {
     .setDMPermission(false),
   access: 'player',
   async execute(ctx) {
-    return ctx.reply({ ...featuresPayload(), flags: MessageFlags.Ephemeral });
+    // With live command ids the command names are clickable.
+    const ids = await commandIdsFor(ctx.guildId);
+    return ctx.reply({ ...featuresPayload(ids), flags: MessageFlags.Ephemeral });
   },
 };

@@ -8,7 +8,8 @@ import { COLORS } from '../../config/constants.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { iconAttachment, iconUrl } from '../../ui/badge-assets.js';
 import { createLogger } from '../../core/logger.js';
-import { applyPlaceholders, buildPlaceholders, rankForPlayer } from './placeholders.js';
+import { applyPlaceholders, buildPlaceholders, rankForPlayer, usesPvePlaceholder } from './placeholders.js';
+import { isEntityId, isNpc } from './parser.js';
 
 const log = createLogger('killfeed');
 
@@ -119,23 +120,117 @@ export function pickVerb(config = {}, distance = null, random = Math.random) {
 }
 
 const NPC_PHRASES = [
-  [/heavy scientist/i, 'was taken out by a **Heavy Scientist**'],
-  [/scientist/i, 'was taken out by a **Scientist**'],
+  [/heavy\s*scientist|heavyscientist|scientistnpc_heavy/i, 'was taken out by a **Heavy Scientist**'],
+  [/oil\s*rig|oilrig/i, 'was taken out by an **Oil Rig Scientist**'],
+  [/cargo/i, 'was taken out by a **Cargo Scientist**'],
+  [/underwater/i, 'was drowned by an **Underwater Dweller**'],
   [/tunnel/i, 'was taken out by a **Tunnel Dweller**'],
+  [/scarecrow|murderer/i, 'was taken out by a **Scarecrow**'],
+  [/scientist/i, 'was taken out by a **Scientist**'],
+  [/polar\s*bear|polarbear/i, 'was mauled by a **Polar Bear**'],
   [/bear/i, 'was mauled by a **Bear**'],
   [/wolf/i, 'was mauled by a **Wolf**'],
   [/boar/i, 'was gored by a **Boar**'],
+  [/stag/i, 'was gored by a **Stag**'],
   [/shark/i, 'was eaten by a **Shark**'],
   [/bradley|apc/i, 'was destroyed by **Bradley APC**'],
   [/patrol|helicopter/i, 'was taken out by the **Patrol Helicopter**'],
 ];
 
-/** PvE death line. It never uses PvP slang. */
+/** Readable names for console NPC prefabs, in match order. */
+const NPC_LABELS = [
+  [/heavy\s*scientist|heavyscientist|scientistnpc_heavy/i, 'Heavy Scientist'],
+  [/oil\s*rig|oilrig/i, 'Oil Rig Scientist'],
+  [/cargo/i, 'Cargo Scientist'],
+  [/underwater/i, 'Underwater Dweller'],
+  [/tunnel/i, 'Tunnel Dweller'],
+  [/scarecrow|murderer/i, 'Scarecrow'],
+  [/scientist/i, 'Scientist'],
+  [/bradley|apc/i, 'Bradley APC'],
+  [/patrol|helicopter/i, 'Patrol Helicopter'],
+  [/polar\s*bear|polarbear/i, 'Polar Bear'],
+  [/bear/i, 'Bear'],
+  [/wolf/i, 'Wolf'],
+  [/boar/i, 'Boar'],
+  [/stag/i, 'Stag'],
+  [/chicken/i, 'Chicken'],
+  [/shark/i, 'Shark'],
+];
+
+/**
+ * Turns a console NPC name into a readable label.
+ * The console sends names such as `bear (Bear)` and
+ * `scientistnpc_1234 (Scientist)`, which must never show in the feed.
+ */
+/** The mapped label for a console NPC name, or null when no prefab matches. */
+export function knownNpcLabel(name) {
+  const text = String(name ?? '').trim();
+  if (!text) return null;
+  const label = text.match(/\(([^)]+)\)\s*$/)?.[1];
+  const cleaned = (label || text)
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[_-]?\d[\w-]*$/g, ' ')
+    .replace(/[_.]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return NPC_LABELS.find(([pattern]) => pattern.test(cleaned) || pattern.test(text))?.[1] ?? null;
+}
+
+export function npcLabel(name) {
+  const text = String(name ?? '').trim();
+  if (!text) return 'an NPC';
+
+  // The label in brackets is the clean name when the console sends one.
+  const label = text.match(/\(([^)]+)\)\s*$/)?.[1];
+  const cleaned = (label || text)
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[_-]?\d[\w-]*$/g, ' ')
+    .replace(/[_.]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const match = NPC_LABELS.find(([pattern]) => pattern.test(cleaned) || pattern.test(text));
+  if (match) return match[1];
+  if (!cleaned || /^\d+$/.test(cleaned)) return 'an NPC';
+  return cleaned.slice(0, 40);
+}
+
+/** Verb for a player who kills an NPC. */
+function npcKillVerb(label) {
+  if (/bradley|apc|patrol|helicopter/i.test(label)) return 'destroyed';
+  if (/bear|wolf|boar|shark|stag|chicken/i.test(label)) return 'hunted';
+  return 'took out';
+}
+
+/**
+ * PvE line. It never uses PvP slang and never prints an NPC prefab id.
+ * Covers both directions: a player kills an NPC, and an NPC kills a player.
+ */
 export function npcDeathText(event) {
-  const victim = truncate(event.victim?.name ?? 'Unknown', 40);
-  const killer = String(event.killer?.name ?? '').trim();
-  const phrase = NPC_PHRASES.find(([pattern]) => pattern.test(killer))?.[1] ?? `was killed by **${truncate(killer || 'an NPC', 40)}**`;
-  return `**${victim}** ${phrase}`;
+  const victimRaw = String(event.victim?.name ?? '').trim();
+  const killerRaw = String(event.killer?.name ?? '').trim();
+  // A bare number is an unnamed NPC entity. It must never show as a name.
+  const victimIsNpc = isNpc(victimRaw) || isEntityId(victimRaw);
+  const killerIsNpc = isNpc(killerRaw) || isEntityId(killerRaw);
+
+  if (victimIsNpc && !killerIsNpc) {
+    const label = npcLabel(victimRaw);
+    if (label === 'an NPC') return `**${truncate(killerRaw || 'Unknown', 40)}** killed an **NPC**`;
+    const verb = npcKillVerb(label);
+    if (verb === 'destroyed') return `**${truncate(killerRaw || 'Unknown', 40)}** destroyed **${label}**`;
+    const article = /^(a|an)\s/i.test(label) ? '' : /^[aeiou]/i.test(label) ? 'an ' : 'a ';
+    return `**${truncate(killerRaw || 'Unknown', 40)}** ${verb} ${article}**${label}**`.replace(/\s+/g, ' ');
+  }
+
+  if (killerIsNpc) {
+    const label = npcLabel(killerRaw);
+    if (label === 'an NPC') return `**${truncate(victimRaw || 'Unknown', 40)}** was killed by an **NPC**`;
+    const phrase =
+      NPC_PHRASES.find(([pattern]) => pattern.test(killerRaw) || pattern.test(label))?.[1] ?? `was killed by a **${label}**`;
+    return `**${truncate(victimRaw || 'Unknown', 40)}** ${phrase}`;
+  }
+
+  return `**${truncate(killerRaw || 'Unknown', 40)}** killed **${truncate(victimRaw || 'Unknown', 40)}**`;
 }
 
 const STREAK_LABELS = new Map([
@@ -224,6 +319,7 @@ export function resolveIdentity(guildId, gamertag) {
 export async function dispatchKillfeed({ client, event, serverLabel, killerCoords = null }) {
   const settings = getGuildSettings(event.guildId);
   if (!settings.killfeed.enabled) return null;
+  const layout = settings.killfeed.layout;
 
   // Animal, scientist and other NPC kills go to their own feed when one is set.
   const channelId = event.npc && settings.channels.pveFeed ? settings.channels.pveFeed : settings.channels.killfeed;
@@ -234,9 +330,27 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
     victim: resolveIdentity(event.guildId, event.victim?.name),
   };
 
-  const content = event.npc
+  // A staff layout that asks for a PvE stat replaces the stock PvE line. NPC
+  // prefab names are cleaned first, so `scientistnpc_1234` never reaches a
+  // template.
+  const useNpcTemplate = event.npc && usesPvePlaceholder(layout);
+  const displayEvent = event.npc
+    ? {
+        ...event,
+        killer: {
+          ...event.killer,
+          name: isNpc(event.killer?.name) || isEntityId(event.killer?.name) ? npcLabel(event.killer?.name) : event.killer?.name,
+        },
+        victim: {
+          ...event.victim,
+          name: isNpc(event.victim?.name) || isEntityId(event.victim?.name) ? npcLabel(event.victim?.name) : event.victim?.name,
+        },
+      }
+    : event;
+
+  const content = event.npc && !useNpcTemplate
     ? npcDeathText(event)
-    : formatKillfeed(event, { settings, serverLabel, identity, killerCoords });
+    : formatKillfeed(displayEvent, { settings, serverLabel, identity, killerCoords, layout });
   if (!content) return null;
 
   const channel = await client.channels.fetch(channelId).catch(() => null);
@@ -248,7 +362,7 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
     ? {
         embeds: [
           buildKillfeedEmbed({
-            event,
+            event: displayEvent,
             settings,
             serverLabel,
             identity,

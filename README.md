@@ -217,7 +217,7 @@ attaches it to the parent's payload.
 | `/badge` | staff | `give`, `list`, `remove` |
 | `/coins` | player | `balance`, `send` |
 | `/config` | restricted | `battle-pass`, `shop`, `economy`, `events`, `misc`, `staff`, `killfeed`, `rules`, `features`, `messages`, `frank`, `clan`, `backup`, `template` |
-| `/dev` | developer · dev guild only | `ads`, `guild approve`, `guild revoke`, `guild list`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `plan assign`, `plan grant` |
+| `/dev` | developer · dev guild only | `guild approve`, `guild revoke`, `guild list`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `plan assign`, `plan grant` |
 | `/leaderboards` | player (official sub: `official`) | `referrals`, `official` |
 | `/lfg` | player | `create`, `browse`, `manage`, `close` |
 | `/license` | player | `activate`, `manage`, `transfer` |
@@ -235,15 +235,16 @@ Every parent also accepts the generated `panel` subcommand (or its own `panel` s
 
 ### Standalone commands
 
-Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/checkout`, `/claim`, `/commands`,
-`/features`, `/freeroles`, `/link`, `/unlink`, `/market`, `/player-panel`, `/play`, `/progression`,
-`/shop`, `/support`.
+Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/claim`, `/commands`,
+`/features`, `/freeroles`, `/invites`, `/link`, `/unlink`, `/market`, `/player-panel`, `/play`,
+`/progression`, `/shop`, `/support`.
 
-Staff: `/competition`, `/mod-panel`, `/role-backups`, `/shop-report`.
+Staff: `/competition`, `/kill-race`, `/mod-panel`, `/role-backups`, `/shop-report`.
 
 Administrators and restricted roles: `/admin-panel`, `/announcements`, `/deploy-panels`,
-`/game-asset`, `/give`, `/kit-panel`, `/market-panel`, `/nuke`, `/onboarding`, `/owner-panel`,
-`/poll`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`, `/transfer`.
+`/feature-switches`, `/game-asset`, `/give`, `/kit-panel`, `/market-panel`, `/nuke`, `/onboarding`,
+`/owner-panel`, `/poll`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`,
+`/transfer`, `/link-roles`, `/server-name`, `/vip-store`, `/welcome-card`.
 
 `/support-setup` creates the AstroBot ticket layout: the **Bot Owner** and **Staff** roles, the
 `#bot-owner-support` and `#player-support` channels, the open and closed ticket categories, and both
@@ -261,6 +262,13 @@ WebRCON: the bot sends `playerlist` with a unique request id, reads the JSON rep
 truncated the way the `players` text table truncates names. A match stores the link with the
 server's internal id and shows **Online on server**; a name that is not online is refused. The
 server must be connected, so the player links once while in game.
+
+Steam uses a different check. Run `/link platform:steam steamid:<SteamID64 or profile link>`. The
+bot shows a code such as `ASTRO-ABCDE`; put it in the **Summary** of the Steam profile, save, then
+press **Verify Steam**. The bot reads the public XML profile, checks the code, saves the SteamID64
+and applies **Linked** + **Steam**. If the server has no Steam role yet, the bot creates the five
+link roles. A private profile is refused; set it to **Public** for the check. A linked Steam
+account carries over to other servers without a second code.
 `/create-lfg` no longer exists — use `/lfg create`.
 
 ## Permissions
@@ -366,11 +374,24 @@ currency can be reused as the marketplace currency.
 Events**.
 
 - **Welcomer** posts a configurable embed to the welcome channel and can also send a DM. Tokens:
-  `{user}`, `{username}`, `{server}`, `{memberCount}`; an optional image URL or the server banner is
-  used for artwork.
+  `{user}`, `{username}`, `{server}`, `{memberCount}`, `{inviter}`, `{inviteCount}`; an optional
+  image URL or the server banner is used for artwork.
+- **Welcome card** draws a 1100×500 PNG at join and sends it as a raw attachment, with no embed
+  frame. Layers: background (six presets or an owner upload, centre-cropped), 35% dark overlay,
+  180 px avatar with a red ring, eyebrow, name (auto-shrink), member pill, inviter line, a 120×120
+  logo slot at the top right and a 40 px bottom bar with **Powered by AstroBot** and **© AstroBot**.
+  The logo slot stays empty until the owner uploads a logo. Turn the card on in `/welcome-card` or
+  `/config` → **Onboarding & Welcome**. Upload with `/welcome-card background:<image> logo:<image>`:
+  background PNG, JPEG or WebP up to 5 MB; logo transparent PNG or WebP up to 2 MB. Fonts and
+  uploaded art are cached, so a join only fetches the member avatar.
+- **Invite tracking** stores who invited each member and counts joins, leaves and active invites.
+  `/invites` shows your count, your inviter and the top 10. The welcome card and `{inviter}` use the
+  tracked name. The bot needs **Manage Server** to read invite uses. A join before the first cache
+  fill cannot be attributed.
 - **AutoRoles** grants configured roles on join, with an optional delay.
-- **Borderwall** posts a button challenge and grants the verified role when completed. Unverified
-  members can be kicked after the configured timeout.
+- **Borderwall** posts a code image and a **Enter code** button. The member has three tries to type
+  the code; a correct code grants the verified role. Unverified members can be kicked after the
+  configured timeout, and three wrong codes also kick when that switch is on.
 - **FreeRoles** (`/freeroles`) lets members self-assign configured roles up to a maximum.
 - **Reaction/Button Roles** posts a persistent role menu from `/reaction-roles`; choices are
   configured as `{roleId, label, emoji}` entries and members toggle them from the message.
@@ -399,10 +420,12 @@ icon to a 128 px PNG, uploads it as `astro_<name>` guild emoji and saves the ids
   fills the gaps.
 - Use `/features` for the full feature catalogue.
 
-- `/white-label` is a developer-only command that snapshots the SQLite database first, then
-  changes the global brand name, favicon, wordmark image and colour scheme used by the bot. Run it
-  again with `reset:true` to return to AstroBot defaults. Every change creates a backup before it
-  writes.
+- `/white-label` is a developer-only command that tries to snapshot the SQLite database first, then
+  changes the global brand name, favicon, wordmark image and colour scheme used by the bot. A failed
+  backup does not block the change; the reply says if the backup was skipped. Run it again with
+  `reset:true` to return to AstroBot defaults. Embed footers use the **favicon** at their small size;
+  the wordmark is wide art and does not read there. The brand applies to new embeds. The bot **username
+  and avatar** are set in the Discord Developer Portal and do not change per server.
 - **Leaver** posts a farewell when a member leaves; **Rules on join** can send the configured rules
   embed to a channel or by DM.
 - **TempChannels** creates a voice channel when a member joins the configured hub and deletes it
@@ -532,7 +555,7 @@ add a numbered `.sql` file there for any column or table added to an existing de
 AstroBot is sold per guild. Basic is free forever, Pro is **$12/month or $120/year**, and Max is
 **$29/month or $290/year**. Yearly billing includes two months free. A guild may start the
 **14-day Pro trial once**; the trial is recorded in `plan_trials` and cannot be reset by leaving and
-re-installing the bot.
+re-installing the bot. The server owner starts it with **Start 14-day Pro trial** in `/plan`.
 
 | Feature | Basic — Free | Pro — $12/mo | Max — $29/mo |
 | --- | --- | --- | --- |
@@ -549,8 +572,7 @@ re-installing the bot.
 Support is identical on every plan. There is no paid priority queue and no faster-response tier.
 
 Limits are enforced where the resource is created: adding an RCON server, scheduling a task, saving a
-template and opening the jackpot/raffle. `/checkout` and `/plan` report the guild's plan and
-analytics window.
+template and opening the jackpot/raffle. `/plan` reports the guild's plan and analytics window.
 
 Each Pro/Max membership carries Discord-server seats: Pro starts with 1 and Max with 5. An extra
 server is **$6/month or $60/year** on either plan, delivered as one additional seat. The server owner
@@ -568,8 +590,17 @@ a free trial to a player with:
 ```
 
 `servers` defaults to the plan's included seat count. The grant also updates any servers already
-attached to that player, releasing extras beyond the new seat count. Branding is installation-wide;
-per-tenant white-label is not available yet.
+attached to that player, releasing extras beyond the new seat count.
+
+Reset a trial by server name or id:
+
+```
+/dev plan trial guild:<server name or id> days:<n>
+```
+
+The name is the one the owner set with `/server-name` (or the Discord server name), so no internal
+id is needed. Branding is installation-wide; a server can set its own **server name** and welcome
+logo, but the AstroBot wordmark stays on the card.
 
 ## Known limitations
 
@@ -585,16 +616,16 @@ per-tenant white-label is not available yet.
 - Card decks ship as presets; custom canvas upload is not rendered server-side.
 - Global command propagation can take up to an hour after `npm run deploy`.
 
-## Scheduled announcements and checkout
+## Scheduled announcements and plans
 
 - `/announcements` (also in the Staff, Admin and Owner hubs) schedules a message for a calendar date
   and clock time, delivered to a Discord channel, the game console through RCON, or both. `once`,
   `daily` and `weekly` repeat modes are supported; paused announcements can be resumed or sent
   immediately, and the Discord channel can be changed from the panel.
-- `/checkout` shows Basic, Pro and Max, the guild's current plan and trial state. Set the four plan
-  checkout URLs plus the extra-server monthly/yearly URLs and all six Tip4Serv product ids in
-  `/config` → **Checkout**; the signed webhook applies plans and grants one extra-server seat per
-  Tip4Serv subscription. Renewal webhooks reuse that subscription and do not stack another seat.
+- Plans are applied by staff or by the signed Tip4Serv webhook. Set the plan payment links and product
+  ids in `/config` → **Plan payments**. There is no checkout command. The signed webhook applies plans
+  and grants one extra-server seat per Tip4Serv subscription. Renewal webhooks reuse that subscription
+  and do not stack another seat.
 - `/plan` is the self-serve seat manager: attach this server, release it, or move a seat here. `/transfer`
   does the same move from a source-server picker and is restricted to the server owner.
 - Licenses belong to the Discord account, not a server. `/license activate` turns a key into the
@@ -603,3 +634,66 @@ per-tenant white-label is not available yet.
   `enterprise` licenses map to Max.
 - Polls close automatically when their timer expires: the message is refreshed with final results and
   a results embed is posted in the poll channel.
+- `/kill-race` starts the automatic kill race on demand. Staff choose the prize, the length and the
+  channel. One event can be open per server, and the event follows the same Pro/Max gate.
+
+## VIP store
+
+- `/vip-store` is the bot owner's real-money store. Add each kit once with its price, image, what it
+  comes with and the role the buyer gets. Saving the same name again changes that kit.
+- **Price & stock** sets the price, a discount, the stock limit, the role length in days and the names
+  in a bundle. When stock reaches zero the card shows **Sold out**, or it is hidden when **Hide
+  sold-out kits** is on.
+- **Post store** publishes one public card per kit in `#vip-store`. The card holds the kit image, the
+  price, the contents, a clickable role mention and a **Buy on Cash App** link with the amount filled
+  in. The channel is created when it is missing, and the cards are edited in place on later posts.
+- A buyer presses **Buy on Cash App**, pays the exact amount, then presses **I paid**. The bot opens a
+  private receipt ticket under Support. The buyer attaches the receipt **image** in that ticket. Staff
+  press **Delivered** to add the role, drop the stock by one and start the role timer.
+- A **free kit** (price 0) has a **Claim free kit** button. The bot gives the role and drops the
+  stock at once, with no payment and no ticket.
+- **Purchases** lists every purchase with its price, buyer, status and ticket, plus the sales,
+  revenue and refund totals. **Move kit** changes the card order and posts the cards again in the new
+  order.
+- **Gift this kit** lets a buyer choose another member. The buyer pays and opens the receipt ticket;
+  staff delivery gives the role to the gift recipient. Free kits cannot be gifted.
+- **Refund** in a delivery ticket asks for a yes or no. Yes removes the role from the buyer or gift
+  recipient, puts the stock back and marks the purchase **refunded**. Revenue counts delivered sales
+  only.
+- **Coupons** opens the code list. Add a code with a percent off, an optional use limit and an
+  optional end date. A buyer presses **Coupon code** on a paid kit and enters it; the ticket shows the
+  lower price. One use is counted when staff press **Delivered**.
+- **Set restock** gives a kit a restock timer: hours after it sells out and the quantity to refill.
+  A job checks every 15 minutes, refills the kit and posts its card again.
+- **Check store** tests the channel, cards, Cash App tag, kit roles and the bot role position. It
+  lists each problem and the fix.
+- A role with a set length gets a DM reminder three days before it ends. The bot removes the role when
+  the term ends and marks the purchase **expired**.
+- The owner sets the Cash App tag in `/vip-store`. `CASHAPP_TAG` is only a fallback for a fresh install.
+  Without a tag, the cards ask the buyer to open a ticket.
+- Payment is manual: staff give the role after they see the receipt. The game-coin kit shop is
+  separate and still uses `/shop` and `/kit-panel`. Store revenue, sales, clicks and pending tickets
+  show in `/analytics` → **Economy & Kits**.
+
+## Link roles
+
+- `/link-roles` creates **Linked**, **Unlinked**, **Xbox**, **PlayStation** and **Steam**, then applies
+  them to every member. The console roles use the real logo art from `assets/icons`. A role that
+  already has any icon keeps it; add `refresh-icons:true` to replace a custom icon with the AstroBot
+  logo. Discord shows role icons only at boost tier 2 and above; below that the roles still work,
+  without the picture.
+- A finished link adds **Linked** and the console role. `/unlink` swaps them for **Unlinked** in every
+  server. The role service caps this fan-out at three servers at a time. The bot applies the same roles
+  when a linked member joins the server.
+- `/server-name name:Astro 3X` sets the display name for this server. The welcome card and developer
+  commands use it, so an owner with several servers can tell them apart. A blank name uses the
+  Discord server name.
+- Put the bot role above these five roles, or it cannot give them.
+
+## Feature switches
+
+- `/feature-switches` (also in the Owner and Admin hubs) lists every feature with an On or Off state.
+  Pick one to flip it. Each switch is saved for this Discord server only and applies at once to the
+  commands, panels and feeds that use it.
+- The same switches appear in `/config` → **Feature switches**. Both screens read one list, so they
+  cannot drift.

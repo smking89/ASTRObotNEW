@@ -12,15 +12,16 @@ export default {
       title: '👑 Server Owner Panel',
       description:
         params.notice ??
-        'Owner controls: scheduled announcements, polls, checkout, onboarding, configuration and economy operations.',
+        'Owner controls: scheduled announcements, polls, feature switches, onboarding, configuration and economy operations.',
       destinations: HUB_OWNER_DESTINATIONS,
       highlights:
-        'Announcements · polls · checkout · onboarding · config · licenses · analytics · shop · wipes',
+        'Announcements · polls · features · onboarding · config · licenses · analytics · shop · wipes',
       footer: 'AstroBot panel · server owner',
       color: COLORS.gold,
       buttons: [
         { panel: 'announcements', label: 'Announcements', emoji: '📣' },
-        { panel: 'checkout', label: 'Checkout', emoji: '💳' },
+        { panel: 'feature-switches', label: 'Features', emoji: '⚙️' },
+        { panel: 'vip-store-admin', label: 'VIP store', emoji: '💎' },
         { panel: 'config', label: 'Config', emoji: '⚙️' },
       ],
       extraRows: [

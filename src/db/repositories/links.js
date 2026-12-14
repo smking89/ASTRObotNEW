@@ -1,8 +1,8 @@
 import { getDb } from '../index.js';
 
 /**
- * Xbox / PlayStation identity links used by /link, /unlink and killfeed
- * attribution.
+ * Xbox / PlayStation / Steam identity links used by /link, /unlink and
+ * killfeed attribution.
  *
  * A player links once. The newest row for a Discord user is their account, and
  * every guild reads it through `player_links_any` when it has no local row. A
@@ -34,6 +34,12 @@ export function getLinkByGamertag(guildId, gamertag) {
   return (
     getDb().prepare('SELECT * FROM player_links_any WHERE LOWER(gamertag) = LOWER(?)').get(gamertag) ?? null
   );
+}
+
+/** A Steam ID or console external id already claimed by any player. */
+export function getLinkByExternalId(externalId) {
+  if (!externalId) return null;
+  return getDb().prepare('SELECT * FROM player_links_any WHERE external_id = ?').get(String(externalId)) ?? null;
 }
 
 export function upsertLink({ guildId, userId, platform, gamertag, externalId = null }) {

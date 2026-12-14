@@ -3,8 +3,22 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { getBranding, saveBranding } from '../db/repositories/branding.js';
 import { createDatabaseBackup } from '../services/database-backup-service.js';
+import { ValidationError } from '../core/errors.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
+const SHORT_HEX = /^#[0-9a-f]{3}$/i;
+
+/** Accepts #e62127, e62127, #e62 and adds the missing #. */
+function normalizeHex(value) {
+  const raw = String(value ?? '').trim();
+  const text = raw.startsWith('#') ? raw : `#${raw}`;
+  if (SHORT_HEX.test(text)) {
+    const parts = text.slice(1).split('');
+    return `#${parts.map((part) => part + part).join('')}`.toLowerCase();
+  }
+  if (HEX.test(text)) return text.toLowerCase();
+  return null;
+}
 
 function brandFields(branding) {
   return [
@@ -33,10 +47,10 @@ export default {
       option.setName('brand-name').setDescription('Display name shown across the bot.').setMaxLength(40),
     )
     .addStringOption((option) =>
-      option.setName('favicon-url').setDescription('Public https URL (or /path) for the brand favicon.').setMaxLength(500),
+      option.setName('favicon-url').setDescription('Public https URL for the brand favicon.').setMaxLength(500),
     )
     .addStringOption((option) =>
-      option.setName('wordmark-url').setDescription('Public https URL (or /path) for the logo/wordmark.').setMaxLength(500),
+      option.setName('wordmark-url').setDescription('Public https URL for the logo/wordmark.').setMaxLength(500),
     )
     .addStringOption((option) =>
       option.setName('brand-color').setDescription('Primary colour as a six-digit hex value, e.g. #e62127.').setMaxLength(7),
@@ -72,7 +86,7 @@ export default {
           buildEmbed({
             title: '🎨 White-label branding',
             description:
-              'Set any of the options below to update the brand. A database backup is created before the first change.',
+              'Set any of the options below to update the brand. Colours accept #e62127 or e62127. A database backup is created before the first change.',
             fields: brandFields(current),
             footer: 'Superadmin · white-label',
             color: COLORS.brand,
@@ -85,7 +99,7 @@ export default {
     const patch = {};
     if (optionValues.brandName != null && String(optionValues.brandName).trim()) {
       const name = String(optionValues.brandName).trim();
-      if (name.length < 2) throw new Error('Brand name must be at least two characters.');
+      if (name.length < 2) throw new ValidationError('Brand name must be at least two characters.');
       patch.name = name;
     }
     for (const [key, value] of [
@@ -94,8 +108,10 @@ export default {
     ]) {
       if (value == null || !String(value).trim()) continue;
       const text = String(value).trim();
-      if (!/^(?:https?:\/\/|\/|data:image\/)/i.test(text)) {
-        throw new Error(`${key === 'faviconUrl' ? 'Favicon' : 'Wordmark'} must be a public URL or a /path.`);
+      // Discord footer icons need a full URL. A /path never showed up, which
+      // looked like white-label had not worked.
+      if (!/^https:\/\//i.test(text)) {
+        throw new ValidationError(`${key === 'faviconUrl' ? 'Favicon' : 'Wordmark'} must be a full https:// link.`);
       }
       patch[key] = text;
     }
@@ -107,9 +123,11 @@ export default {
       ['text', optionValues.textColor],
     ]) {
       if (value == null || !String(value).trim()) continue;
-      const text = String(value).trim();
-      if (!HEX.test(text)) throw new Error('Colours must be six-digit hex values such as #e62127.');
-      colors[key] = text;
+      const color = normalizeHex(value);
+      if (!color) {
+        throw new ValidationError(`Colours must be hex values such as #e62127. "${String(value).trim()}" is not a colour.`);
+      }
+      colors[key] = color;
     }
     if (Object.keys(colors).length) patch.colors = colors;
     if (reset) {
@@ -124,16 +142,32 @@ export default {
       };
     }
 
-    const backup = createDatabaseBackup('white-label');
+    // The backup is a safety net, not a gate. A busy database can refuse the
+    // VACUUM, and a brand change must still save when that happens.
+    let backup = null;
+    let backupError = null;
+    try {
+      backup = createDatabaseBackup('white-label');
+    } catch (error) {
+      backupError = error.message;
+    }
+
     const next = saveBranding(patch, ctx.userId);
+    const saved = getBranding();
+    const verified = saved.name === next.name && saved.colors.brand === next.colors.brand;
+
     await ctx.edit({
       embeds: [
         buildEmbed({
-          title: '🎨 Branding updated',
-          description: `Backup created: \`${backup.name}\` (${Math.max(1, Math.round(backup.bytes / 1024))} KiB).`,
-          fields: brandFields(next),
+          title: verified ? '🎨 Branding updated' : '⚠️ Branding did not save',
+          description:
+            (backup
+              ? `Backup created: \`${backup.name}\` (${Math.max(1, Math.round(backup.bytes / 1024))} KiB).`
+              : `Backup skipped: ${backupError ?? 'unknown error'}. The brand change is saved.`) +
+            '\nThe brand name, colour and footer logo now apply to new embeds. The bot **username and avatar** are set in the Discord Developer Portal and do not change per server.',
+          fields: brandFields(saved),
           footer: 'Superadmin · white-label',
-          color: COLORS.success,
+          color: verified ? COLORS.success : COLORS.warning,
         }),
       ],
     });

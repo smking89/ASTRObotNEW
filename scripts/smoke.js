@@ -19,8 +19,12 @@ import { InteractionContext } from '../src/core/context.js';
 import { isStandaloneCommand } from '../src/core/router.js';
 import { assertManualMintAllowed, balances, claimDaily, credit, debit, depositToBank, mint, transfer } from '../src/services/economy-service.js';
 import { awardXp, summary } from '../src/services/progression-service.js';
-import { isPlayerListReply, parseLine, parsePlayerList, parsePosition, parseRotationYaw } from '../src/services/rcon/parser.js';
-import { buildKillfeedEmbed, dispatchKillfeed, formatKillfeed, npcDeathText, pickVerb } from '../src/services/rcon/killfeed.js';
+import { isEntityId, isNpc, isPlayerListReply, parseLine, parsePlayerList, parsePosition, parseRotationYaw } from '../src/services/rcon/parser.js';
+import { buildKillfeedEmbed, dispatchKillfeed, formatKillfeed, npcDeathText, npcLabel, pickVerb } from '../src/services/rcon/killfeed.js';
+import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/services/rcon/placeholders.js';
+import { buildGameBroadcastText } from '../src/services/game-broadcast.js';
+import { buildEntitySpawnCommand, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
+import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -58,6 +62,7 @@ import {
   setBoothDestination,
   clearBoothDestination,
   handleBoothEntry,
+  parseBoothMarker,
   boothOccupants,
   readBooths,
   boothsFilePath,
@@ -190,7 +195,16 @@ import {
 } from '../src/db/repositories/shop.js';
 import { runShopMaintenance } from '../src/services/shop-maintenance.js';
 import { maybeAlertLowStock } from '../src/services/shop-alerts.js';
-import { buildKitCommand, parseKitList } from '../src/services/kit-service.js';
+import {
+  buildKitCommand,
+  claimKitFromChat,
+  findKitByBind,
+  kitCooldownMs,
+  kitCooldownText,
+  kitMessage,
+  parseKitList,
+} from '../src/services/kit-service.js';
+import { getKitClaim, recordKitClaim } from '../src/db/repositories/kit-claims.js';
 import { autoPrice, priceMultipliers, quickSetupPreview } from '../src/services/shop-quick-setup.js';
 import { existsSync as badgeExists, readFileSync as readBadgeFile, readdirSync } from 'node:fs';
 import { openPanel } from '../src/core/panel-kit.js';
@@ -1048,6 +1062,222 @@ async function main() {
 
   ok('PvE death uses animal wording', npcDeathText({ victim: { name: 'Alice' }, killer: { name: 'Bear' } }) === '**Alice** was mauled by a **Bear**');
   ok('PvE death names a scientist', npcDeathText({ victim: { name: 'Bob' }, killer: { name: 'Scientist' } }) === '**Bob** was taken out by a **Scientist**');
+  ok(
+    'player kills an NPC show a clean name',
+    npcDeathText({ victim: { name: 'scientistnpc_1234 (Scientist)' }, killer: { name: 'Bob' } }) ===
+      '**Bob** took out a **Scientist**' &&
+      npcDeathText({ victim: { name: 'bear (Bear)' }, killer: { name: 'Bob' } }) === '**Bob** hunted a **Bear**' &&
+      npcDeathText({ victim: { name: 'bradleyapc' }, killer: { name: 'Bob' } }) === '**Bob** destroyed **Bradley APC**',
+  );
+  ok(
+    'kit bind matches one chat word',
+    findKitByBind([{ name: 'Starter', bind: '!starter' }, { name: 'VIP' }], '!STARTER')?.name === 'Starter' &&
+      findKitByBind([{ name: 'Starter', bind: '!starter' }], '!star') === null &&
+      findKitByBind([], '!starter') === null,
+  );
+  ok(
+    'kit cooldown text and placeholders',
+    kitCooldownText(90_000) === '2 min' &&
+      kitCooldownText(7_500_000) === '2 h 5 min' &&
+      kitCooldownMs({ cooldownMinutes: 10 }) === 600_000 &&
+      kitMessage('Kit {kit} ready in {time} for {user}', { kit: 'Starter', time: '5 min', user: '<@1>' }) ===
+        'Kit Starter ready in 5 min for <@1>',
+  );
+  await okAsync('chat bind claim: no link, cooldown, delivery, refused kit', async () => {
+    const BIND_GUILD = 'smoke-bind';
+    const BIND_USER = '200000000000000901';
+    const BIND_GAMER = 'BindSmokePlayer';
+    const command = 'kit givetoplayer "{kit}" "{user}"';
+    patchGuildSetting(
+      BIND_GUILD,
+      'misc.kits',
+      [
+        { name: 'bind-free', price: 0, rconCommand: command, roleId: null, bind: '!free' },
+        { name: 'bind-cool', price: 0, rconCommand: command, roleId: null, bind: '!cool', cooldownMinutes: 10 },
+        { name: 'bind-bad', price: 0, rconCommand: command, roleId: null, bind: '!bad', cooldownMinutes: 10 },
+        { name: 'bind-role', price: 0, rconCommand: command, roleId: 'role-smoke', bind: '!role', cooldownMinutes: 10 },
+      ],
+      { actorId: ALICE },
+    );
+    upsertLink({ guildId: BIND_GUILD, userId: BIND_USER, platform: 'xbox', gamertag: BIND_GAMER });
+
+    const sent = [];
+    let consoleReply = 'Command executed';
+    const fake = {
+      connected: true,
+      request: async (chatCommand) => {
+        sent.push(chatCommand);
+        return chatCommand.startsWith('say ') ? '' : consoleReply;
+      },
+    };
+    // A linked member with no roles: the role-gated kit must be refused.
+    const memberWithoutRole = { roles: { cache: new Map() } };
+    const fakeClient = {
+      guilds: { cache: new Map([[BIND_GUILD, { members: { fetch: async () => memberWithoutRole } }]]) },
+    };
+
+    // 1. No link: a reply tells the player to link, and no kit is sent.
+    sent.length = 0;
+    const noLink = await claimKitFromChat({
+      guildId: BIND_GUILD,
+      gamertag: 'NoLinkSmokePlayer',
+      message: '!free',
+      connection: fake,
+    });
+    if (noLink?.reason !== 'no-link') throw new Error(`no-link case failed: ${JSON.stringify(noLink)}`);
+    if (!sent.some((entry) => entry.startsWith('say "NoLinkSmokePlayer: link'))) throw new Error('no-link say is missing');
+    if (sent.some((entry) => entry.startsWith('kit givetoplayer'))) throw new Error('a kit was sent to an unlinked player');
+
+    // 2. Linked player: the kit is sent, the claim starts the cooldown.
+    sent.length = 0;
+    const startedAt = Date.now();
+    const delivered = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!FREE', connection: fake });
+    if (!delivered?.claimed || !delivered.result?.delivered) throw new Error(`delivery failed: ${JSON.stringify(delivered)}`);
+    if (!sent.includes(`kit givetoplayer "bind-free" "${BIND_GAMER}"`)) throw new Error('delivery command is missing');
+    if (!sent.some((entry) => entry.startsWith(`say "${BIND_GAMER}: kit bind-free is yours.`))) {
+      throw new Error('claim say is missing');
+    }
+    const freeClaim = getKitClaim(BIND_GUILD, BIND_USER, 'bind-free');
+    if (!freeClaim || Number(freeClaim.last_claimed_at) < startedAt) throw new Error('delivery did not start the cooldown');
+
+    // 3. Cooldown: no kit command, and the wait appears in the reply.
+    recordKitClaim({ guildId: BIND_GUILD, userId: BIND_USER, kitKey: 'bind-cool' });
+    sent.length = 0;
+    const cooling = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!cool', connection: fake });
+    if (cooling?.reason !== 'cooldown' || !(Number(cooling.left) > 0)) {
+      throw new Error(`cooldown case failed: ${JSON.stringify(cooling)}`);
+    }
+    if (sent.some((entry) => entry.startsWith('kit givetoplayer'))) throw new Error('a kit was sent during cooldown');
+    if (!sent.some((entry) => /is on cooldown/.test(entry) && /10 min/.test(entry))) throw new Error('cooldown say is missing');
+
+    // 4. Refused kit: the console refuses it, so no cooldown starts.
+    consoleReply = '[KITMANAGER] The Kit with the name [bind-bad] does not exist!';
+    sent.length = 0;
+    const badBefore = getKitClaim(BIND_GUILD, BIND_USER, 'bind-bad')?.last_claimed_at ?? 0;
+    const refused = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!bad', connection: fake });
+    if (refused?.reason !== 'refused' || refused.claimed) throw new Error(`refused case failed: ${JSON.stringify(refused)}`);
+    if ((getKitClaim(BIND_GUILD, BIND_USER, 'bind-bad')?.last_claimed_at ?? 0) !== badBefore) {
+      throw new Error('a refused kit started a cooldown');
+    }
+
+    // 5. Role-gated kit: a linked player without the role gets the role reply.
+    sent.length = 0;
+    const roleBefore = getKitClaim(BIND_GUILD, BIND_USER, 'bind-role')?.last_claimed_at ?? 0;
+    const noRole = await claimKitFromChat({
+      guildId: BIND_GUILD,
+      gamertag: BIND_GAMER,
+      message: '!role',
+      connection: fake,
+      client: fakeClient,
+    });
+    if (noRole?.reason !== 'no-role') throw new Error(`role case failed: ${JSON.stringify(noRole)}`);
+    if (sent.some((entry) => entry.startsWith('kit givetoplayer'))) throw new Error('a role-gated kit was sent without the role');
+    if (!sent.some((entry) => entry.includes('do not have the role for kit bind-role'))) throw new Error('role say is missing');
+    if ((getKitClaim(BIND_GUILD, BIND_USER, 'bind-role')?.last_claimed_at ?? 0) !== roleBefore) {
+      throw new Error('a role-gated refusal started a cooldown');
+    }
+  });
+
+  ok(
+    'NPC entity lines use the prefab species',
+    npcLabel('patrolhelicopter (entity)') === 'Patrol Helicopter' &&
+      npcLabel('bear (entity)') === 'Bear' &&
+      npcLabel('scientist_1234 (entity)') === 'Scientist' &&
+      npcDeathText({ killer: { name: 'patrolhelicopter (entity)' }, victim: { name: 'Zero0None0' } }) ===
+        '**Zero0None0** was taken out by the **Patrol Helicopter**',
+  );
+  ok(
+    'a bare entity id is an NPC',
+    isEntityId('8307901') &&
+      !isEntityId('Bob') &&
+      parseLine('8307901 was killed by Zero0None0').npc === true &&
+      parseLine('8307901 was killed by Zero0None0').entity === true &&
+      npcDeathText({ killer: { name: 'Zero0None0' }, victim: { name: '8307901' } }) ===
+        '**Zero0None0** killed an **NPC**' &&
+      npcDeathText({ killer: { name: '8307901' }, victim: { name: 'Alice' } }) ===
+        '**Alice** was killed by an **NPC**',
+  );
+  ok(
+    'NPC detection reads prefab ids',
+    isNpc('scientist_1234') &&
+      isNpc('scientistnpc_2') &&
+      isNpc('bradleyapc') &&
+      isNpc('bear (Bear)') &&
+      !isNpc('ChickenWing') &&
+      !isNpc('Bob'),
+  );
+  ok(
+    'NPC labels drop prefab ids',
+    npcLabel('bear (Bear)') === 'Bear' &&
+      npcLabel('scientistnpc_1234') === 'Scientist' &&
+      npcLabel('1234') === 'an NPC' &&
+      npcDeathText({ victim: { name: 'Alice' }, killer: { name: 'bear (Bear)' } }) === '**Alice** was mauled by a **Bear**',
+  );
+  ok(
+    'protect box is one Box zone with building and damage off',
+    (() => {
+      const plan = buildProtectCommands({ name: 'base', x: 10, y: 5, z: 10, width: 30, height: 20, depth: 40 });
+      return (
+        plan.zoneName === 'protect_base' &&
+        plan.commands[0] === 'zones.createcustomzone "protect_base" (10,15,10) 0 Box (30,20,40) 0 0 0 0 0' &&
+        plan.commands.some((command) => command.includes('showchatmessage 0'))
+      );
+    })(),
+  );
+  ok(
+    'entity spawn picks a shortname and builds one command',
+    buildEntitySpawnCommand({ shortname: 'bear', x: 2000, y: 300, z: 2000 }) === 'entity.spawn bear 2000,300,2000' &&
+      findSpawnEntity('Bear')?.shortname === 'bear' &&
+      findSpawnEntity('simpleshark')?.name === 'Shark' &&
+      findSpawnEntity('+bear') === null &&
+      searchSpawnEntities('palm').length > 0,
+  );
+  ok(
+    'in-game ad fills the plan and strips quotes',
+    buildGameBroadcastText({ message: 'Powered by AstroBot', includePlan: true, planLabel: 'Pro' }) ===
+      'Powered by AstroBot · Pro plan' &&
+      buildGameBroadcastText({ message: 'Visit {server} · {plan}', planLabel: 'Max', serverName: 'Live' }) ===
+        'Visit Live · Max' &&
+      buildGameBroadcastText({ message: 'Say "hi"', planLabel: 'Basic' }) === "Say 'hi'" &&
+      buildGameBroadcastText({ message: '' }) === 'Powered by AstroBot',
+  );
+  ok(
+    'Helios and tailored placeholders fill',
+    usesPvePlaceholder('{KillerPvEKills}') &&
+      !usesPvePlaceholder('{KillerKills}') &&
+      distanceLabel() === 'Mystery Box' &&
+      distanceLabel(42.4) === '42m' &&
+      (() => {
+        const values = buildPlaceholders({
+          guildId: GUILD,
+          event: { killer: { name: 'K' }, victim: { name: 'V' } },
+          identity: { killer: { teamTag: 'TAG', teamName: 'Team One' }, victim: {} },
+        });
+        return (
+          values.KillerClanTag === '[TAG]' &&
+          values.KillerClanName === 'Team One' &&
+          values.VictimBadge === 'Stone' &&
+          typeof values.Currency === 'string' &&
+          values.Currency.length > 0
+        );
+      })(),
+  );
+  ok(
+    'console NPC prefabs have clean names',
+    npcLabel('tunneldweller') === 'Tunnel Dweller' &&
+      npcLabel('npc_underwaterdweller') === 'Underwater Dweller' &&
+      npcLabel('scientistnpc_heavy') === 'Heavy Scientist' &&
+      npcLabel('scientistnpc_junkpile') === 'Scientist' &&
+      npcLabel('scientistnpc_roam') === 'Scientist' &&
+      npcLabel('scientistnpc_oilrig') === 'Oil Rig Scientist' &&
+      npcLabel('scientistnpc_cargo') === 'Cargo Scientist' &&
+      npcLabel('scarecrow') === 'Scarecrow' &&
+      npcLabel('murderer') === 'Scarecrow' &&
+      npcLabel('bradleyapc') === 'Bradley APC' &&
+      npcLabel('patrolhelicopter') === 'Patrol Helicopter' &&
+      npcLabel('polarbear') === 'Polar Bear' &&
+      npcLabel('stag') === 'Stag',
+  );
   ok(
     'kill verbs follow the distance',
     pickVerb({ verbs: ['clapped'], longRangeVerbs: ['sniped'], closeRangeVerbs: ['jumped'] }, 150, () => 0) === 'sniped' &&
@@ -4799,15 +5029,22 @@ async function main() {
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
   const boothInfo = parseBoothInfo(
-    'Name [booth_q1] Enabled [True] Position [(500.00, 36.50, 900.00)] Size [(3.00, 3.00, 3.00)] Type [Box] Player Damage [False] NPC Damage [False] Radiation Damage [0] Player Building Damage [False] Allow Building [False] Show Area [True] Color [(0.00, 255.00, 255.00)] Show Chat Message [True] Enter Message [[BOOTH:q1]] Leave Message [[BOOTH_LEAVE:q1]]',
+    'Name [booth_q1] Enabled [True] Position [(500.00, 36.50, 900.00)] Size [(3.00, 3.00, 3.00)] Type [Box] Player Damage [False] NPC Damage [False] Radiation Damage [0] Player Building Damage [False] Allow Building [False] Show Area [True] Color [(0.00, 255.00, 255.00)] Show Chat Message [True] Enter Message [[BOOTH:q1] Welcome to q1] Leave Message [[BOOTH_LEAVE:q1] You left q1]',
   );
   ok(
     'booth info parses position, size and both markers',
     boothInfo?.position?.y === 36.5 &&
       boothInfo?.size?.z === 3 &&
       boothInfo?.type === 'Box' &&
-      boothInfo?.enterMessage === '[BOOTH:q1]' &&
-      boothInfo?.leaveMessage === '[BOOTH_LEAVE:q1]',
+      boothInfo?.enterMessage === '[BOOTH:q1] Welcome to q1' &&
+      boothInfo?.leaveMessage === '[BOOTH_LEAVE:q1] You left q1',
+  );
+  ok(
+    'booth marker reads a friendly enter and leave line',
+    parseBoothMarker('Welcome to q1 [BOOTH:q1]')?.name === 'q1' &&
+      parseBoothMarker('Welcome to q1 [BOOTH:q1]')?.leaving === false &&
+      parseBoothMarker('You left q1 [BOOTH_LEAVE:q1]')?.leaving === true &&
+      parseBoothMarker('hello') === null,
   );
   ok('missing booth zone is reported as null', parseBoothInfo('[CustomZoneInfo] Could not find zone [booth_q1]') === null);
   const boothBox = { x: 0, y: 3, z: 0, yaw: 0, sizeX: 3, sizeY: 3, sizeZ: 3 };
@@ -4819,8 +5056,8 @@ async function main() {
   ok(
     'booth plan is a Box with chat entry and exit',
     boothPlan.commands[0].includes('Box (3,3,3)') &&
-      boothPlan.commands.some((command) => command.includes('entermessage "[BOOTH:q1]"')) &&
-      boothPlan.commands.some((command) => command.includes('leavemessage "[BOOTH_LEAVE:q1]"')),
+      boothPlan.commands.some((command) => command.includes('entermessage "Welcome to q1 [BOOTH:q1]"')) &&
+      boothPlan.commands.some((command) => command.includes('leavemessage "You left q1 [BOOTH_LEAVE:q1]"')),
   );
   const domePlan = buildDomeCommands({ domeName: 'smoke', x: 0, y: 50, z: 0, baseRadius: 5, colors: ['#FFFFFF', '#00FFFF', '#0055FF'], ringStep: 2, portal: { name: 'smoke' } });
   ok(
@@ -4863,12 +5100,12 @@ async function main() {
     const previousFile = process.env.BOOTHS_FILE;
     process.env.BOOTHS_FILE = pathJoin(tmpdir(), `astro-booths-smoke-${process.pid}.json`);
     const zoneCommands = [];
+    // The booth finds its player from the live list, so the list must move too.
+    let online = [{ displayname: 'SmokePlayer', posi: '(500,35,900)' }];
     const fake = {
       connected: true,
       request: async (command) => {
-        if (command === 'playerlist') {
-          return JSON.stringify([{ displayname: 'SmokePlayer', posi: '(500,35,900)' }]);
-        }
+        if (command === 'playerlist') return JSON.stringify(online);
         zoneCommands.push(command);
         return '[CreateCustomZone] Successfully created zone';
       },
@@ -4906,7 +5143,9 @@ async function main() {
         throw new Error('last entry was not saved');
       }
       if ((savedBooth.entryHistory ?? []).length !== 1) throw new Error('entry history was not saved');
-      await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', gamertag: 'SmokePlayer', leaving: true });
+      online = [];
+      await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', leaving: true });
+      online = [{ displayname: 'SmokePlayer', posi: '(500,35,900)' }];
       if (boothOccupants('smoke-booth', 'smoke').length !== 0) throw new Error('leave did not clear the booth');
       const afterLeave = (await readBooths()).booths.find((booth) => booth.guildId === 'smoke-booth' && booth.name === 'smoke');
       if (afterLeave?.lastEntry?.action !== 'queued') throw new Error('a leave replaced the last entry');
@@ -5323,7 +5562,7 @@ async function main() {
   ok('analytics is owner and co-owner only', Boolean(denied), denied ?? 'no error');
 
   const panelDeploy = await import('../src/services/panel-deploy.js');
-  const shopCard = panelDeploy.panelPayload(panelDeploy.PANEL_DEFINITIONS.shop, '1581164219141853186');
+  const shopCard = await panelDeploy.panelPayload(panelDeploy.PANEL_DEFINITIONS.shop, '1581164219141853186');
   const shopEmoji = shopCard.components[0].components[0].data.emoji;
   ok(
     'template panels use the uploaded SVG icons, not unicode emoji',
@@ -5726,6 +5965,34 @@ async function main() {
   );
   const allowed = templatePreflight(preflightGuild(true), { roles: [], channels: [] });
   ok('template preflight passes when the bot can manage roles and channels', allowed.ok === true && allowed.blockers.length === 0);
+
+  const { runStoreSmoke } = await import('./smoke-store.js');
+  await runStoreSmoke({ ok, GUILD, ALICE, BOB, CAROL, DAVE, ROLE });
+
+  // --- Steam links: profile parsing and the pending challenge -------------
+  const steam = await import('../src/services/steam-link-service.js');
+  ok('SteamID64 makes a profile XML URL', steam.steamProfileUrl('76561198000000000') === 'https://steamcommunity.com/profiles/76561198000000000/?xml=1');
+  ok(
+    'Steam profile link keeps the id',
+    steam.steamProfileUrl('https://steamcommunity.com/profiles/76561198000000000/') ===
+      'https://steamcommunity.com/profiles/76561198000000000/?xml=1',
+  );
+  ok('Steam custom name makes a vanity URL', steam.steamProfileUrl('astro_player') === 'https://steamcommunity.com/id/astro_player/?xml=1');
+  ok('Steam input rejects a bad link', steam.steamProfileUrl('not a profile!') === null);
+  const steamXml = `<?xml version="1.0"?><profile><steamID64>76561198000000000</steamID64><steamID><![CDATA[AstroPlayer]]></steamID><summary><![CDATA[ASTRO-ABCDE here]]></summary><privacyState>public</privacyState></profile>`;
+  const parsedSteam = steam.parseSteamProfile(steamXml);
+  ok('Steam profile XML is parsed', parsedSteam.steamId === '76561198000000000' && parsedSteam.persona === 'AstroPlayer');
+  ok('Steam summary is readable', parsedSteam.summary.includes('ASTRO-ABCDE') && parsedSteam.privacy === 'public');
+  const steamChallenge = steam.beginSteamChallenge({
+    guildId: GUILD,
+    userId: BOB,
+    steamId: '76561198000000000',
+    persona: 'AstroPlayer',
+    profileUrl: 'https://steamcommunity.com/profiles/76561198000000000/',
+  });
+  ok('Steam challenge is per member', Boolean(steam.getSteamChallenge(steamChallenge.token, { guildId: GUILD, userId: BOB })));
+  ok('Steam challenge rejects another member', steam.getSteamChallenge(steamChallenge.token, { guildId: GUILD, userId: CAROL }) === null);
+  ok('Steam code has the ASTRO prefix', steamChallenge.code.startsWith('ASTRO-'));
 
   const { panelIsCurrent } = await import('../src/commands/deploy-panels.js');
   ok(

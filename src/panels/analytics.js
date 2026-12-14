@@ -122,6 +122,16 @@ function viewFields(data, view, label) {
       { name: 'Bounties net', value: `${format(data.economy.bountiesNet)} coins`, inline: true },
       { name: 'Auction volume', value: format(data.economy.auctions), inline: true },
       {
+        name: 'VIP store revenue',
+        value: `$${format(data.store?.revenue ?? 0)} · ${format(data.store?.sales ?? 0)} sale(s)`,
+        inline: true,
+      },
+      {
+        name: 'Store activity',
+        value: `${format(data.store?.clicks ?? 0)} clicks · ${format(data.store?.pending ?? 0)} pending · ${format(data.store?.expired ?? 0)} ended`,
+        inline: true,
+      },
+      {
         name: 'Licences (all servers)',
         value: `Active **${format(data.revenue.active)}** · Pro **${format(data.revenue.pro)}** · Max **${format(data.revenue.max)}**`,
       },

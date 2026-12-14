@@ -38,6 +38,10 @@ export const GENERAL_PLACEHOLDERS = Object.freeze([
   '{VictimRivalPoints}',
   '{KillerClanTag}',
   '{VictimClanTag}',
+  '{KillerClanName}',
+  '{VictimClanName}',
+  '{KillerBadge}',
+  '{VictimBadge}',
   '{KillerTeamTag}',
   '{VictimTeamTag}',
   '{KillerTeamName}',
@@ -170,6 +174,11 @@ export function buildPlaceholders({ guildId, event, settings = null, identity = 
     values[`${side}ClanTag`] = teamTag ? `[${teamTag}]` : '';
     values[`${side}TeamTag`] = teamTag;
     values[`${side}TeamName`] = String(person?.teamName ?? '').trim();
+    // Tailored tokens: the clan name is the team name, and the badge is the
+    // player's level rank label such as "Gold" or "Silver".
+    values[`${side}ClanName`] = values[`${side}TeamName`];
+    values[`${side}Badge`] = stats.rank;
+    values[`${side}BadgeIcon`] = stats.rankIcon;
     values[`${side}Deaths`] = formatNumber(stats.deaths);
     values[`${side}CurrentStreak`] = formatNumber(stats.currentStreak);
     values[`${side}BestStreak`] = formatNumber(stats.bestStreak);

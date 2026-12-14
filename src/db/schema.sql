@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS players (
 CREATE TABLE IF NOT EXISTS player_links (
   guild_id           TEXT NOT NULL,
   user_id            TEXT NOT NULL,
-  platform           TEXT NOT NULL CHECK (platform IN ('xbox', 'playstation')),
+  platform           TEXT NOT NULL CHECK (platform IN ('xbox', 'playstation', 'steam')),
   gamertag           TEXT NOT NULL,
   external_id        TEXT,
   verified_at        INTEGER NOT NULL,

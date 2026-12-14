@@ -367,6 +367,29 @@ export function engagementStats({ guildId, start }) {
   }, { votes: 0, voters: 0, linkedVoters: 0, linkedShare: 0, avgTier: 0 });
 }
 
+/** VIP store money and button activity. Sales count only delivered purchases. */
+export function storeStats({ guildId, start, end }) {
+  return safe(() => {
+    const db = getDb();
+    const sales =
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n, COALESCE(SUM(price), 0) AS revenue FROM vip_purchases WHERE guild_id = ? AND status = 'delivered' AND delivered_at >= ? AND delivered_at <= ?",
+        )
+        .get(guildId, start, end) ?? {};
+    const pending = num(db.prepare("SELECT COUNT(*) AS n FROM vip_purchases WHERE guild_id = ? AND status = 'pending'").get(guildId)?.n);
+    const expired = num(db.prepare("SELECT COUNT(*) AS n FROM vip_purchases WHERE guild_id = ? AND status = 'expired'").get(guildId)?.n);
+    const clicks = num(
+      db
+        .prepare(
+          "SELECT COALESCE(SUM(uses), 0) AS n FROM analytics_counters WHERE guild_id = ? AND module = 'Store' AND period = 'day' AND bucket >= ?",
+        )
+        .get(guildId, Math.floor(start / DAY) * DAY)?.n,
+    );
+    return { sales: num(sales.n), revenue: num(sales.revenue), pending, expired, clicks };
+  }, { sales: 0, revenue: 0, pending: 0, expired: 0, clicks: 0 });
+}
+
 export function economyStats({ guildId, start, end }) {
   return safe(() => {
     const db = getDb();
@@ -516,6 +539,7 @@ export function collectAnalytics({ guildId, timeframe = '7d', now = Date.now() }
   const tickets = ticketStats({ guildId, start: period.start });
   const engagement = engagementStats({ guildId, start: period.start });
   const economy = economyStats({ guildId, start: period.start, end: period.end });
+  const store = storeStats({ guildId, start: period.start, end: period.end });
   const licenses = licenseStats({ guildId, start: period.start, end: period.end });
   const revenue = licenceRevenue({ start: period.start, end: period.end });
   const prevEconomy = economyStats({ guildId, start: previous.start, end: previous.end });
@@ -576,6 +600,7 @@ export function collectAnalytics({ guildId, timeframe = '7d', now = Date.now() }
     tickets,
     engagement,
     economy,
+    store,
     licenses,
     revenue,
     primeHours: hours,
@@ -605,6 +630,11 @@ export function insightsFor(data) {
   }
   if (data.economy.spent > 0) {
     lines.push(`Players earned ${data.economy.earned.toLocaleString('en-US')} coins and spent ${data.economy.spent.toLocaleString('en-US')}.`);
+  }
+  if (data.store?.sales > 0) {
+    lines.push(`The VIP store sold ${data.store.sales} kit(s) for $${data.store.revenue.toLocaleString('en-US')}.`);
+  } else if (data.store?.pending > 0) {
+    lines.push(`${data.store.pending} VIP purchase(s) wait for staff delivery.`);
   }
   if (data.clans.idle > 0) {
     lines.push(`${data.clans.idle} linked player(s) are 48 hours or more without a login.`);

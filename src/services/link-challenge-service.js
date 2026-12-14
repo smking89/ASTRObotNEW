@@ -1,6 +1,7 @@
 import { Routes } from 'discord.js';
 import { deleteChallenge, listChallenges, startChallenge } from '../db/repositories/link-challenges.js';
 import { upsertLink } from '../db/repositories/links.js';
+import { applyLinkRolesFromClient } from './platform-role-service.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('link');
@@ -136,6 +137,16 @@ export async function completeLinkFromChat({ guildId, gamertag, message, client 
 
   deleteChallenge(guildId, challenge.user_id);
   log.info(`Chat link complete: ${challenge.gamertag} -> ${challenge.user_id} in ${guildId}.`);
+
+  // Linked + the console role. A missing role or a low bot role must not
+  // undo a link that already worked.
+  await applyLinkRolesFromClient({
+    client,
+    guildId,
+    userId: challenge.user_id,
+    platform: challenge.platform,
+    linked: true,
+  });
 
   // In-game confirmation, so the player sees the link worked without Discord.
   if (connection?.connected) {

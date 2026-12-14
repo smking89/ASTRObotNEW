@@ -20,6 +20,7 @@ export const MODULES = Object.freeze([
   'Onboarding',
   'Panels',
   'White-Label',
+  'Store',
 ]);
 
 /** @type {Map<string, {guildId: string, module: string, action: string, uses: number, users: Set<string>}>} */
@@ -135,7 +136,7 @@ export function pendingAnalyticsCount() {
   return buffer.size;
 }
 
-/** Command name → one of the eight modules. */
+/** Command name → one of the analytics modules. */
 const COMMAND_MODULES = Object.freeze({
   shop: 'Economy', market: 'Economy', coins: 'Economy', claim: 'Economy', kit: 'Economy', auction: 'Economy', referral: 'Economy', bounty: 'Economy', streak: 'Economy',
   play: 'Games', challenge: 'Games', jackpot: 'Games', blackjack: 'Games', dice: 'Games', slots: 'Games', crash: 'Games', roulette: 'Games', plinko: 'Games', mines: 'Games',
@@ -145,6 +146,7 @@ const COMMAND_MODULES = Object.freeze({
   link: 'Onboarding', onboarding: 'Onboarding', freeroles: 'Onboarding', verify: 'Onboarding', welcome: 'Onboarding',
   panels: 'Panels', 'deploy-panels': 'Panels', hub: 'Panels', embed: 'Panels', announcement: 'Panels', announcements: 'Panels', 
   'white-label': 'White-Label', brand: 'White-Label', templates: 'White-Label', template: 'White-Label',
+  'vip-store': 'Store',
 });
 
 export function moduleForCommand(name) {
@@ -155,6 +157,7 @@ export function moduleForComponent(handler) {
   const id = String(handler ?? '').toLowerCase();
   if (/^(lb|game|jackpot|bp|claim|shop|market|coin)/.test(id)) return 'Economy';
   if (/^(ticket|onboard|verify|welcome|link)/.test(id)) return 'Onboarding';
+  if (/^(vip-store|vip-buy)/.test(id)) return 'Store';
   if (/^(team|lfg|war)/.test(id)) return 'Teams';
   if (/^(poll|giveaway)/.test(id)) return 'Polls';
   if (/^(wipe|rcon|server|status)/.test(id)) return 'RCON';

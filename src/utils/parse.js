@@ -58,7 +58,7 @@ export function parseHexColor(value) {
 
 /**
  * Splits a whitespace separated argument string, preserving quoted segments.
- * Used by the admin console-style commands (/give, /dev ads).
+ * Used by the admin console-style commands (/give).
  */
 export function splitArguments(input) {
   const matches = String(input ?? '').matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g);

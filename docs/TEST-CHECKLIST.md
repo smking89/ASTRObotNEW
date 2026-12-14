@@ -101,6 +101,10 @@ The request expires after 5 minutes.
 | [ ] | Challenge expires `[RCON]` | Start a link, wait 5 minutes, then send the phrase | No link, challenge row removed by the sweeper | `sweepChallenges` |
 | [ ] | Name already linked `[DISCORD]` | A second Discord user links the same gamertag | Refused: already linked to another account | `src/db/repositories/links.js` |
 | [ ] | Relink | `/unlink`, then `/link` a new gamertag | Old link removed everywhere, phrase check again | `src/commands/unlink.js` |
+| [ ] | Steam code `[DISCORD]` | Run `/link platform:steam steamid:<id or link>` | Ephemeral card shows a code, the profile name and a **Verify Steam** button | `src/commands/link.js`, `src/services/steam-link-service.js` |
+| [ ] | Steam verify | Put the code in the Steam profile Summary, save, press **Verify Steam** | Link saved as `steam`, **Linked** + **Steam** roles applied; the reply names the Steam persona | `src/components/link.js` |
+| [ ] | Steam private profile | Use a private Steam profile | Refused with “Set your Steam profile to Public” | `fetchSteamProfile` |
+| [ ] | Steam carries over | Link Steam in server A, run `/link` with the same Steam id in server B | `Steam account carried over`, no second code | `src/commands/link.js` |
 | [ ] | Quick configure | `/quickset` | Panel shows wager range, jackpot, death penalty and five feature flags | `src/panels/quick-config.js` |
 | [ ] | Server preset | `/quickset` → **Competitive** | 18 settings written, wagers 250–500000, death penalty 25%, notice names the preset | `src/services/quick-config-service.js` |
 | [ ] | Game preset only | `/quickset` → **Games: Casual** | Wagers and jackpot change, death penalty stays as it was | same file |
@@ -116,12 +120,13 @@ The request expires after 5 minutes.
 | [ ] | Cancel an auction | Auction panel → pick a live auction → **Cancel**, type CANCEL | Coins returned to the high bidder, status `cancelled`, second cancel refused | `cancelAuction` |
 | [ ] | Custom zone syntax | `npm run rcon:listen -- --send 'zones.createcustomzone "probe" (500,100,500) 0 Sphere 2 0 0 0 0 0'` | `Successfully created zone`; delete it afterwards | Console docs |
 | [ ] | Dot-matrix sign (hidden) | Load `src/commands-disabled/sign` back, then `/sign create text:HI` | Console refuses after five nearby zones (`Max [5]`); no sign is saved | `src/services/zones/neon-signs.js` |
-| [ ] | Layered portal dome | `/dome create name:test x:500 y:100 z:500 radius:4 colors:#FFFFFF,#00FFFF,#0055FF dest_x:510 dest_y:100 dest_z:510` | Three shells, one chat message on the outer shell, `portals.json` row | `src/services/zones/portal-domes.js` |
+| [ ] | Layered portal dome | Stand at the centre, `/dome create name:test radius:4 colors:#FFFFFF,#00FFFF,#0055FF`; then stand at the arrival spot and press **Gather POS here** | Three shells, one chat message on the outer shell, `portals.json` row with a destination | `src/services/zones/portal-domes.js` |
 | [ ] | Dome delete | `/dome delete name:test` | All shells removed via `zones.deletecustomzone`, row removed | `deleteDome` |
 | [ ] | Box booth | Stand on a foundation, `/booth create name:q1 color:cyan width:1 depth:1 height:1` | One Box zone, bottom flush with the floor, `booths.json` row | `src/services/zones/box-booths.js` |
-| [ ] | Booth coord fallback | `/booth create name:q1 x:500 y:35 z:900` with no linked gamertag | Booth appears at those coordinates; no playerlist call needed | `src/commands/booth/create.js` |
+| [ ] | Booth position from button | `/booth create name:q1`, then stand elsewhere and press **Gather POS here** | The booth is created at your feet; the button makes the new spot the teleport target | `src/commands/booth/create.js` |
+| [ ] | Booth destination without coords | `/booth destination name:q1` | Panel shows **Gather POS here**; the press sets the target from your live position | `src/commands/booth/destination.js` |
 | [ ] | Booth nudge | `/booth nudge name:q1 x:0.1 yaw:1` | Zone moves 0.1 m and turns 1°, saved values update | `nudgeBoxBooth` |
-| [ ] | Booth entry | Walk into a booth with `action:queue` | Player appears in `/booth list`; leave message removes them. A marker typed away from the box is ignored | `handleBoothEntry` |
+| [ ] | Booth entry | Walk into a booth with `action:queue` | Chat shows `Welcome to q1`; the player appears in `/booth list`; walking out shows `You left q1` and removes them. No action when nobody is inside | `handleBoothEntry` |
 | [ ] | Booth teleport | Booth with `action:teleport data:x,y,z` | Player is moved with `global.teleportpos (x,y,z) "name"` | `[BOOTH:name]` handler |
 | [ ] | Booth diagnose | `/dev booth name:q1` | Each check shows ✅; a moved or missing zone shows ❌ with the console value; recent marker lines appear | `src/commands/dev/booth.js` |
 | [ ] | Booth delete | `/booth delete name:q1` | Zone removed, `booths.json` row gone, no leftover zone | `deleteBoxBooth` |
@@ -143,6 +148,41 @@ The request expires after 5 minutes.
 | [ ] | Quick setup | `/shop-panel` → quick setup preview | Draft catalogue, no duplicate products | `src/services/shop-quick-setup.js` |
 | [ ] | Minted shop | `/shop-mint` | Supply and burn applied, transaction row written | `src/components/mint-panel.js` |
 | [ ] | Item command template | Change `shop.itemCommand` in `/config` | Raw frame uses your template with `{user}`, `{shortname}`, `{quantity}` | `src/services/rust-items.js` |
+
+## 5b. VIP store, purchase tickets and link roles `[DISCORD]`
+
+| Done | Feature | Action | Expected result | If it fails |
+| --- | --- | --- | --- | --- |
+| [ ] | Store card | `/vip-store` → **Add kit**, **Price & stock** (discount, stock, role days, bundle), **Post store** | Card shows the discounted price, stock, bundle, role length and **I paid**; Cash App link has the exact amount | `src/services/vip-store-service.js` |
+| [ ] | Sold out | Set stock to 1, deliver one purchase, press **Post store** | Card shows **Sold out** with no buttons; with **Hide sold-out kits** on, the card is removed | `src/components/vip-store.js` |
+| [ ] | Move kit | **Move kit** from 1 to 3 | Cards are posted again in the new order | `deployVipStore({ fresh: true })` |
+| [ ] | Purchase ticket | Press **I paid**, then attach a receipt image | Private ticket under the support category, purchase row `pending`, staff are pinged, no image link field | `openPurchaseTicket` |
+| [ ] | Double press | Press **I paid** twice | Same ticket link, no second purchase row | `pendingPurchase` |
+| [ ] | Delivered | Staff press **Delivered** | Role added, stock drops by one, purchase `delivered`, revenue rises in the log and analytics | `deliverPurchase` |
+| [ ] | Role timer | Set role days to 1, deliver, move the clock forward | DM reminder inside 3 days, role removed at the end, status `expired` | `tickVipPurchases` |
+| [ ] | Close ticket | Press **Close ticket** before delivery | Status `cancelled`, buyer loses access, a new **I paid** opens a fresh ticket | `closePurchase` |
+| [ ] | Store analytics | `/analytics` → **Economy & Kits** | VIP store revenue, sales, clicks and pending tickets match the log | `storeStats` |
+| [ ] | Refund | Deliver a purchase, press **Refund**, then **Yes, refund** | Role removed, stock back up, status **refunded**, revenue drops | `refundPurchase` |
+| [ ] | Gift a kit | Press **Gift this kit**, choose a member, pay and deliver | Ticket shows the gift recipient; the role goes to that member | `openPurchaseTicket({ giftTo })` |
+| [ ] | Coupons | Add `SAVE20` at 20%, press **Coupon code** on a paid kit, deliver it | Ticket price is 20% lower; the use count rises only on delivery | `src/db/repositories/vip-coupons.js` |
+| [ ] | Scheduled restock | Set 1 hour and 5 units, sell the kit out, wait for the job | Stock returns to 5 and the card updates | `tickVipRestocks` |
+| [ ] | Server name and trial | `/server-name name:Astro 3X`, then `/dev plan trial guild:Astro 3X days:7` | The trial applies to that server and the reply shows its name | `src/commands/server-name.js` |
+| [ ] | Custom role icon | Set an icon on the Xbox role, run `/link-roles` | The custom icon stays; `refresh-icons:true` replaces it | `ensurePlatformRoles` |
+| [ ] | Footer favicon | Set a favicon and a different wordmark in `/white-label`, run any command | The embed footer shows the favicon | `src/ui/embeds.js` |
+| [ ] | No ad system | Open `/dev` | No `ads` subcommand is listed | `src/commands/dev/` |
+| [ ] | Link roles | `/link-roles` | Five roles exist and are applied; Xbox, PlayStation and Steam have icons at boost tier 2 | `src/services/platform-role-service.js` |
+| [ ] | Link and unlink roles | `/link` a gamertag, then `/unlink` | **Linked** + console role after the link; **Unlinked** after the unlink | `completeLinkFromChat`, `src/commands/unlink.js` |
+| [ ] | Low boost fallback | Run `/link-roles` on a server below boost tier 2 | Roles are created without icons and are still assigned | `ensurePlatformRoles` |
+| [ ] | Real logos | Run `/link-roles` on a boosted server | Xbox, PlayStation and Steam roles show the real logo art on the brand colours | `assets/icons/xbox-mark.png`, `assets/icons/playstation-mark.png`, `assets/icons/steam-mark.png` |
+| [ ] | Free kit | Set a kit price to 0, press **Post store**, press **Claim free kit** | Role and timer start at once, stock drops, purchase is logged for $0, no ticket | `claimFreeItem` |
+| [ ] | Store check | Press **Check store** with one kit role deleted | The report names the kit, the missing role and the fix | `src/components/vip-store.js` |
+| [ ] | Trial button | On a Basic server with no trial, `/plan` → **Start 14-day Pro trial** | Pro turns on, the button disappears, the trial is logged | `startProTrial` |
+| [ ] | White-label | `/white-label brand-name:MyNet brand-color:#123456` with the database busy | Branding saves even if the backup fails, and the reply says so; new embeds use the name and colour | `src/commands/white-label.js` |
+| [ ] | Welcome card | Enable the card, join with a test account | 1100×500 PNG sent as a raw attachment: avatar, name, member pill, inviter, logo slot and the **Powered by AstroBot** bar | `src/services/welcome-card-service.js` |
+| [ ] | Card uploads | `/welcome-card background:<image> logo:<image>` | Background is cropped to 1100×500; a transparent logo fits 120×120; the slot is empty with no logo | `src/commands/welcome-card.js` |
+| [ ] | Invite tracking | Create an invite, join with it, run `/invites` | The join is credited to the inviter, `/invites` shows it, and the card shows the inviter | `src/services/invite-service.js` |
+| [ ] | Join challenge | Enable Borderwall and join | Code image and **Enter code** button; a correct code grants the role; three wrong codes count | `buildChallengeImage`, `src/components/onboarding.js` |
+| [ ] | Steam role | `/link-roles` | Five roles exist; the Steam role uses the Steam logo at boost tier 2 | `assets/icons/steam-mark.png` |
 
 ## 6. Games and wagers `[DISCORD]`
 
@@ -249,7 +289,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | `/dev membership` `[DISCORD]` | `/dev membership grant user:@x tier:pro` then `/dev membership revoke user:@x` | Membership set then removed | `src/commands/dev/membership/` |
 | [ ] | `/dev license list` `[DISCORD]` | `/dev license list user:@x` | That account's licenses, not an error | `src/commands/dev/license/list.js` |
 | [ ] | Plan limits | Try a second RCON server on Basic | Blocked with the plan limit message | `src/services/plan-service.js` |
-| [ ] | Checkout | `/checkout` | Plans, current plan and trial state | `src/panels/checkout.js` |
+| [ ] | Feature switches | `/feature-switches` | Every switch shows On or Off, a choice flips it for this server | `src/panels/feature-switches.js` |
 | [ ] | Tip4Serv webhook | Send a signed test payload | HMAC checked, transaction deduplicated, reward delivered | `src/services/tip4serv-service.js` |
 | [ ] | Bad signature | Send a payload with a wrong signature | 401, nothing delivered | same file |
 

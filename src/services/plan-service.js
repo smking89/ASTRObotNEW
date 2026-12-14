@@ -78,6 +78,23 @@ export function startProTrial({ guildId, actorId = null } = {}) {
   return guildPlan(guildId);
 }
 
+/** Developer restore: reset the trial ledger and put the server back on Pro. */
+export function restoreProTrial({ guildId, days = TRIAL_DAYS, actorId = null } = {}) {
+  if (!getGuild(guildId)) throw new ValidationError('That server is not registered.');
+  const startedAt = Date.now();
+  const length = Math.max(1, Math.min(3650, Math.trunc(Number(days) || TRIAL_DAYS)));
+  const endsAt = startedAt + length * DAY_MS;
+  setGuildPlan(guildId, 'pro', { expiresAt: endsAt, source: 'trial' });
+  getDb()
+    .prepare(
+      `INSERT INTO plan_trials (guild_id, started_at, ends_at, actor_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT(guild_id) DO UPDATE SET
+         started_at = excluded.started_at, ends_at = excluded.ends_at, actor_id = excluded.actor_id`,
+    )
+    .run(guildId, startedAt, endsAt, actorId);
+  return guildPlan(guildId);
+}
+
 /**
  * Applies a paid plan and records the buyer so Max can be shared across their
  * guilds. Seat checks happen when an admin attaches a guild, not here: a paid
@@ -139,7 +156,7 @@ export function seatSummary(userId) {
 export function attachGuildSeat({ guildId, userId }) {
   const summary = seatSummary(userId);
   if (!summary.active || !summary.tier || summary.tier === 'basic') {
-    throw new ValidationError('You have no active Pro or Max subscription. Start a trial or buy a plan from /checkout.');
+    throw new ValidationError('You have no active Pro or Max subscription. Ask staff for a plan.');
   }
 
   const guild = getGuild(guildId);

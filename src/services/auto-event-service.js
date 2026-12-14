@@ -213,6 +213,45 @@ function lastDueSlot(config, now) {
   return at > now ? at - WEEK_MS : at;
 }
 
+/**
+ * Starts one kill race on demand, for staff who want an event now instead of
+ * waiting for the weekly slot. The same one-open-event rule applies.
+ */
+export async function startManualAutoEvent({
+  guildId,
+  channelId = null,
+  prize = 0,
+  minutes = 60,
+  client = null,
+  now = Date.now(),
+} = {}) {
+  if (!planHasFeature(guildId, 'autoEvents')) {
+    throw new ValidationError('Kill races are a Pro or Max feature. This server is on Basic.');
+  }
+
+  const config = getGuildSettings(guildId).events ?? {};
+  const targetId = channelId ?? config.autoChannelId ?? config.eventChannelId ?? null;
+  if (!targetId) {
+    throw new ValidationError('Choose a channel, or set the kill race channel in the server configuration.');
+  }
+
+  const open = getDb()
+    .prepare("SELECT 1 AS found FROM auto_events WHERE guild_id = ? AND status IN ('open', 'closing') LIMIT 1")
+    .get(String(guildId));
+  if (open) throw new ValidationError('A kill race is already open in this server. Wait for it to end.');
+
+  const event = createAutoEvent({
+    guildId,
+    channelId: targetId,
+    prize,
+    now,
+    joinMinutes: 10,
+    minutes: Math.min(720, Math.max(5, Number(minutes) || 60)),
+  });
+  await postJoinCard(client, event);
+  return event;
+}
+
 /** Starts the weekly event for every guild that is due. */
 export async function createDueAutoEvents({ client = null, now = Date.now() } = {}) {
   let created = 0;
