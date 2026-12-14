@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../core/logger.js';
@@ -855,7 +856,36 @@ export async function snapBoxBooth({ guildId, connection, boothName }) {
 // restart rebuilds the list from the next enter message.
 
 const occupancy = new Map();
+// Kit grants survive a restart: a restart must not hand out the same kit again.
 const kitGrants = new Map();
+let kitGrantsLoaded = false;
+
+function kitGrantsFile() {
+  if (process.env.BOOTH_KITS_FILE) return path.resolve(process.env.BOOTH_KITS_FILE);
+  return path.join(path.dirname(path.resolve(env.databasePath)), 'booth-kits.json');
+}
+
+function loadKitGrants() {
+  if (kitGrantsLoaded) return;
+  kitGrantsLoaded = true;
+  try {
+    const rows = JSON.parse(fs.readFileSync(kitGrantsFile(), 'utf8'))?.grants ?? {};
+    const cutoff = Date.now() - KIT_GRANT_COOLDOWN_MS;
+    for (const [key, at] of Object.entries(rows)) {
+      if (Number(at) > cutoff) kitGrants.set(key, Number(at));
+    }
+  } catch {
+    // No file yet: nothing to remember.
+  }
+}
+
+function saveKitGrants() {
+  try {
+    fs.writeFileSync(kitGrantsFile(), JSON.stringify({ grants: Object.fromEntries(kitGrants) }));
+  } catch (error) {
+    log.warn('Could not save booth kit grants', error);
+  }
+}
 /**
  * Players just sent into a booth must not trigger its teleport again, or the
  * return box would bounce them straight back out. Key: guild:booth:gamertag.
@@ -889,8 +919,12 @@ export const KIT_GRANT_COOLDOWN_MS = 10 * 60_000;
 
 const occupancyKey = (guildId, boothName) => `${guildId}:${String(boothName).toLowerCase()}`;
 
-/** Point-in-box test in the booth's own rotated frame. */
-export function pointInBooth(booth, position, margin = 1) {
+/**
+ * Point-in-box test in the booth's own rotated frame. The side margin is small:
+ * a player on the step outside the booth must not count as inside. The floor
+ * margin is wide, because the feet sit above or below the box centre.
+ */
+export function pointInBooth(booth, position, margin = 0.3) {
   if (!booth || !position) return false;
   const radians = (-Number(booth.yaw) || 0) * (Math.PI / 180);
   const dx = Number(position.x) - Number(booth.x);
@@ -901,7 +935,7 @@ export function pointInBooth(booth, position, margin = 1) {
   return (
     Math.abs(localX) <= Number(booth.sizeX) / 2 + margin &&
     Math.abs(localZ) <= Number(booth.sizeZ) / 2 + margin &&
-    Math.abs(localY) <= Number(booth.sizeY) / 2 + margin
+    Math.abs(localY) <= Number(booth.sizeY) / 2 + Math.max(margin, 1)
   );
 }
 
@@ -1052,6 +1086,7 @@ async function runBoothAction({ guildId, connection, booth, gamertag }) {
   if (!kitName) return { action: teleported ? 'teleported' : 'queued' };
 
   const key = `${occupancyKey(guildId, booth.name)}:${String(gamertag).toLowerCase()}`;
+  loadKitGrants();
   if (Date.now() - Number(kitGrants.get(key) ?? 0) < KIT_GRANT_COOLDOWN_MS) {
     return { action: teleported ? 'teleported' : 'kit-cooldown' };
   }
@@ -1068,6 +1103,7 @@ async function runBoothAction({ guildId, connection, booth, gamertag }) {
 
   const delivered = await provideKit({ guildId, userId: link.user_id, kit: { ...kit, price: 0 }, gamertag, connection });
   kitGrants.set(key, Date.now());
+  saveKitGrants();
   const action = delivered?.delivered ? 'kit-granted' : delivered?.queued ? 'kit-queued' : 'kit-refused';
   return { action: teleported ? `${action}+teleported` : action };
 }

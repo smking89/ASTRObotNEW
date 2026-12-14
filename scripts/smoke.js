@@ -5414,6 +5414,12 @@ async function main() {
     'booth point test accepts inside and rejects outside',
     pointInBooth(boothBox, { x: 0, y: 3, z: 0 }) && !pointInBooth(boothBox, { x: 9, y: 3, z: 0 }),
   );
+  ok(
+    'booth point test rejects a player on the step outside',
+    !pointInBooth(boothBox, { x: 2.2, y: 3, z: 0 }) &&
+      !pointInBooth(boothBox, { x: 0, y: 3, z: -2.2 }) &&
+      pointInBooth(boothBox, { x: 1.6, y: 3.4, z: 0 }),
+  );
   const boothPlan = buildBoothCommands({ boothName: 'q1', playerX: 500, playerY: 35, playerZ: 900, color: '#00FFFF', actionType: 'queue' });
   ok(
     'booth plan is a Box with clean chat lines and no marker',
