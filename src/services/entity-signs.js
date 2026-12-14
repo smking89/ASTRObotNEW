@@ -399,23 +399,53 @@ export async function protectSign({ guildId, connection, row }) {
 }
 
 /**
- * Spawns one saved sign again. Dots that are still alive are removed first, so
- * a rebuild never leaves a second copy behind with ids nobody saved.
+ * Puts a new dot set in the world and takes the old one down. A refused spawn
+ * leaves the old sign alone. A dot that refuses to die stays saved, so
+ * `/sign remove` can still find it. `/sign edit` and `/sign rebuild` share this.
  */
-export async function rebuildSignRow({ connection, row, now = () => Date.now() }) {
+export async function swapSignDots({ connection, row, plan, extra = {}, now = () => Date.now() }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
-  if (!Array.isArray(row?.pixels) || row.pixels.length === 0) {
+  if (!Array.isArray(plan?.pixels) || plan.pixels.length === 0) {
     throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
   }
 
-  const old = await removeSignEntities({ connection, ids: Array.isArray(row.ids) ? row.ids : [] });
-  const result = await spawnEntitySign({ connection, shortname: row.shortname, plan: { pixels: row.pixels } });
-  if (result.spawned === 0) {
+  const spawned = await spawnEntitySign({ connection, shortname: row.shortname, plan });
+  // All or nothing: one refused dot would leave a sign with a hole and no way
+  // back, so the new dots go down and the old sign stays.
+  if (spawned.spawned === 0 || spawned.failed > 0) {
+    if (spawned.ids.length > 0) await removeSignEntities({ connection, ids: spawned.ids }).catch(() => null);
     throw new ValidationError(
-      `The server refused the sign${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`,
+      `The server refused ${spawned.failed || plan.pixels.length} dot(s)${spawned.firstError ? `: ${spawned.firstError.slice(0, 200)}` : '.'} The old sign is still in the world.`,
     );
   }
-  await updateEntitySign({ guildId: row.guildId, name: row.name, patch: { ids: result.ids, rebuiltAt: now() } });
+
+  const old = await removeSignEntities({ connection, ids: Array.isArray(row.ids) ? row.ids : [] });
+  const updated = await updateEntitySign({
+    guildId: row.guildId,
+    name: row.name,
+    patch: {
+      text: plan.text ?? row.text,
+      ids: [...spawned.ids, ...old.remaining],
+      pixels: plan.pixels,
+      spacing: plan.spacing ?? row.spacing,
+      flip: plan.flip ?? row.flip,
+      rotate: plan.rotate ?? row.rotate,
+      rebuiltAt: now(),
+      ...extra,
+    },
+  });
+  // A second staff member can remove the row mid-swap. Take the new dots down
+  // rather than leave entities with no saved row.
+  if (!updated) {
+    await removeSignEntities({ connection, ids: spawned.ids }).catch(() => null);
+    throw new ValidationError('The saved sign was removed while it was changing. The new dots are gone too.');
+  }
+  return { ...spawned, removed: old.removed, remaining: old.remaining, row: updated };
+}
+
+/** Spawns one saved sign again. Old dots go down first, so no second copy stays. */
+export async function rebuildSignRow({ connection, row, now = () => Date.now() }) {
+  const result = await swapSignDots({ connection, row, plan: { pixels: row.pixels }, now });
 
   // A restart clears zones too, so a protected sign needs its box again.
   let protectError = null;
@@ -427,7 +457,7 @@ export async function rebuildSignRow({ connection, row, now = () => Date.now() }
       log.warn(`Sign ${row.name} is back, but its protect box is not: ${error.message}`);
     }
   }
-  return { ...result, removed: old.removed, protectError };
+  return { ...result, protectError };
 }
 
 /** Spawns every saved sign again after a server start, up to `limit` signs. */

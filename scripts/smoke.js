@@ -6195,6 +6195,92 @@ async function main() {
     })(),
   );
   ok(
+    'one helper swaps the dots and keeps a dot that would not die',
+    (() => {
+      const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-swap-'));
+      const service = new URL('../src/services/entity-signs.js', import.meta.url).href;
+      const database = new URL('../src/db/index.js', import.meta.url).href;
+      const script = `
+        const { initDatabase } = await import(${JSON.stringify(database)});
+        initDatabase();
+        const { saveEntitySign, listEntitySigns, swapSignDots } = await import(${JSON.stringify(service)});
+        await saveEntitySign({ guildId: 'g1', name: 'test', text: 'I', shortname: 'stone-ore', spacing: 2, x: 0, y: 0, z: 0, ids: ['111'], pixels: [{ x: 1, y: 2, z: 3 }] });
+        const [row] = await listEntitySigns({ guildId: 'g1' });
+        const conn = { guildId: 'g1', connected: true, request: async (cmd) => {
+          if (cmd.startsWith('entity.spawn')) return 'server spawned stone-ore[900002] at (1, 2, 3)';
+          if (cmd.startsWith('entid kill')) return 'Entity not found';
+          return '';
+        } };
+        const result = await swapSignDots({ connection: conn, row, plan: { text: 'HI', pixels: [{ x: 1, y: 2, z: 3 }], spacing: 2, flip: false, rotate: 0 } });
+        console.log(JSON.stringify({ spawned: result.spawned, removed: result.removed, ids: result.row.ids, text: result.row.text }));
+        process.exit(result.spawned === 1 && result.removed === 0 && result.row.ids.includes('111') && result.row.text === 'HI' ? 0 : 1);
+      `;
+      try {
+        const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+          env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+          cwd: process.cwd(),
+          encoding: 'utf8',
+          timeout: 30_000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        return out.trim().endsWith('{"spawned":1,"removed":0,"ids":["900002","111"],"text":"HI"}');
+      } catch {
+        return false;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    })(),
+  );
+  ok(
+    'a half-built sign does not replace the old one',
+    (() => {
+      const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-swap-fail-'));
+      const service = new URL('../src/services/entity-signs.js', import.meta.url).href;
+      const database = new URL('../src/db/index.js', import.meta.url).href;
+      const script = `
+        const { initDatabase } = await import(${JSON.stringify(database)});
+        initDatabase();
+        const { saveEntitySign, listEntitySigns, swapSignDots } = await import(${JSON.stringify(service)});
+        await saveEntitySign({ guildId: 'g1', name: 'test', text: 'I', shortname: 'stone-ore', spacing: 2, x: 0, y: 0, z: 0, ids: ['111'], pixels: [{ x: 1, y: 2, z: 3 }] });
+        const [row] = await listEntitySigns({ guildId: 'g1' });
+        const calls = [];
+        let spawned = 0;
+        const conn = { guildId: 'g1', connected: true, request: async (cmd) => {
+          calls.push(cmd);
+          if (cmd.startsWith('entity.spawn')) {
+            spawned += 1;
+            return spawned === 1 ? 'server spawned stone-ore[900004] at (1, 2, 3)' : 'Unknown entity - could be:';
+          }
+          return '';
+        } };
+        let error = null;
+        try {
+          await swapSignDots({ connection: conn, row, plan: { text: 'HI', pixels: [{ x: 1, y: 2, z: 3 }, { x: 2, y: 2, z: 3 }], spacing: 2 } });
+        } catch (caught) {
+          error = caught.message;
+        }
+        const [after] = await listEntitySigns({ guildId: 'g1' });
+        const killed = (id) => calls.some((cmd) => cmd.startsWith('entid kill') && cmd.endsWith(id));
+        console.log(JSON.stringify({ error: Boolean(error), ids: after.ids, pixels: after.pixels.length, oldKilled: killed('111'), newKilled: killed('900004') }));
+        process.exit(error && after.ids.includes('111') && after.pixels.length === 1 && !killed('111') && killed('900004') ? 0 : 1);
+      `;
+      try {
+        const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+          env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+          cwd: process.cwd(),
+          encoding: 'utf8',
+          timeout: 30_000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        return out.trim().endsWith('{"error":true,"ids":["111"],"pixels":1,"oldKilled":false,"newKilled":true}');
+      } catch {
+        return false;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    })(),
+  );
+  ok(
     'a sign edit keeps the place and the direction',
     (() => {
       const row = { x: 100, y: 20, z: 50, yaw: 90, spacing: 2, flip: true, rotate: 0 };

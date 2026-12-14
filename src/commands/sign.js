@@ -11,6 +11,7 @@ import {
   listEntitySigns,
   protectSign,
   rebuildSignRow,
+  swapSignDots,
   renderSignPreview,
   removeSignEntities,
   restoreEntitySign,
@@ -159,27 +160,9 @@ export default {
         flip: ctx.option('flip') ?? undefined,
         rotate: ctx.option('rotate') != null ? Number(ctx.option('rotate')) : undefined,
       });
-      const result = await spawnEntitySign({ connection, shortname: row.shortname, plan });
-      if (result.spawned === 0) {
-        throw new ValidationError(`The server refused the new text${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`);
-      }
-
-      const old = await removeSignEntities({ connection, ids: row.ids });
-      let updated = await updateEntitySign({
-        guildId: ctx.guildId,
-        name: row.name,
-        patch: {
-          text: plan.text,
-          // Any old dot the console did not kill stays saved, so `/sign remove`
-          // can still find it.
-          ids: [...result.ids, ...old.remaining],
-          pixels: plan.pixels,
-          spacing: plan.spacing,
-          flip: plan.flip,
-          rotate: plan.rotate,
-          editedAt: Date.now(),
-        },
-      });
+      // One helper owns the swap for an edit and for a rebuild.
+      const result = await swapSignDots({ connection, row, plan, extra: { editedAt: Date.now() } });
+      let updated = result.row;
 
       let protectNote = null;
       if (updated?.protect) {
@@ -188,7 +171,9 @@ export default {
           updated = (await updateEntitySign({ guildId: ctx.guildId, name: updated.name, patch: { protect } })) ?? updated;
           protectNote = `Box zone \`${protect.name}\` is now ${protect.size.x}×${protect.size.y}×${protect.size.z} m.`;
         } catch (error) {
-          protectNote = `The Box zone did not change: ${error.message.slice(0, 160)}`;
+          // ensureProtectBox removes the old zone before it makes the new one, so
+          // a refusal means no zone at all.
+          protectNote = `The Box zone is gone and the sign has no protection: ${error.message.slice(0, 160)} Put one back with \`/protect\`.`;
         }
       }
 
@@ -197,7 +182,8 @@ export default {
           buildEmbed({
             title: `Sign edited: ${plan.text}`,
             description: [
-              `${result.spawned} new dot(s), ${old.removed} old dot(s) removed.`,
+              `${result.spawned} new dot(s), ${result.removed} old dot(s) removed.`,
+              `New size about ${Math.round(plan.columns * plan.spacing)} × ${Math.round(plan.rows * plan.spacing)} m.`,
               result.failed ? `${result.failed} new dot(s) failed. The sign has gaps.` : null,
               `Name stays \`${row.name}\` · position (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)}).`,
               protectNote,

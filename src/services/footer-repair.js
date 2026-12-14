@@ -52,17 +52,18 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
  * is true, moves a visible footer note into the hidden part. Read-only when
  * `apply` is false.
  */
-export async function repairGuildFooters({ guild, apply = false, limit = 50, maxEdits = 150, delayMs = 300 } = {}) {
+export async function repairGuildFooters({ guild, channel = null, apply = false, limit = 50, maxEdits = 150, delayMs = 300 } = {}) {
   const botId = guild?.members?.me?.id ?? guild?.client?.user?.id ?? null;
   const result = { scanned: 0, found: 0, edited: 0, failed: 0, samples: [] };
   // Without a known bot id, every post looks owned. Stay read-only instead.
   if (!botId) return result;
 
-  for (const channel of guild?.channels?.cache?.values?.() ?? []) {
-    if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== 'function') continue;
-    if (channel.isThread?.()) continue;
+  const channels = channel ? [channel] : [...(guild?.channels?.cache?.values?.() ?? [])];
+  for (const target of channels) {
+    if (!target?.isTextBased?.() || typeof target.messages?.fetch !== 'function') continue;
+    if (target.isThread?.()) continue;
 
-    const messages = await channel.messages.fetch({ limit }).catch(() => null);
+    const messages = await target.messages.fetch({ limit }).catch(() => null);
     for (const message of messages?.values?.() ?? []) {
       if (!message.author?.id || message.author.id !== botId) continue;
       const embed = message.embeds?.[0];
@@ -73,7 +74,7 @@ export async function repairGuildFooters({ guild, apply = false, limit = 50, max
       if (!next) continue;
       result.found += 1;
       if (result.samples.length < 10) {
-        result.samples.push(`#${channel.name ?? channel.id}: ${visibleFooter(embed.footer.text).slice(0, 90)}`);
+        result.samples.push(`#${target.name ?? target.id}: ${visibleFooter(embed.footer.text).slice(0, 90)}`);
       }
       if (!apply || result.edited >= maxEdits) continue;
 

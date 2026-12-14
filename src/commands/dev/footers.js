@@ -9,9 +9,13 @@ export default {
   description: 'Developer: clean old footers on the bot posts in this server.',
   access: 'developer',
   configure(builder) {
-    builder.addBooleanOption((option) =>
-      option.setName('dry_run').setDescription('Only count the posts that need a fix. Change nothing.').setRequired(false),
-    );
+    builder
+      .addBooleanOption((option) =>
+        option.setName('dry_run').setDescription('Only count the posts that need a fix. Change nothing.').setRequired(false),
+      )
+      .addChannelOption((option) =>
+        option.setName('channel').setDescription('Clean only this channel. Default: every text channel.').setRequired(false),
+      );
   },
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
@@ -19,7 +23,16 @@ export default {
     const guild = ctx.guild ?? ctx.client?.guilds?.cache?.get(ctx.guildId) ?? null;
     if (!guild) throw new Error('Run this command inside a server.');
 
-    const result = await repairGuildFooters({ guild, apply: !dryRun });
+    const channelId = ctx.option('channel');
+    const channel = channelId
+      ? (guild.channels?.cache?.get?.(channelId) ?? (await guild.channels?.fetch?.(channelId).catch(() => null)))
+      : null;
+    if (channelId && !channel) throw new Error('I could not open that channel.');
+    if (channel && (!channel.isTextBased?.() || channel.isThread?.())) {
+      throw new Error('Pick a text channel. A thread or a voice channel has no post to clean.');
+    }
+
+    const result = await repairGuildFooters({ guild, channel, apply: !dryRun });
 
     await ctx.edit({
       embeds: [
