@@ -37,6 +37,8 @@ import {
   renderSignPreview,
 } from '../src/services/entity-signs.js';
 import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
+import { repairFooterText, visibleFooter } from '../src/services/footer-repair.js';
+import { vipItemIdFromFooter } from '../src/services/vip-store-service.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -6187,6 +6189,37 @@ async function main() {
         !footer.slice(0, getCopyright().length).includes('preview') &&
         footerHas('AstroBot preview · shop', 'preview') &&
         !footerHas(getCopyright(), 'preview')
+      );
+    })(),
+  );
+  ok(
+    'old bot posts are still found by their footer note',
+    (() => {
+      const copyright = getCopyright();
+      const old = (marker) => `${marker} · ${copyright}`;
+      return (
+        footerHas(old('AstroBot board · competitions'), 'AstroBot board · competitions') &&
+        footerStarts(old('AstroBot preview · shop'), 'AstroBot preview · shop') &&
+        footerStarts(old('AstroBot update · 2026-12-14'), 'AstroBot update · ') &&
+        footerHas(old('AstroBot leaderboard · kills'), 'AstroBot leaderboard · kills') &&
+        footerHas(old('AstroBot support · tickets'), 'AstroBot support · tickets') &&
+        vipItemIdFromFooter(old('AstroBot · vip store · paid-kit')) === 'paid-kit'
+      );
+    })(),
+  );
+  ok(
+    'an old visible footer note moves into the hidden part',
+    (() => {
+      const copyright = getCopyright();
+      const panel = repairFooterText(`AstroBot preview · shop · ${copyright}`);
+      const store = repairFooterText(`AstroBot · vip store · paid-kit · ${copyright}`);
+      return (
+        visibleFooter(panel) === copyright &&
+        footerStarts(panel, 'AstroBot preview · shop') &&
+        visibleFooter(store) === copyright &&
+        vipItemIdFromFooter(store) === 'paid-kit' &&
+        repairFooterText('KOBA GAMES') === null &&
+        repairFooterText(copyright) === null
       );
     })(),
   );
