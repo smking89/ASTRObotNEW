@@ -2550,6 +2550,66 @@ async function main() {
     );
   });
 
+  await okAsync('zones match a point and a safe zone can be removed', async () => {
+    const { addZone, removeZone, safeZoneAt, zonesAt } = await import('../src/services/zone-service.js');
+    const guildId = `${GUILD}w1`;
+    const circle = addZone({ guildId, name: 'Spawn', mode: 'safe', shape: { type: 'circle', x: 100, z: 100, radius: 50 } });
+    const inside = zonesAt(guildId, { x: 120, z: 110 }).length === 1;
+    const outside = zonesAt(guildId, { x: 500, z: 500 }).length === 0;
+    const safe = safeZoneAt(guildId, { x: 100, z: 100 })?.id === circle.id;
+    const polygon = addZone({
+      guildId,
+      name: 'Monument',
+      mode: 'pvp',
+      shape: { type: 'polygon', points: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }] },
+    });
+    const inPolygon = zonesAt(guildId, { x: 5, z: 5 }).length === 1;
+    const removed = removeZone(guildId, circle.id) && zonesAt(guildId, { x: 100, z: 100 }).length === 0;
+    const stillPolygon = zonesAt(guildId, { x: 5, z: 5 }).some((zone) => zone.id === polygon.id);
+
+    return inside && outside && safe && inPolygon && removed && stillPolygon;
+  });
+
+  await okAsync('an auto event pays the top killer and writes a competition win', async () => {
+    const { createAutoEvent, getAutoEvent, joinAutoEvent, recordAutoEventKill, tickAutoEvents } = await import(
+      '../src/services/auto-event-service.js'
+    );
+    const { getAccount } = await import('../src/db/repositories/players.js');
+    const { PLAN_CATALOG } = await import('../src/config/plans.js');
+    const guildId = `${GUILD}w2`;
+    const event = createAutoEvent({ guildId, prize: 500, joinMinutes: 1, minutes: 1 });
+    const loserId = `${GUILD}w3`;
+    const winnerId = `${GUILD}w4`;
+
+    joinAutoEvent({ eventId: event.id, userId: winnerId });
+    joinAutoEvent({ eventId: event.id, userId: loserId });
+    recordAutoEventKill(guildId, winnerId);
+    recordAutoEventKill(guildId, winnerId);
+    recordAutoEventKill(guildId, loserId);
+    const stranger = recordAutoEventKill(guildId, `${GUILD}w5`);
+
+    const closed = await tickAutoEvents({ client: null, now: Number(event.ends_at) + 1_000 });
+    const stored = getAutoEvent(event.id);
+    const winner = getAccount(guildId, winnerId);
+    const again = await tickAutoEvents({ client: null, now: Number(event.ends_at) + 5_000 });
+    const planOk =
+      PLAN_CATALOG.basic.features.autoEvents === false &&
+      PLAN_CATALOG.basic.features.zones === false &&
+      PLAN_CATALOG.pro.features.autoEvents === true &&
+      PLAN_CATALOG.pro.features.zones === true &&
+      PLAN_CATALOG.max.features.zones === true;
+
+    return (
+      closed === 1 &&
+      stored.status === 'done' &&
+      stored.winner_id === winnerId &&
+      stranger === null &&
+      Number(winner.competition_wins) >= 1 &&
+      again === 0 &&
+      planOk
+    );
+  });
+
   await okAsync('the competition card lists the players with wins', async () => {
     const { refreshCompetitionBoards } = await import('../src/services/competition-feed.js');
     const { addPlayerStat } = await import('../src/db/repositories/players.js');

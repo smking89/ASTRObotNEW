@@ -10,6 +10,8 @@ import { awardXp } from '../progression-service.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../../db/repositories/players.js';
 import { isNpc } from './parser.js';
 import { scoreWarKill } from '../../db/repositories/teams.js';
+import { safeZoneAt } from '../zone-service.js';
+import { recordAutoEventKill } from '../auto-event-service.js';
 import { isStaffMember } from '../staff-service.js';
 import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
@@ -167,8 +169,14 @@ export class TelemetryRouter {
       recordPveDeath(event.guildId, victim.userId);
     }
 
-    // The war score follows the kill itself, not the killfeed display settings.
-    if (!event.npc) scoreWarKill(killer?.teamId, victim?.teamId);
+    // War score and auto event kills follow the kill itself, not the killfeed
+    // display settings. A safe zone stops both, so a spawn area cannot be
+    // farmed for a war score.
+    if (!event.npc) {
+      const safeZone = killerCoords ? safeZoneAt(event.guildId, killerCoords) : null;
+      if (!safeZone) scoreWarKill(killer?.teamId, victim?.teamId);
+      if (!safeZone && killer?.userId) recordAutoEventKill(event.guildId, killer.userId);
+    }
 
     await dispatchKillfeed({ client: this.client, event, serverLabel: server.label, killerCoords });
 

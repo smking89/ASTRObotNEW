@@ -14,6 +14,7 @@ import { checkAllCirculation } from './circulation-service.js';
 import { announceServerOnline, tickWipes } from './wipe-service.js';
 import { refreshLeaderboards } from './leaderboard-feed.js';
 import { expireWars } from './war-feed.js';
+import { createDueAutoEvents, tickAutoEvents } from './auto-event-service.js';
 import { refreshCompetitionBoards } from './competition-feed.js';
 import { runLeaderboardPayouts } from './leaderboard-payouts.js';
 import { startGlobalKillfeedLoop } from './global-killfeed-service.js';
@@ -322,6 +323,20 @@ export function startJobs(client) {
     expireWars(client).catch((error) => log.warn('War expiry failed', error));
   }, 90_000);
   firstWarExpiry.unref?.();
+
+  // Automatic kill race: open the join card on its weekly slot, close it on
+  // time. A tick every minute keeps the join window and the result exact.
+  const autoEventLoop = setInterval(() => {
+    createDueAutoEvents({ client }).catch((error) => log.warn('Auto event start failed', error));
+    tickAutoEvents({ client }).catch((error) => log.warn('Auto event tick failed', error));
+  }, 60_000);
+  autoEventLoop.unref?.();
+
+  const firstAutoEventTick = setTimeout(() => {
+    createDueAutoEvents({ client }).catch((error) => log.warn('Auto event start failed', error));
+    tickAutoEvents({ client }).catch((error) => log.warn('Auto event tick failed', error));
+  }, 25_000);
+  firstAutoEventTick.unref?.();
 
   // The competitions channel gets one leaders card per day, edited in place.
   const competitionLoop = setInterval(() => {

@@ -495,6 +495,15 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     autoBountyAmount: 500,
     autoBountyIntervalMinutes: 120,
     lastAutoBountyAt: 0,
+    // Weekly automatic kill race. The channel is the join card and results.
+    autoEnabled: false,
+    autoChannelId: null,
+    // 0 is Sunday. 5 is Friday. Hours are UTC.
+    autoWeekday: 5,
+    autoHourUtc: 20,
+    autoMinutes: 60,
+    autoPrize: 1000,
+    lastAutoEventAt: 0,
   },
 
   // Floating neon signs and portal domes. Active signs and their expiry live
