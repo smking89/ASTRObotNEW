@@ -11,7 +11,7 @@ import { playerPose } from '../player-pose.js';
 import { trackedPosition } from '../position-tracker.js';
 import { parseColor, parseColorList, rgbToHex, rgbTuple } from './colors.js';
 import { buildTeleportCommand } from './portal-domes.js';
-import { queueZoneCommand } from './zone-queue.js';
+import { queueZoneCommand, zoneReplyText } from './zone-queue.js';
 import { createJsonStore, runZoneCommands } from './zone-store.js';
 
 const log = createLogger('box-booths');
@@ -711,7 +711,7 @@ export async function handleBoothReturn({ guildId, connection, boothName }) {
     // can arrive first and send the player back out.
     recentTeleports.set(guardKey(guildId, booth.name, player.gamertag), Date.now());
     const reply = await queueZoneCommand(guildId, connection, command);
-    log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+    log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(zoneReplyText(reply).slice(0, 200))}`);
     entries.push({ gamertag: player.gamertag, position: player.position, action: 'returned-to-booth' });
   }
 
@@ -1034,7 +1034,7 @@ async function runBoothAction({ guildId, connection, booth, gamertag }) {
   if (destination) {
     const command = buildTeleportCommand({ gamertag, x: destination.x, y: destination.y, z: destination.z });
     const reply = await queueZoneCommand(guildId, connection, command);
-    log.info(`Booth ${booth.name} teleport ${gamertag}: ${command} -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+    log.info(`Booth ${booth.name} teleport ${gamertag}: ${command} -> ${JSON.stringify(zoneReplyText(reply).slice(0, 200))}`);
     teleported = true;
   }
 
@@ -1228,7 +1228,7 @@ export async function sweepBooths({ guildId, connection, seedOnly = false }) {
       // booth as "returned" and does not send them out again.
       recentTeleports.set(guardKey(guildId, booth.name, player.gamertag), Date.now());
       const reply = await queueZoneCommand(guildId, connection, command);
-      log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+      log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(zoneReplyText(reply).slice(0, 200))}`);
       await recordEntry(guildId, booth.name, {
         handled: true,
         reason: null,

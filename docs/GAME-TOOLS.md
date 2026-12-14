@@ -66,6 +66,10 @@ The **Kit Builder** panel sets a kit up without a command string:
 - Messages use `{kit}`, `{user}`, `{time}` and `{price}`.
 - An in-game auth group is not offered. This console has no auth-group command,
   so use a Discord role instead.
+- Kit names come from the game. To change one, run this in `/rcon`:
+  `kit edit "vipkit" changename "VIP Kit"`. Tested live. The in-game Kit
+  Manager can show an old or masked tile until it is reopened, so check
+  `kit list` on the console after a rename.
 
 ## Protect box
 

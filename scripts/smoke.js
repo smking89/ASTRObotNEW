@@ -237,6 +237,7 @@ import {
 } from '../src/services/kit-service.js';
 import { getKitClaim, recordKitClaim } from '../src/db/repositories/kit-claims.js';
 import { settingOptionDescription } from '../src/ui/settings-view.js';
+import { zoneReplyText } from '../src/services/zones/zone-queue.js';
 import { autoPrice, priceMultipliers, quickSetupPreview } from '../src/services/shop-quick-setup.js';
 import { existsSync as badgeExists, readFileSync as readBadgeFile, readdirSync } from 'node:fs';
 import { openPanel } from '../src/core/panel-kit.js';
@@ -5428,7 +5429,15 @@ async function main() {
   );
 
   const rconBatch = splitRconCommands('say hello; server.save\n/quit\n\n');
-  ok('rcon batch splits lines and semicolons and drops the slash', rconBatch.length === 3 && rconBatch[2] === 'quit');
+    ok(
+    'queued console replies print as text, not object Object',
+    zoneReplyText({ command: 'kit list', reply: '[KITMANAGER] Kit list' }) === '[KITMANAGER] Kit list' &&
+      zoneReplyText('plain') === 'plain' &&
+      zoneReplyText(null) === '' &&
+      zoneReplyText({ command: 'x' }) === '',
+  );
+  ok(
+    'rcon batch splits lines and semicolons and drops the slash', rconBatch.length === 3 && rconBatch[2] === 'quit');
   ok(
     'rcon batch flags only destructive commands',
     destructiveCommands(rconBatch).join(',') === 'quit' &&

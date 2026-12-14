@@ -4,7 +4,7 @@ import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity } from '../config/entities.js';
 import { createJsonStore } from './zones/zone-store.js';
-import { queueZoneCommand } from './zones/zone-queue.js';
+import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
 import { positionForUser } from './player-pose.js';
 
 const log = createLogger('spawn-points');
@@ -143,7 +143,7 @@ export async function spawnEntityAtStaff({ guildId, userId, connection, shortnam
   let lastReply = '';
   for (let index = 0; index < runs; index += 1) {
     try {
-      lastReply = String((await queueZoneCommand(guildId, connection, command)) ?? '');
+      lastReply = zoneReplyText(await queueZoneCommand(guildId, connection, command));
       if (!entitySpawnSucceeded(lastReply)) break;
       spawned += 1;
     } catch (error) {
@@ -176,7 +176,7 @@ export async function runDueSpawnPoints({ rconManager, now = () => Date.now() } 
       let sent = 0;
       for (let index = 0; index < Math.max(1, Number(point.amount) || 1); index += 1) {
         try {
-          const reply = await queueZoneCommand(point.guildId, connection, command);
+          const reply = zoneReplyText(await queueZoneCommand(point.guildId, connection, command));
           if (!entitySpawnSucceeded(reply)) {
             log.warn(`Spawn point ${point.name} refused: ${String(reply ?? 'no reply').slice(0, 160)}`);
             break;

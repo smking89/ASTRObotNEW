@@ -100,6 +100,17 @@ export function zoneQueueFor(guildId) {
   return queues.get(key);
 }
 
+/**
+ * Console text from a queued command. The queue resolves `{ command, reply }`,
+ * so a plain `String()` would print `[object Object]`.
+ */
+export function zoneReplyText(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') return String(value.reply ?? value.message ?? '');
+  return String(value);
+}
+
 /** Queues a command for the one connected server of a guild. */
 export function queueZoneCommand(guildId, connection, command) {
   return zoneQueueFor(guildId).push(connection, command);

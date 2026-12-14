@@ -3,7 +3,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { trimRcon, truncate } from '../utils/format.js';
-import { queueZoneCommand } from './zones/zone-queue.js';
+import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
 
 /**
  * Base names that stop the server, remove every player, or wipe inventories.
@@ -52,7 +52,7 @@ export async function runRconBatch({ guildId, connection, commands }) {
   for (const command of commands) {
     try {
       const output = await queueZoneCommand(guildId, connection, command);
-      results.push({ command, ok: true, output: String(output ?? '').trim() });
+      results.push({ command, ok: true, output: zoneReplyText(output).trim() });
     } catch (error) {
       results.push({ command, ok: false, output: error.message });
     }
