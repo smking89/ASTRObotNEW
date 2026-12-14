@@ -2550,6 +2550,40 @@ async function main() {
     );
   });
 
+  await okAsync('the competition card lists the players with wins', async () => {
+    const { refreshCompetitionBoards } = await import('../src/services/competition-feed.js');
+    const { addPlayerStat } = await import('../src/db/repositories/players.js');
+    const guildId = `${GUILD}4`;
+    addPlayerStat(guildId, `${GUILD}8`, 'competition_wins', 3);
+
+    const sent = [];
+    const channel = {
+      id: 'competitions-channel',
+      name: 'competitions',
+      type: ChannelType.GuildText,
+      isTextBased: () => true,
+      messages: { fetch: async () => new Collection() },
+      send: async (payload) => {
+        sent.push(payload);
+        return { id: 'competition-card' };
+      },
+    };
+    const client = {
+      guilds: {
+        cache: new Map([[guildId, { id: guildId, channels: { cache: new Map([['competitions-channel', channel]]) } }]]),
+      },
+    };
+
+    const posted = await refreshCompetitionBoards(client, { limit: 5 });
+    const description = String(sent[0]?.embeds?.[0]?.data?.description ?? '');
+    return (
+      posted === 1 &&
+      description.includes(`${GUILD}8`) &&
+      description.includes('3') &&
+      String(sent[0]?.embeds?.[0]?.data?.footer?.text ?? '').includes('competitions')
+    );
+  });
+
   ok('customer layouts drop official channels and the AstroBot name', () => {
     const layout = customerLayout({
       categories: [{ name: 'AstroBot Operations' }, { name: 'Information' }],

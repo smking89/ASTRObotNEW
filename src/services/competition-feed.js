@@ -1,9 +1,9 @@
 import { ChannelType } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
-import { listHistoryEntries } from '../db/repositories/history.js';
+import { getDb } from '../db/index.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
-import { relativeTimestamp } from '../utils/format.js';
+import { formatNumber } from '../utils/format.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('competitions');
@@ -27,10 +27,20 @@ function competitionChannel(guildId, guild) {
   );
 }
 
+/** Top players by competition wins, the stat competitions already record. */
+function competitionLeaders(guildId, limit) {
+  return getDb()
+    .prepare(
+      `SELECT user_id, competition_wins FROM players
+        WHERE guild_id = ? AND competition_wins > 0
+        ORDER BY competition_wins DESC LIMIT ?`,
+    )
+    .all(String(guildId), Math.max(1, Math.min(25, Number(limit) || 5)));
+}
+
 /**
- * Posts or refreshes the competitions card from the event results the bot
- * already records. The card is a real feed, not an empty leaderboard: it lists
- * the last five event winners with the time of each win.
+ * Posts or refreshes the competitions card. It lists the players with the most
+ * competition wins, so the channel always shows the current standing.
  */
 export async function refreshCompetitionBoards(client, { limit = 5 } = {}) {
   let refreshed = 0;
@@ -39,9 +49,9 @@ export async function refreshCompetitionBoards(client, { limit = 5 } = {}) {
     if (!channel?.isTextBased?.()) continue;
 
     try {
-      const entries = listHistoryEntries({ guildId: guild.id, categories: ['event'], limit });
-      const lines = entries.map(
-        (entry) => `• **${entry.title}** — ${entry.summary} (${relativeTimestamp(entry.occurredAt, 'R')})`,
+      const leaders = competitionLeaders(guild.id, limit);
+      const lines = leaders.map(
+        (row, index) => `${index + 1}. <@${row.user_id}> — **${formatNumber(row.competition_wins)}** win(s)`,
       );
 
       const payload = {
@@ -49,7 +59,7 @@ export async function refreshCompetitionBoards(client, { limit = 5 } = {}) {
           buildEmbed({
             title: '🏆 Competition results',
             color: COLORS.brand,
-            description: lines.join('\n') || 'No competition results yet. Event winners appear here.',
+            description: lines.join('\n') || 'No competition wins yet. The first winner appears here.',
             footer: COMPETITION_MARKER,
           }),
         ],
