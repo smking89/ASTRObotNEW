@@ -80,13 +80,22 @@ export default {
             inline: true,
           },
           {
+            name: 'Server cooldown',
+            value: Number(selected.serverCooldownMinutes) > 0 ? `${Number(selected.serverCooldownMinutes)} min` : 'None',
+            inline: true,
+          },
+          {
             name: 'Messages',
             value: selected.claimMessage || selected.cooldownMessage ? 'Custom claim and cooldown text set' : 'Default text',
             inline: true,
           },
           {
-            name: 'Bind',
-            value: selected.bind ? `Type \`${selected.bind}\` in game chat` : 'None',
+            name: 'Trigger',
+            value: selected.bind
+              ? selected.bind.startsWith('!')
+                ? `Type \`${selected.bind}\` in game chat`
+                : `Quick chat: \`${selected.bind}\``
+              : 'None',
             inline: true,
           },
           {
@@ -112,7 +121,7 @@ export default {
         : [
             row(
               button({ id: customId('kit', 'price', selected.name), label: 'Set price', emoji: '💰' }),
-              button({ id: customId('kit', 'bind', selected.name), label: 'Set bind', emoji: '⌨️' }),
+              button({ id: customId('kit', 'bind', selected.name), label: 'Trigger phrase', emoji: '⌨️' }),
               button({ id: customId('kit', 'limits', selected.name), label: 'Cooldown & messages', emoji: '⏱️' }),
               button({
                 id: customId('kit', 'remove', selected.name),

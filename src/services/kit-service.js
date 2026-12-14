@@ -138,11 +138,53 @@ export function kitMessage(template, values = {}) {
     .trim();
 }
 
+/** A bind and a chat line compare on case and spacing only. */
+export function normalizeBind(value) {
+  return String(value ?? '')
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * True when a chat line matches a kit bind. A Rust quick-chat line may include
+ * its menu label after " - ", so the phrase before the dash also matches.
+ */
+export function bindMatches(bind, message) {
+  const target = normalizeBind(bind);
+  const text = normalizeBind(message);
+  if (!target || !text) return false;
+  if (target === text) return true;
+  const phrase = normalizeBind(target.split(' - ')[0]);
+  return phrase.length >= 4 && phrase === text;
+}
+
 /** The kit whose in-game bind matches a chat line, or null. */
 export function findKitByBind(kits, message) {
-  const text = String(message ?? '').trim().toLowerCase();
-  if (!text) return null;
-  return (kits ?? []).find((kit) => String(kit.bind ?? '').trim().toLowerCase() === text) ?? null;
+  if (!normalizeBind(message)) return null;
+  return (kits ?? []).find((kit) => bindMatches(kit.bind, message)) ?? null;
+}
+
+/** Shared server cooldown for a kit, in milliseconds. 0 means none. */
+export function serverCooldownMs(kit) {
+  return Math.max(0, Number(kit?.serverCooldownMinutes) || 0) * 60_000;
+}
+
+// One timer per guild and kit: the whole server waits after any claim. The map
+// is in memory, so a bot restart clears a shared wait.
+const serverClaims = new Map();
+
+/** Shared wait left for this kit, in milliseconds. */
+export function serverCooldownLeft(guildId, kit, windowMs = serverCooldownMs(kit), now = Date.now()) {
+  if (!windowMs || windowMs <= 0) return 0;
+  const key = `${guildId}:${String(kit?.name ?? kit ?? '').toLowerCase()}`;
+  const at = Number(serverClaims.get(key) ?? 0);
+  return at ? Math.max(0, windowMs - (now - at)) : 0;
+}
+
+/** Starts the shared wait for this kit. */
+export function markServerClaim(guildId, kit, now = Date.now()) {
+  serverClaims.set(`${guildId}:${String(kit?.name ?? kit ?? '').toLowerCase()}`, now);
 }
 
 /** Same player, same kit, at most once every 10 seconds. */
@@ -199,6 +241,19 @@ export async function claimKitFromChat({ guildId, gamertag, message, connection,
     }
   }
 
+  // A shared timer covers the whole server, not only the player who claimed.
+  const sharedLeft = serverCooldownLeft(guildId, kit);
+  if (sharedLeft > 0) {
+    say(
+      kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
+        kit: kit.name,
+        user: gamertag,
+        time: kitCooldownText(sharedLeft),
+      }),
+    );
+    return { claimed: false, reason: 'server-cooldown', left: sharedLeft };
+  }
+
   let result;
   try {
     result = await provideKit({ guildId, userId: link.user_id, kit, gamertag, connection });
@@ -214,6 +269,7 @@ export async function claimKitFromChat({ guildId, gamertag, message, connection,
 
   if (result.delivered || result.queued) {
     recordKitClaim({ guildId, userId: link.user_id, kitKey: kit.name });
+    markServerClaim(guildId, kit);
     say(
       kitMessage(kit.claimMessage || '{user}: kit {kit} is yours.', {
         kit: kit.name,

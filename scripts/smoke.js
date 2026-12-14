@@ -223,10 +223,14 @@ import {
 import { runShopMaintenance } from '../src/services/shop-maintenance.js';
 import { maybeAlertLowStock } from '../src/services/shop-alerts.js';
 import {
+  bindMatches,
   buildKitCommand,
   claimKitFromChat,
   findKitByBind,
   kitCooldownMs,
+  markServerClaim,
+  serverCooldownLeft,
+  serverCooldownMs,
   kitCooldownText,
   kitMessage,
   parseKitList,
@@ -1101,6 +1105,26 @@ async function main() {
     findKitByBind([{ name: 'Starter', bind: '!starter' }, { name: 'VIP' }], '!STARTER')?.name === 'Starter' &&
       findKitByBind([{ name: 'Starter', bind: '!starter' }], '!star') === null &&
       findKitByBind([], '!starter') === null,
+  );
+  ok(
+    'kit bind accepts a quick-chat phrase with or without its menu label',
+    bindMatches('I need Wood - I Need', 'I need Wood') &&
+      bindMatches('I need Wood', 'i need wood') &&
+      bindMatches('I need Wood - I Need', 'I need Wood - I Need') &&
+      !bindMatches('I need Wood', 'I need Scrap') &&
+      !bindMatches('!starter', 'I need Wood'),
+  );
+  ok(
+    'server cooldown is shared and expires',
+    (() => {
+      const kit = { name: 'Shared', serverCooldownMinutes: 30 };
+      if (serverCooldownLeft('smoke-shared', kit, serverCooldownMs(kit), 1_000) !== 0) return false;
+      markServerClaim('smoke-shared', kit, 1_000);
+      return (
+        serverCooldownLeft('smoke-shared', kit, serverCooldownMs(kit), 1_000) === 1_800_000 &&
+        serverCooldownLeft('smoke-shared', kit, serverCooldownMs(kit), 1_801_000) === 0
+      );
+    })(),
   );
   ok(
     'kit cooldown text and placeholders',

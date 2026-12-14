@@ -48,6 +48,25 @@ press **Spawn now**.
 - Rows live in `data/spawn-points.json`. The loop checks every 30 seconds.
 - `name` needs `every`, and `every` needs `name`.
 
+## Kit trigger and cooldowns
+
+The **Kit Builder** panel sets a kit up without a command string:
+
+1. Press **Register kit** and pick a kit that exists on the server.
+2. Press **Trigger phrase**. Type `!starter`, or a quick-chat line such as
+   `I need Wood - I Need`.
+3. Press **Cooldown & messages**. Set the player cooldown, the shared server
+   cooldown, and the claim and cooldown text.
+4. Pick one Discord role if only some members may claim it.
+
+- A bind matches on case and spacing only. `I need Wood - I Need` also matches
+  the line `I need Wood`, because Rust may send the menu label after ` - `.
+- The server cooldown is one timer for the whole server: after one claim,
+  everyone waits. It lives in memory, so a bot restart clears it.
+- Messages use `{kit}`, `{user}`, `{time}` and `{price}`.
+- An in-game auth group is not offered. This console has no auth-group command,
+  so use a Discord role instead.
+
 ## Protect box
 
 `/protect name:<name> [width:3-200] [depth:3-200] [height:3-200]`

@@ -4,7 +4,7 @@ import { customId, modal } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { DEFAULT_KIT_COMMAND, syncKitsFromServer } from '../services/kit-service.js';
+import { bindMatches, DEFAULT_KIT_COMMAND, syncKitsFromServer } from '../services/kit-service.js';
 
 const findIndex = (kits, name) =>
   kits.findIndex((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase());
@@ -101,24 +101,30 @@ export default {
             fields: [
               {
                 id: 'bind',
-                label: 'Chat word (blank removes it)',
-                placeholder: '!starter',
+                label: 'Chat word or quick-chat phrase (blank removes it)',
+                placeholder: 'I need Wood - I Need',
                 value: kit.bind ?? '',
                 required: false,
-                maxLength: 24,
+                maxLength: 48,
               },
             ],
           }),
         );
       }
 
-      const bind = String(ctx.option('bind') ?? '').trim().toLowerCase();
-      if (bind && !/^![a-z0-9_-]{1,23}$/i.test(bind)) {
-        throw new ValidationError('Start the bind with **!** and use letters, numbers, _ or -. Example: `!starter`.');
+      // A bind is a typed word (`!starter`) or a quick-chat phrase
+      // (`I need Wood - I Need`). Case and spacing do not matter.
+      const bind = String(ctx.option('bind') ?? '')
+        .replaceAll(/\s+/g, ' ')
+        .trim()
+        .slice(0, 48);
+      if (bind.startsWith('!') && !/^![a-z0-9_-]{1,23}$/i.test(bind)) {
+        throw new ValidationError('A word bind starts with **!** and uses letters, numbers, _ or -. Example: `!starter`.');
       }
-      const clash = kits.find(
-        (entry, position) => position !== index && String(entry.bind ?? '').trim().toLowerCase() === bind,
-      );
+      if (bind && !bind.startsWith('!') && bind.length < 4) {
+        throw new ValidationError('A quick-chat bind needs at least 4 characters. Example: `I need Wood`.');
+      }
+      const clash = kits.find((entry, position) => position !== index && bindMatches(entry.bind, bind));
       if (bind && clash) throw new ValidationError(`**${clash.name}** already uses \`${bind}\`.`);
 
       const next = kits.map((entry, position) => (position === index ? { ...entry, bind: bind || null } : entry));
@@ -140,8 +146,15 @@ export default {
             fields: [
               {
                 id: 'cooldown',
-                label: 'Cooldown in minutes (0 = none)',
+                label: 'Player cooldown in minutes (0 = none)',
                 value: String(Number(kit.cooldownMinutes) || 0),
+                required: true,
+                maxLength: 5,
+              },
+              {
+                id: 'servercooldown',
+                label: 'Server cooldown in minutes (0 = none)',
+                value: String(Number(kit.serverCooldownMinutes) || 0),
                 required: true,
                 maxLength: 5,
               },
@@ -169,17 +182,20 @@ export default {
       }
 
       const cooldownMinutes = parseIntStrict(ctx.option('cooldown') ?? '0', { min: 0, max: 10_080, label: 'cooldown' });
+      const serverCooldownMinutes = parseIntStrict(ctx.option('servercooldown') ?? '0', { min: 0, max: 10_080, label: 'server cooldown' });
       const claimMessage = String(ctx.option('claim') ?? '').trim().slice(0, 200) || null;
       const cooldownMessage = String(ctx.option('cooldownmsg') ?? '').trim().slice(0, 200) || null;
       const next = kits.map((entry, position) =>
-        position === index ? { ...entry, cooldownMinutes, claimMessage, cooldownMessage } : entry,
+        position === index ? { ...entry, cooldownMinutes, serverCooldownMinutes, claimMessage, cooldownMessage } : entry,
       );
       patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
       return ctx.panel('kit-panel', {
         kit: kit.name,
-        notice: cooldownMinutes
-          ? `Cooldown set to **${cooldownMinutes} min**. Use {kit}, {time}, {user} and {price} in the messages.`
-          : 'Cooldown is off. Messages saved.',
+        notice: [
+          cooldownMinutes ? `Player cooldown **${cooldownMinutes} min**.` : 'Player cooldown off.',
+          serverCooldownMinutes ? `Server cooldown **${serverCooldownMinutes} min**.` : 'Server cooldown off.',
+          'Use {kit}, {time}, {user} and {price} in the messages.',
+        ].join(' '),
       });
     }
 
