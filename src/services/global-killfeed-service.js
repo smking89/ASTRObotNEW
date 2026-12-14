@@ -75,10 +75,15 @@ async function publishEvent(client, row) {
     return { outcome: 'skipped' };
   }
 
-  // PvE has its own local feed, so it stays out of the global PvP feed.
+  // PvE has its own local feed, so it stays out of the global PvP feed. A
+  // deleted PvE channel must not drop the kill; the global feed takes it.
   if (row.npc && settings.channels?.pveFeed) {
-    markKillfeedEventSkipped(row.id, 'PvE has its own channel');
-    return { outcome: 'skipped' };
+    const pveChannel = await client.channels.fetch(settings.channels.pveFeed).catch(() => null);
+    if (pveChannel?.isTextBased?.()) {
+      markKillfeedEventSkipped(row.id, 'PvE has its own channel');
+      return { outcome: 'skipped' };
+    }
+    log.warn(`PvE feed channel is missing, so NPC kill ${row.id} uses the global feed. Update /set killfeed channels.`);
   }
 
   const channelId = settings.channels?.globalKillfeed;
@@ -106,7 +111,11 @@ async function publishEvent(client, row) {
   }
 
   const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) throw new Error('global killfeed channel is missing or not text based');
+  if (!channel?.isTextBased?.()) {
+    // A deleted channel must not retry five times; say why and move on.
+    markKillfeedEventSkipped(row.id, 'global killfeed channel is missing or not text based');
+    return { outcome: 'skipped' };
+  }
 
   const rank = settings.killfeed.embed ? rankForPlayer(row.guild_id, identity.killer?.userId) : null;
   const payload = settings.killfeed.embed

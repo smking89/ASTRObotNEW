@@ -313,6 +313,13 @@ export function resolveIdentity(guildId, gamertag) {
   }
 }
 
+/** Channels for one kill, best first. A dead PvE channel falls back. */
+export function killfeedChannelCandidates(settings, npc) {
+  const main = settings?.channels?.killfeed ?? null;
+  const preferred = npc && settings?.channels?.pveFeed ? settings.channels.pveFeed : main;
+  return [...new Set([preferred, main].filter(Boolean))];
+}
+
 /** Sends the formatted line, tolerating deleted or unwritable channels. */
 export async function dispatchKillfeed({ client, event, serverLabel, killerCoords = null }) {
   const settings = getGuildSettings(event.guildId);
@@ -320,8 +327,9 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
   const layout = settings.killfeed.layout;
 
   // Animal, scientist and other NPC kills go to their own feed when one is set.
-  const channelId = event.npc && settings.channels.pveFeed ? settings.channels.pveFeed : settings.channels.killfeed;
-  if (!channelId) return null;
+  // If that channel was deleted, the main killfeed still gets the line.
+  const channelIds = killfeedChannelCandidates(settings, event.npc);
+  if (channelIds.length === 0) return null;
 
   const identity = {
     killer: resolveIdentity(event.guildId, event.killer?.name),
@@ -351,9 +359,6 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
     : formatKillfeed(displayEvent, { settings, serverLabel, identity, killerCoords, layout });
   if (!content) return null;
 
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased()) return null;
-
   // Embeds can show the real rank badge icon; plain content cannot.
   const rank = settings.killfeed.embed ? rankForPlayer(event.guildId, identity.killer?.userId) : null;
   const payload = settings.killfeed.embed
@@ -374,8 +379,19 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
       }
     : { content: truncate(content, 2000), allowedMentions: { parse: [] } };
 
-  return channel.send(payload).catch((error) => {
-    log.warn(`Killfeed send failed for ${event.guildId}`, error);
-    return null;
-  });
+  for (const channelId of channelIds) {
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel?.isTextBased()) continue;
+    const sent = await channel.send(payload).catch((error) => {
+      log.warn(`Killfeed send failed for ${event.guildId} in ${channelId}`, error);
+      return null;
+    });
+    if (sent) {
+      if (channelId !== channelIds[0]) {
+        log.warn(`Killfeed channel ${channelIds[0]} is missing; the kill went to ${channelId}. Update /set killfeed channels.`);
+      }
+      return sent;
+    }
+  }
+  return null;
 }

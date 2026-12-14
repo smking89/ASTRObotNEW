@@ -237,6 +237,7 @@ import {
 } from '../src/services/kit-service.js';
 import { getKitClaim, recordKitClaim } from '../src/db/repositories/kit-claims.js';
 import { settingOptionDescription } from '../src/ui/settings-view.js';
+import { killfeedChannelCandidates } from '../src/services/rcon/killfeed.js';
 import { zoneReplyText } from '../src/services/zones/zone-queue.js';
 import { autoPrice, priceMultipliers, quickSetupPreview } from '../src/services/shop-quick-setup.js';
 import { existsSync as badgeExists, readFileSync as readBadgeFile, readdirSync } from 'node:fs';
@@ -5437,6 +5438,23 @@ async function main() {
 
   const rconBatch = splitRconCommands('say hello; server.save\n/quit\n\n');
     ok(
+    'a dead PvE channel falls back to the main killfeed',
+    (() => {
+      const channels = { killfeed: 'main', pveFeed: 'pve' };
+      const npc = killfeedChannelCandidates({ channels }, true);
+      const pvp = killfeedChannelCandidates({ channels }, false);
+      return (
+        npc[0] === 'pve' &&
+        npc[1] === 'main' &&
+        npc.length === 2 &&
+        pvp.length === 1 &&
+        pvp[0] === 'main' &&
+        killfeedChannelCandidates({ channels: { killfeed: null, pveFeed: 'pve' } }, true)[0] === 'pve' &&
+        killfeedChannelCandidates({ channels: {} }, true).length === 0
+      );
+    })(),
+  );
+  ok(
     'queued console replies print as text, not object Object',
     zoneReplyText({ command: 'kit list', reply: '[KITMANAGER] Kit list' }) === '[KITMANAGER] Kit list' &&
       zoneReplyText('plain') === 'plain' &&
