@@ -113,7 +113,10 @@ export default {
     .addBooleanOption((option) =>
       option.setName('players').setDescription('Staff: let players make their own signs. On or off.').setRequired(false),
     )
-    .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
+    .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false))
+    .addBooleanOption((option) =>
+      option.setName('clear').setDescription('Staff: remove every saved sign, its dots and its Box zone.').setRequired(false),
+    ),
   access: 'player',
   cooldownMs: 10_000,
   async execute(ctx) {
@@ -299,6 +302,50 @@ export default {
               .filter(Boolean)
               .join('\n'),
             color: COLORS.success,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (ctx.option('clear')) {
+      if (!staff) throw new ValidationError('Only staff can clear every sign.');
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      const rows = await listEntitySigns({ guildId: ctx.guildId });
+      let entities = 0;
+      let zones = 0;
+      const stuck = [];
+      for (const saved of rows) {
+        const row = await takeEntitySign({ guildId: ctx.guildId, name: saved.name });
+        const result = await removeSignEntities({ connection, ids: row.ids });
+        entities += result.removed;
+        if (result.remaining.length > 0) {
+          await restoreEntitySign({ ...row, ids: result.remaining });
+          stuck.push(`${row.name} (${result.remaining.length} dot(s))`);
+        }
+        if (row.protect?.name) {
+          try {
+            await deleteProtectBox({ guildId: ctx.guildId, connection, name: row.protect.name });
+            zones += 1;
+          } catch (error) {
+            stuck.push(`${row.protect.name} (zone: ${error.message.slice(0, 80)})`);
+          }
+        }
+      }
+
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Signs cleared (${rows.length})`,
+            description: [
+              `${entities} dot(s) removed with \`entid kill\` · ${zones} Box zone(s) removed.`,
+              stuck.length ? `Still there: ${stuck.join(', ')}. Run the command again.` : null,
+              rows.length === 0 ? 'There were no saved signs on this server.' : null,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            color: stuck.length === 0 ? COLORS.success : COLORS.neutral,
           }),
         ],
         flags: MessageFlags.Ephemeral,
