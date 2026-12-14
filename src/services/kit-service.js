@@ -147,6 +147,32 @@ export function renameKitInList(kits, from, to) {
   };
 }
 
+/**
+ * Points every shop product and login-streak milestone at the new kit name, so
+ * a rename cannot leave a reward that calls a kit the game no longer has.
+ */
+export function renameKitReferences({ guildId, from, to }) {
+  const settings = getGuildSettings(guildId);
+  const same = (value) => String(value ?? '').toLowerCase() === String(from ?? '').toLowerCase();
+  let changed = 0;
+
+  const products = settings.shop?.products ?? [];
+  const nextProducts = products.map((product) => (same(product.kit) ? { ...product, kit: to } : product));
+  if (nextProducts.some((product, index) => product !== products[index])) {
+    patchGuildSetting(guildId, 'shop.products', nextProducts);
+    changed += 1;
+  }
+
+  const milestones = settings.streak?.login?.milestones ?? [];
+  const nextMilestones = milestones.map((milestone) => (same(milestone.kit) ? { ...milestone, kit: to } : milestone));
+  if (nextMilestones.some((milestone, index) => milestone !== milestones[index])) {
+    patchGuildSetting(guildId, 'streak.login.milestones', nextMilestones);
+    changed += 1;
+  }
+
+  return changed;
+}
+
 /** "25 min" or "2 h 5 min". Rounds up, so a short wait never reads as 0. */
 export function kitCooldownText(ms) {
   const minutes = Math.max(1, Math.ceil(Number(ms) / 60_000));
@@ -242,6 +268,27 @@ export function serverCooldownLeft(guildId, kit, windowMs = serverCooldownMs(kit
   const key = `${guildId}:${String(kit?.name ?? kit ?? '').toLowerCase()}`;
   const at = Number(serverClaims.get(key) ?? 0);
   return at ? Math.max(0, windowMs - (now - at)) : 0;
+}
+
+/** Moves a saved shared wait to a new kit name, so a rename keeps the wait. */
+export function renameServerClaim(guildId, from, to) {
+  loadServerClaims();
+  const fromKey = `${guildId}:${String(from ?? '').toLowerCase()}`;
+  const toKey = `${guildId}:${String(to ?? '').toLowerCase()}`;
+  const at = Number(serverClaims.get(fromKey) ?? 0);
+  if (!at) return;
+  serverClaims.set(toKey, Math.max(Number(serverClaims.get(toKey) ?? 0), at));
+  serverClaims.delete(fromKey);
+  saveServerClaims();
+}
+
+/** The kit plugin reply words that mean the edit did not happen. */
+export const KIT_EDIT_FAILURE = /cannot|failed|not found|does not exist|already exist|error|invalid|unknown/i;
+
+/** True when a `kit edit` reply says the console rejected the change. */
+export function kitEditFailed(reply) {
+  const text = String(reply ?? '').trim();
+  return text.length > 0 && KIT_EDIT_FAILURE.test(text);
 }
 
 /** Starts the shared wait for this kit and saves it. */

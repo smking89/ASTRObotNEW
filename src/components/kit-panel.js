@@ -6,9 +6,16 @@ import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { renameKitClaim } from '../db/repositories/kit-claims.js';
 import { renameBoothKit } from '../services/zones/box-booths.js';
-import { ZONE_FAILURE_PATTERN } from '../services/zones/zone-store.js';
 import { zoneReplyText } from '../services/zones/zone-queue.js';
-import { bindMatches, DEFAULT_KIT_COMMAND, renameKitInList, syncKitsFromServer } from '../services/kit-service.js';
+import {
+  bindMatches,
+  DEFAULT_KIT_COMMAND,
+  kitEditFailed,
+  renameKitInList,
+  renameKitReferences,
+  renameServerClaim,
+  syncKitsFromServer,
+} from '../services/kit-service.js';
 
 const findIndex = (kits, name) =>
   kits.findIndex((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase());
@@ -254,20 +261,30 @@ export default {
         throw new ValidationError(`The server did not rename the kit: ${error.message}`);
       });
       const text = zoneReplyText(reply);
-      // The kit plugin says "does not exist" when the game has no such kit.
-      if (text && (/does not exist|cannot/i.test(text) || ZONE_FAILURE_PATTERN.test(text))) {
+      // "already exist" and "does not exist" both mean the game did not change.
+      if (kitEditFailed(text)) {
         throw new ValidationError(`The server did not rename the kit: ${text.slice(0, 200)}`);
       }
 
-      patchGuildSetting(ctx.guildId, 'misc.kits', result.kits, { actorId: ctx.userId });
-      renameKitClaim({ guildId: ctx.guildId, from: kit.name, to: result.name });
-      const booths = await renameBoothKit({ guildId: ctx.guildId, from: kit.name, to: result.name });
-      return ctx.panel('kit-panel', {
-        kit: result.name,
-        notice: `Kit **${kit.name}** is now **${result.name}** in the game and here.${
-          booths ? ` ${booths} booth(s) now give the new name.` : ''
-        } Claim times and cooldowns are kept.`,
-      });
+      try {
+        patchGuildSetting(ctx.guildId, 'misc.kits', result.kits, { actorId: ctx.userId });
+        renameKitClaim({ guildId: ctx.guildId, from: kit.name, to: result.name });
+        renameServerClaim(ctx.guildId, kit.name, result.name);
+        const references = renameKitReferences({ guildId: ctx.guildId, from: kit.name, to: result.name });
+        const booths = await renameBoothKit({ guildId: ctx.guildId, from: kit.name, to: result.name });
+        return ctx.panel('kit-panel', {
+          kit: result.name,
+          notice: `Kit **${kit.name}** is now **${result.name}** in the game and here.${
+            booths ? ` ${booths} booth(s) now give the new name.` : ''
+          } Claim times and cooldowns are kept.${
+            references ? ' Shop products and login rewards now use the new name.' : ''
+          }`,
+        });
+      } catch (error) {
+        // Put the game name back, so both sides keep the same name.
+        await connection.request(`kit edit "${result.name}" changename "${kit.name}"`, 8000).catch(() => null);
+        throw new ValidationError(`The name change failed and was rolled back: ${error.message}`);
+      }
     }
 
     if (action === 'remove') {

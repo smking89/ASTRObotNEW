@@ -228,8 +228,11 @@ import {
   claimKitFromChat,
   findKitByBind,
   kitCooldownMs,
+  kitEditFailed,
   markServerClaim,
   renameKitInList,
+  renameKitReferences,
+  renameServerClaim,
   serverCooldownLeft,
   serverCooldownMs,
   kitCooldownText,
@@ -1183,6 +1186,41 @@ async function main() {
         kits[0].name === 'vipkit' &&
         clash &&
         same.changed === false
+      );
+    })(),
+  );
+  ok(
+    'kit edit reply tells a refusal from a change',
+    kitEditFailed('[KITMANAGER] The Kit with the name [freekit] already exist!') &&
+      kitEditFailed('[KITMANAGER] The Kit with the name [zzz] does not exist!') &&
+      kitEditFailed('[KITMANAGER] Cannot create kit. .') &&
+      !kitEditFailed('[KITMANAGER] Kit renamed.') &&
+      !kitEditFailed(''),
+  );
+  ok(
+    'rename moves the shared cooldown to the new name',
+    (() => {
+      const oldKit = { name: 'Old Kit', serverCooldownMinutes: 30 };
+      const newKit = { name: 'New Kit', serverCooldownMinutes: 30 };
+      markServerClaim('smoke-rename', oldKit, 5_000_000);
+      renameServerClaim('smoke-rename', 'Old Kit', 'New Kit');
+      return (
+        serverCooldownLeft('smoke-rename', newKit, serverCooldownMs(newKit), 5_000_000) === 1_800_000 &&
+        serverCooldownLeft('smoke-rename', oldKit, serverCooldownMs(oldKit), 5_000_000) === 0
+      );
+    })(),
+  );
+  ok(
+    'rename moves shop products and login rewards with the kit',
+    (() => {
+      patchGuildSetting(GUILD, 'shop.products', [{ id: 'p1', name: 'VIP box', kit: 'vipkit' }]);
+      patchGuildSetting(GUILD, 'streak.login.milestones', [{ days: 7, kit: 'vipkit' }, { days: 14, kit: 'other' }]);
+      renameKitReferences({ guildId: GUILD, from: 'VIPKIT', to: 'Vip Kit' });
+      const settings = getGuildSettings(GUILD);
+      return (
+        settings.shop.products[0].kit === 'Vip Kit' &&
+        settings.streak.login.milestones[0].kit === 'Vip Kit' &&
+        settings.streak.login.milestones[1].kit === 'other'
       );
     })(),
   );
@@ -6820,6 +6858,7 @@ async function main() {
     'refresh truth table failed',
   );
 
+  fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });
   console.log(`\n${checks}/${checks} smoke checks passed.`);
   if (failures.length > 0) {
     console.error(`${failures.length} failure(s):`);

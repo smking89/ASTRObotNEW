@@ -391,12 +391,17 @@ export async function renameBoothKit({ guildId, from, to }) {
   let changed = 0;
   for (const booth of state.booths) {
     if (String(booth.guildId) !== String(guildId)) continue;
-    const usesKit =
-      String(booth.kitName ?? '').toLowerCase() === oldName ||
-      (booth.actionType === 'kit' && String(booth.actionData ?? '').toLowerCase() === oldName);
-    if (!usesKit) continue;
-    if (booth.kitName) booth.kitName = to;
-    if (String(booth.actionData ?? '').toLowerCase() === oldName) booth.actionData = to;
+    // Change only the fields that name this kit; do not invent a kit name.
+    let touched = false;
+    if (String(booth.kitName ?? '').toLowerCase() === oldName) {
+      booth.kitName = to;
+      touched = true;
+    }
+    if (booth.actionType === 'kit' && String(booth.actionData ?? '').toLowerCase() === oldName) {
+      booth.actionData = to;
+      touched = true;
+    }
+    if (!touched) continue;
     changed += 1;
   }
   if (changed > 0) await writeBooths(state);
