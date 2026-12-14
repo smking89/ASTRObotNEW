@@ -316,6 +316,7 @@ import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../
 initDatabase({ path: ':memory:' });
 // Keep the smoke run out of the live kit cooldown file.
 process.env.KIT_COOLDOWNS_FILE = pathJoin(tmpdir(), `astro-kit-cooldowns-smoke-${process.pid}.json`);
+process.env.THE_BOOTH_FILE = pathJoin(tmpdir(), `astro-the-booth-smoke-${process.pid}.json`);
 
 const GUILD = '100000000000000001';
 const ALICE = '200000000000000001';
@@ -1484,6 +1485,67 @@ async function main() {
     if (!pickedIds.some((id) => id.endsWith('spawn:category:npc:5:none:me'))) throw new Error('category pick lost the amount');
     if (!pickedIds.some((id) => id.endsWith('spawn:entity:npc:5:none:me'))) throw new Error('entity pick lost the amount');
     if (!pickedIds.some((id) => id.endsWith('spawn:amount:npc:5:bear:me'))) throw new Error('amount pick lost the entity');
+  });
+
+  await okAsync('the booth rolls a prize or a kill from config', async () => {
+    const {
+      activeTheBoothRound,
+      boothOutcome,
+      endTheBoothRound,
+      enterTheBooth,
+      normalizeTheBooth,
+      pickLootKit,
+      saveTheBooth,
+      startTheBoothRound,
+      theBoothProblems,
+    } = await import('../src/services/the-booth-service.js');
+
+    const clean = normalizeTheBooth({ guildId: GUILD, booths: ['red', 'red', ' blue '], killChance: 500, minPlayers: 0, roundMinutes: 0 });
+    if (clean.booths.length !== 2 || clean.killChance !== 100 || clean.minPlayers !== 1 || clean.roundMinutes !== 1) {
+      throw new Error(`config clean is wrong: ${JSON.stringify(clean)}`);
+    }
+    if (boothOutcome(0.2, 50) !== 'kill' || boothOutcome(0.9, 50) !== 'kit' || boothOutcome(0.5, 0) !== 'kit' || boothOutcome(0.9, 100) !== 'kill') {
+      throw new Error('outcome roll is wrong');
+    }
+    if (pickLootKit(['a', 'b', 'c'], 0.9) !== 'c' || pickLootKit([], 0.5) !== null) throw new Error('loot pick is wrong');
+    if (theBoothProblems(clean).length === 0) throw new Error('one booth must be refused');
+    if (theBoothProblems({ ...clean, booths: ['red', 'blue'], lootKits: ['freekit'] }).length !== 0) {
+      throw new Error('a ready config was refused');
+    }
+
+    await saveTheBooth(GUILD, {
+      enabled: true,
+      booths: ['red', 'blue'],
+      lootKits: ['freekit'],
+      minPlayers: 1,
+      killChance: 100,
+      roundMinutes: 5,
+      roleId: null,
+      fee: 0,
+    });
+    const gamertag = 'BoothRoller';
+    upsertLink({ guildId: GUILD, userId: '200000000000000012', platform: 'xbox', gamertag });
+    const commands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        if (command === 'playerlist') return JSON.stringify([{ displayname: gamertag }]);
+        return 'server reply';
+      },
+    };
+    const round = await startTheBoothRound({ guildId: GUILD, connection: fake });
+    if (!activeTheBoothRound(GUILD) || round.booths.size !== 2) throw new Error('round did not start');
+    const other = await enterTheBooth({ guildId: GUILD, connection: fake, boothName: 'green', gamertag });
+    if (other.played) throw new Error('a booth outside the round must not roll');
+    const kill = await enterTheBooth({ guildId: GUILD, connection: fake, boothName: 'red', gamertag, random: () => 0 });
+    if (kill.action !== 'killed') throw new Error(`kill roll gave ${kill.action}`);
+    if (!commands.some((command) => command === `global.killplayer "${gamertag}"`)) throw new Error('kill command missing');
+    if (!commands.some((command) => command.includes('loot bag'))) throw new Error('loot cleanup command missing');
+    const again = await enterTheBooth({ guildId: GUILD, connection: fake, boothName: 'blue', gamertag });
+    if (again.played) throw new Error('a player must roll once per round');
+    endTheBoothRound(GUILD);
+    if (activeTheBoothRound(GUILD)) throw new Error('round did not stop');
   });
 
   await okAsync('spawn panel can pick a linked member as the target', async () => {
@@ -6962,6 +7024,7 @@ async function main() {
   );
 
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });
+  fs.rmSync(process.env.THE_BOOTH_FILE, { force: true });
   console.log(`\n${checks}/${checks} smoke checks passed.`);
   if (failures.length > 0) {
     console.error(`${failures.length} failure(s):`);

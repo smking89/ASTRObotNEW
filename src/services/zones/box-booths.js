@@ -14,6 +14,7 @@ import { parseColor, parseColorList, rgbToHex, rgbTuple } from './colors.js';
 import { buildTeleportCommand } from './portal-domes.js';
 import { queueZoneCommand, zoneReplyText } from './zone-queue.js';
 import { createJsonStore, runZoneCommands } from './zone-store.js';
+import { enterTheBooth } from '../the-booth-service.js';
 
 const log = createLogger('box-booths');
 
@@ -1264,6 +1265,19 @@ async function runEntryActions({ guildId, connection, booth, inside, source = 'p
       entries.push({ gamertag: player.gamertag, position: player.position, source, action: 'returned' });
       continue;
     }
+    // A colour booth in an open The Booth round rolls for this player instead
+    // of running the booth's own kit or teleport.
+    const game = await enterTheBooth({
+      guildId,
+      connection,
+      boothName: booth.name,
+      gamertag: player.gamertag,
+    }).catch(() => null);
+    if (game?.played) {
+      entries.push({ gamertag: player.gamertag, position: player.position, source, action: `the-booth:${game.action}` });
+      continue;
+    }
+
     const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
     entries.push({ gamertag: player.gamertag, position: player.position, source, action });
   }
