@@ -122,6 +122,18 @@ export function searchSpawnEntities(query, limit = 25) {
   return rows.slice(0, limit);
 }
 
+/**
+ * Console reply check for `entity.spawn`.
+ * Success: `server spawned bear[2480363] at (2000.00, 300.00, 2000.00)`.
+ * Refusal: `Entity type not found`. A refused spawn must never count as sent.
+ */
+export function entitySpawnSucceeded(reply) {
+  const text = String(reply ?? '').trim();
+  if (!text) return false;
+  if (/not found|unknown|invalid|error|could not|refused/i.test(text)) return false;
+  return /\bspawned\s+\S+\[\d+\]/i.test(text) || /^server spawned\b/i.test(text);
+}
+
 /** One console command. Quotes are not allowed on `entity.spawn`. */
 export function buildEntitySpawnCommand({ shortname, x, y, z }) {
   const name = String(shortname ?? '').replaceAll('"', '').trim();

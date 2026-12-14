@@ -4,20 +4,34 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { positionForUser } from '../services/player-pose.js';
-import { buildEntitySpawnCommand, findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
+import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
 import { queueZoneCommand } from '../services/zones/zone-queue.js';
+import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint } from '../services/spawn-points.js';
 
 export default {
   data: new SlashCommandBuilder()
     .setName('spawn')
-    .setDescription('Spawn a game entity at your feet. Staff only. Pick from the list, no ids to type.')
+    .setDescription('Spawn an entity at your feet, or repeat it on a timer. Staff only. No ids to type.')
     .setDMPermission(false)
     .addStringOption((option) =>
-      option.setName('entity').setDescription('Pick an entity. Start typing to search.').setRequired(true).setAutocomplete(true),
+      option.setName('entity').setDescription('Pick an entity. Start typing to search.').setRequired(false).setAutocomplete(true),
     )
     .addIntegerOption((option) =>
-      option.setName('amount').setDescription('How many to spawn (1-10). Default 1.').setRequired(false).setMinValue(1).setMaxValue(10),
-    ),
+      option.setName('amount').setDescription('How many per run (1-10). Default 1.').setRequired(false).setMinValue(1).setMaxValue(10),
+    )
+    .addStringOption((option) =>
+      option.setName('name').setDescription('Save this as a repeating spawn point with this name.').setRequired(false).setMaxLength(20),
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName('every')
+        .setDescription('Minutes between runs for a saved point (1-1440).')
+        .setRequired(false)
+        .setMinValue(1)
+        .setMaxValue(1440),
+    )
+    .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved spawn point by name.').setRequired(false))
+    .addBooleanOption((option) => option.setName('list').setDescription('List saved spawn points.').setRequired(false)),
   access: 'restricted',
   cooldownMs: 3000,
   /** Shows the entity list while the admin types. */
@@ -36,11 +50,48 @@ export default {
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
 
+    if (ctx.option('list')) {
+      const points = await listSpawnPoints({ guildId: ctx.guildId });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Repeating spawns (${points.length})`,
+            description:
+              points
+                .map(
+                  (point) =>
+                    `**${point.name}** · ${point.amount} × ${point.entityName} every ${point.everyMinutes} min at (${Math.round(point.x)}, ${Math.round(point.y)}, ${Math.round(point.z)})`,
+                )
+                .join('\n') || 'No saved spawn points. Add one with `/spawn entity:… name:… every:30`.',
+            color: COLORS.brand,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const name = ctx.option('name');
+    const every = ctx.option('every');
+
+    // Removing touches the saved file only, so it works while the game server is offline.
+    if (ctx.option('remove')) {
+      if (!name) throw new ValidationError('Give the saved point name with `name:`.');
+      const removed = await removeSpawnPoint({ guildId: ctx.guildId, name });
+      await ctx.reply({
+        embeds: [buildEmbed({ title: 'Spawn point removed', description: `**${removed}** no longer repeats.`, color: COLORS.success })],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
     const entity = findSpawnEntity(ctx.option('entity'));
-    if (!entity) throw new ValidationError('That entity is not on the list. Pick one from the suggestions.');
+    if (!entity) throw new ValidationError('Pick an entity from the suggestions.');
+    if (name && !every) throw new ValidationError('Give `every:<minutes>` to repeat this spawn.');
+    if (every && !name) throw new ValidationError('Give `name:<name>` to save this repeating spawn.');
     const amount = Math.max(1, Math.min(10, Number(ctx.option('amount')) || 1));
 
     // No coordinates are typed: the bot reads the staff member's live position.
@@ -52,11 +103,31 @@ export default {
     for (let index = 0; index < amount; index += 1) {
       try {
         lastReply = String((await queueZoneCommand(ctx.guildId, connection, command)) ?? '');
+        if (!entitySpawnSucceeded(lastReply)) break;
         spawned += 1;
       } catch (error) {
         lastReply = error.message;
         break;
       }
+    }
+
+    // A refused spawn must not become a saved point that fails forever.
+    if (name && spawned === 0) {
+      throw new ValidationError(`The server refused ${entity.name}. The spawn point was not saved. ${lastReply.slice(0, 200)}`);
+    }
+
+    let saved = null;
+    if (name) {
+      saved = await saveSpawnPoint({
+        guildId: ctx.guildId,
+        name,
+        shortname: entity.shortname,
+        amount,
+        minutes: every,
+        x: pose.position.x,
+        y: pose.position.y,
+        z: pose.position.z,
+      });
     }
 
     await ctx.reply({
@@ -66,6 +137,8 @@ export default {
           description: [
             `Position from **${pose.source}**: (${pose.position.x}, ${pose.position.y}, ${pose.position.z})`,
             lastReply ? `Console: \`${lastReply.slice(0, 300)}\`` : null,
+            saved ? `Repeats every **${saved.everyMinutes} min** as **${saved.name}**.` : null,
+            saved ? `Stop it with \`/spawn name:${saved.name} remove:True\`.` : null,
           ]
             .filter(Boolean)
             .join('\n'),

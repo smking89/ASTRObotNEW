@@ -7,6 +7,14 @@ const log = createLogger('game-broadcast');
 /** How many minutes may pass between two in-game ads. */
 export const MIN_BROADCAST_MINUTES = 1;
 export const MAX_BROADCAST_MINUTES = 1440;
+/** The first ad comes this long after boot, then the normal interval. */
+export const FIRST_AD_DELAY_MINUTES = 1;
+
+/** Back-dated clock so the first ad is due `FIRST_AD_DELAY_MINUTES` from now. */
+export function firstAdLastSent({ minutes, at }) {
+  const firstDelay = Math.min(FIRST_AD_DELAY_MINUTES, minutes);
+  return at - (minutes - firstDelay) * 60_000;
+}
 
 /**
  * Builds the one-line ad. `{plan}` and `{server}` are filled first, and
@@ -19,7 +27,7 @@ export function buildGameBroadcastText({ message, includePlan = false, planLabel
     .replace(/\s+/g, ' ')
     .trim();
   if (!text) text = 'Powered by AstroBot';
-  if (includePlan && !text.toLowerCase().includes(`${String(planLabel).toLowerCase()} plan`)) {
+  if (includePlan && !text.toLowerCase().includes(String(planLabel).toLowerCase())) {
     text = `${text} · ${planLabel} plan`;
   }
   return text.replaceAll('"', "'").slice(0, 200);
@@ -49,7 +57,15 @@ export function startGameBroadcastLoop({ rconManager, intervalMs = 20_000, now =
           Math.max(MIN_BROADCAST_MINUTES, Number(config.minutes) || 30),
         );
         const at = now();
-        if (at - (lastSent.get(key) ?? 0) < minutes * 60_000) continue;
+        // A boot or a restart must not send the ad at once. Set the clock back so
+        // the first ad comes FIRST_AD_DELAY_MINUTES from now, then the normal
+        // interval. Waiting one full interval here meant a restart loop never
+        // sent an ad at all.
+        if (!lastSent.has(key)) {
+          lastSent.set(key, firstAdLastSent({ minutes, at }));
+          continue;
+        }
+        if (at - lastSent.get(key) < minutes * 60_000) continue;
         lastSent.set(key, at);
 
         const planLabel = planDefinition(getGuild(key)?.plan).label;

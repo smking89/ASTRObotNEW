@@ -1,0 +1,131 @@
+# In-game tools
+
+Features that talk to the Rust Console server through WebRCON. Every tool reads
+the staff member's live position, so nobody types x, y, z, shortnames or ids.
+
+## Timed in-game ad
+
+`/set` → **Messages**:
+
+| Setting | What it does |
+| --- | --- |
+| In-game ad | Turns the ad on or off. |
+| Ad interval in minutes | 1 to 1440. Default 30. |
+| Ad message | Text sent to the game. Default `Powered by AstroBot`. |
+| Add the server plan | Appends `· Pro plan` (Basic, Pro or Max). |
+
+- Tokens: `{plan}` and `{server}`.
+- Quotes are changed to `'`, so the `say` command stays valid.
+- The first ad comes 1 minute after boot. After that the ad uses the interval.
+  A restart does not send an ad at once, and a restart loop cannot stop the ads.
+- Command sent: `say "<text>"`.
+
+## Spawn one entity
+
+`/spawn entity:<pick> [amount:1-10]`
+
+- The picker lists NPCs, crates, vehicles, interactables and world objects
+  (palm trees, ore nodes, Cargo Ship).
+- The bot reads the live position and sends
+  `entity.spawn <shortname> x,y,z`.
+- Quotes are not allowed by the console; the bot never adds them.
+- Staff only. The member must be linked and in game.
+
+## Repeating spawns
+
+`/spawn entity:<pick> name:<point> every:<minutes> [amount:1-10]`
+
+- Spawns once now, then again every `every` minutes.
+- A point with no connected game server keeps its place and runs when the server
+  returns.
+- `/spawn list:True` shows the saved points.
+- `/spawn name:<point> remove:True` stops one.
+- Rows live in `data/spawn-points.json`. The loop checks every 30 seconds.
+- `name` needs `every`, and `every` needs `name`.
+
+## Protect box
+
+`/protect name:<name> [width:3-200] [depth:3-200] [height:3-200]`
+
+- One Box zone over a hand-built base or monument. The box sits on the floor the
+  staff member stands on.
+- Building is off and building damage is off inside. The build cannot be
+  extended or broken.
+- No chat message; this is protection, not an entry zone.
+- `/protect list:True` shows the boxes.
+- `/protect name:<name> remove:True` removes the zone and the row.
+- Rows live in `data/protects.json`.
+- One zone keeps the console's five-zone local limit out of the way.
+
+## Booth and dome messages
+
+- A booth panel has **Messages**: enter text and leave text.
+- A dome panel has **Messages** too.
+- Type `{name}` for the booth or dome name.
+- The bot appends the trigger marker (`[BOOTH:name]`, `[PORTAL:name]`) itself,
+  so entry detection keeps working.
+- Blank text uses the default line.
+
+## NPC names in the killfeed
+
+Console prefabs map to clean names: Tunnel Dweller, Underwater Dweller, Heavy
+Scientist, Scientist, Oil Rig Scientist, Cargo Scientist, Scarecrow, Bradley APC,
+Patrol Helicopter, Polar Bear, Bear, Wolf, Boar, Stag, Chicken, Shark.
+
+- A bare numeric entity id shows as **NPC**, never as the number.
+- Every NPC kill that no prefab matches writes the exact line:
+
+```bash
+journalctl --user -u astrobot | grep "Unknown NPC"
+```
+
+Send that line back and the prefab is added to the map.
+
+## Zone limit (measured on the live server)
+
+- 7 zones in a row at 6 m: accepted.
+- 7 zones in a row at 12 m: accepted.
+- A 5×7 dot grid at 6 m: refused at the 8th dot,
+  `Too many zones nearby! Max [5]`.
+- A 6-zone cluster: refused.
+
+A **zone** dot sign therefore needs about 15 m between dots. A single letter is
+about 30 by 42 m, and a word is over 100 m wide. That is why the zone route is a
+mountain sign, not a wall sign.
+
+## Entity signs
+
+`/sign text:<text> [pixel:stone] [spacing:3]` builds text from real game
+entities instead of zones. Entity spawns do not use the five-zone limit, so a
+word fits.
+
+- Dot types: stone node, metal node, sulphur node, wood storage box, barrel.
+- Text: A-Z, 0-9 and basic punctuation, up to 12 characters.
+- Grid: the 5x7 font. Spacing is 1 to 5 m between dots (default 3).
+- The sign is placed 2 m in front of the staff member, at their live position
+  and facing angle. No coordinates are typed.
+- Limit: 140 entities per sign. Shorter text is safer for player frames.
+- Every sign is saved by name (default: the text). Use `name:` to choose one.
+- `/sign list:true` shows the saved signs, their text and their dot count.
+- `/sign remove:true name:…` removes the sign without a restart. The bot runs
+  `entid kill <id>` for each saved dot, then drops the saved row. Dots that the
+  console refuses stay saved, so a second run can finish the job.
+- `entity.find_entity <shortname>` lists entities with their id and position.
+  Use it to check that a sign is gone.
+
+Removal command tests on the live server:
+
+| Command | Result |
+| --- | --- |
+| `entid kill 2494616` | Removed the entity. Empty reply. |
+| `entity.kill <id>` | No reply, entity stayed. |
+| `entity.deleteentity 2483027` | `No 2483027 entities found` (takes a name, not an id). |
+| `global.ent kill <id>` | No reply. Not the id form. |
+| `entity.destroy <id>` | No reply. |
+
+Do not use `entity.deleteentity <shortname>` for a sign: it deletes **every**
+entity of that type on the map, such as all stone nodes.
+
+Pyramids and houses are still built by players in game. `/spawn` can add nodes,
+boxes and props to decorate or fill a build, and `/protect` keeps the build
+safe.

@@ -145,7 +145,11 @@ export async function deleteProtectBox({ guildId, connection, name }) {
   if (failures.length > 0) {
     // A server restart removes custom zones; a missing zone must not block the row.
     const reply = await connection.request('zones.listcustomzones', 6000).catch(() => null);
-    if (reply != null && String(reply).includes(`[${entry.zoneName}]`)) {
+    // No answer is not proof that the zone is gone: keep the row.
+    if (reply == null) {
+      throw new ValidationError('The server did not answer the zone list. The protect box stays saved; try again.');
+    }
+    if (String(reply).includes(`[${entry.zoneName}]`)) {
       throw new ValidationError(`The protect box was not removed: ${failures[0].slice(0, 200)}`);
     }
     log.warn(`Protect box ${entry.name} was already gone from the console; its row was cleared.`);

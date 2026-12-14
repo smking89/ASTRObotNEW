@@ -162,35 +162,33 @@ const NPC_LABELS = [
  * The console sends names such as `bear (Bear)` and
  * `scientistnpc_1234 (Scientist)`, which must never show in the feed.
  */
-/** The mapped label for a console NPC name, or null when no prefab matches. */
-export function knownNpcLabel(name) {
+/** One clean name for a console NPC line: no brackets, ids, dots or underscores. */
+export function cleanNpcName(name) {
   const text = String(name ?? '').trim();
-  if (!text) return null;
+  if (!text) return '';
   const label = text.match(/\(([^)]+)\)\s*$/)?.[1];
-  const cleaned = (label || text)
+  return (label || text)
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/[_-]?\d[\w-]*$/g, ' ')
     .replace(/[_.]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** The mapped label for a console NPC name, or null when no prefab matches. */
+export function knownNpcLabel(name) {
+  const text = String(name ?? '').trim();
+  if (!text) return null;
+  const cleaned = cleanNpcName(text);
   return NPC_LABELS.find(([pattern]) => pattern.test(cleaned) || pattern.test(text))?.[1] ?? null;
 }
 
 export function npcLabel(name) {
   const text = String(name ?? '').trim();
   if (!text) return 'an NPC';
-
-  // The label in brackets is the clean name when the console sends one.
-  const label = text.match(/\(([^)]+)\)\s*$/)?.[1];
-  const cleaned = (label || text)
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/[_-]?\d[\w-]*$/g, ' ')
-    .replace(/[_.]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const match = NPC_LABELS.find(([pattern]) => pattern.test(cleaned) || pattern.test(text));
-  if (match) return match[1];
+  const known = knownNpcLabel(text);
+  if (known) return known;
+  const cleaned = cleanNpcName(text);
   if (!cleaned || /^\d+$/.test(cleaned)) return 'an NPC';
   return cleaned.slice(0, 40);
 }

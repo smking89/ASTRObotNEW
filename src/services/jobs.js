@@ -30,6 +30,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { startOnboardingLoop } from './onboarding-service.js';
 import { startGameBroadcastLoop } from './game-broadcast.js';
+import { startSpawnPointLoop } from './spawn-points.js';
 import { settleExpiredAuctions } from './marketplace-service.js';
 import { closeExpiredPolls } from './poll-service.js';
 import { sweepAnnouncementRetries } from './announcement-service.js';
@@ -261,6 +262,7 @@ export function startJobs(client) {
   const webhook = startTip4ServWebhook({ client, rconManager });
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
   const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
+  const stopSpawnPoints = startSpawnPointLoop({ rconManager });
 
   const marketLoop = setInterval(() => {
     settleExpiredAuctions(client).catch((error) => log.warn('Marketplace auction settlement failed', error));
@@ -534,6 +536,7 @@ export function startJobs(client) {
       stopZoneQueues();
       stopOnboarding();
       stopGameBroadcast();
+      stopSpawnPoints();
       stopPlaytime();
       stopStats();
       stopPositions();

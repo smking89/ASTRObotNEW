@@ -20,11 +20,13 @@ import { isStandaloneCommand } from '../src/core/router.js';
 import { assertManualMintAllowed, balances, claimDaily, credit, debit, depositToBank, mint, transfer } from '../src/services/economy-service.js';
 import { awardXp, summary } from '../src/services/progression-service.js';
 import { isEntityId, isNpc, isPlayerListReply, parseLine, parsePlayerList, parsePosition, parseRotationYaw } from '../src/services/rcon/parser.js';
-import { buildKillfeedEmbed, dispatchKillfeed, formatKillfeed, npcDeathText, npcLabel, pickVerb } from '../src/services/rcon/killfeed.js';
+import { buildKillfeedEmbed, cleanNpcName, dispatchKillfeed, formatKillfeed, npcDeathText, npcLabel, pickVerb } from '../src/services/rcon/killfeed.js';
 import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/services/rcon/placeholders.js';
-import { buildGameBroadcastText } from '../src/services/game-broadcast.js';
-import { buildEntitySpawnCommand, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
+import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-broadcast.js';
+import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
+import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
+import { buildEntitySignPlan, parseSpawnedEntityId } from '../src/services/entity-signs.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -1214,6 +1216,40 @@ async function main() {
       npcDeathText({ victim: { name: 'Alice' }, killer: { name: 'bear (Bear)' } }) === '**Alice** was mauled by a **Bear**',
   );
   ok(
+    'entity sign plan makes unique dots in front of the player',
+    (() => {
+      const plan = buildEntitySignPlan({ text: 'HI', x: 0, y: 5, z: 0, yaw: 0, spacing: 2 });
+      const keys = new Set(plan.pixels.map((point) => `${point.x},${point.y},${point.z}`));
+      return (
+        plan.text === 'HI' &&
+        plan.pixels.length > 10 &&
+        plan.pixels.every((point) => [point.x, point.y, point.z].every(Number.isFinite)) &&
+        keys.size === plan.pixels.length
+      );
+    })(),
+  );
+  ok(
+    'repeating spawns validate the timer and amount',
+    everyMinutes(30) === 30 &&
+      spawnAmount(3) === 3 &&
+      (() => {
+        try {
+          everyMinutes(0);
+          return false;
+        } catch {
+          return true;
+        }
+      })() &&
+      (() => {
+        try {
+          spawnAmount(11);
+          return false;
+        } catch {
+          return true;
+        }
+      })(),
+  );
+  ok(
     'protect box is one Box zone with building and damage off',
     (() => {
       const plan = buildProtectCommands({ name: 'base', x: 10, y: 5, z: 10, width: 30, height: 20, depth: 40 });
@@ -1233,12 +1269,32 @@ async function main() {
       searchSpawnEntities('palm').length > 0,
   );
   ok(
+    'a refused entity spawn is not counted as sent',
+    entitySpawnSucceeded('server spawned bear[2480363] at (2000.00, 300.00, 2000.00)') === true &&
+      entitySpawnSucceeded('Entity type not found') === false &&
+      entitySpawnSucceeded('') === false,
+  );
+  ok(
+    'a spawned entity id is read from the console reply',
+    parseSpawnedEntityId('server spawned woodbox_deployed[2494616] at (2000.00, 300.00, 2000.00)') === '2494616' &&
+      parseSpawnedEntityId('Entity type not found') === null,
+  );
+  ok(
+    'the first in-game ad waits one minute, then uses the interval',
+    (() => {
+      const at = 1_000_000;
+      const last = firstAdLastSent({ minutes: 30, at });
+      return last === at - 29 * 60_000 && at + 60_000 - last === 30 * 60_000;
+    })(),
+  );
+  ok(
     'in-game ad fills the plan and strips quotes',
     buildGameBroadcastText({ message: 'Powered by AstroBot', includePlan: true, planLabel: 'Pro' }) ===
       'Powered by AstroBot · Pro plan' &&
       buildGameBroadcastText({ message: 'Visit {server} · {plan}', planLabel: 'Max', serverName: 'Live' }) ===
         'Visit Live · Max' &&
       buildGameBroadcastText({ message: 'Say "hi"', planLabel: 'Basic' }) === "Say 'hi'" &&
+      buildGameBroadcastText({ message: '{plan}', includePlan: true, planLabel: 'Pro' }) === 'Pro' &&
       buildGameBroadcastText({ message: '' }) === 'Powered by AstroBot',
   );
   ok(
@@ -1276,7 +1332,9 @@ async function main() {
       npcLabel('bradleyapc') === 'Bradley APC' &&
       npcLabel('patrolhelicopter') === 'Patrol Helicopter' &&
       npcLabel('polarbear') === 'Polar Bear' &&
-      npcLabel('stag') === 'Stag',
+      npcLabel('stag') === 'Stag' &&
+      cleanNpcName('scientistnpc_1234 (Scientist)') === 'Scientist' &&
+      cleanNpcName('bear[2480363]') === 'bear',
   );
   ok(
     'kill verbs follow the distance',
