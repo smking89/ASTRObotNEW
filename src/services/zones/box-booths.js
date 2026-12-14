@@ -759,19 +759,32 @@ export async function handleBoothReturn({ guildId, connection, boothName }) {
  * Shifts a booth by small amounts until the glow lines up with the walls.
  * Position and rotation are two console edits; the saved file follows.
  */
-export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy = 0, dz = 0, dyaw = 0 }) {
+/**
+ * Metres along the booth's own turn: `forward` is the way the box faces, and
+ * `right` is 90 degrees to it. Rust turns clockwise, with 0 along +Z.
+ */
+export function boothDirectionOffset(yawDegrees, forward = 0, right = 0) {
+  const radians = ((Number(yawDegrees) || 0) * Math.PI) / 180;
+  return {
+    dx: Number(forward) * Math.sin(radians) + Number(right) * Math.cos(radians),
+    dz: Number(forward) * Math.cos(radians) - Number(right) * Math.sin(radians),
+  };
+}
+
+export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy = 0, dz = 0, dyaw = 0, forward = 0, right = 0 }) {
   const state = await readBooths();
   const name = cleanBoothName(boothName);
   const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
   if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-  const moveX = Number(dx) || 0;
   const moveY = Number(dy) || 0;
-  const moveZ = Number(dz) || 0;
   const turn = Number(dyaw) || 0;
+  const sideways = boothDirectionOffset(entry.yaw, forward, right);
+  const moveX = (Number(dx) || 0) + sideways.dx;
+  const moveZ = (Number(dz) || 0) + sideways.dz;
   if ([moveX, moveY, moveZ, turn].every((value) => value === 0)) {
-    throw new ValidationError('Give at least one nudge: x, y, z or yaw.');
+    throw new ValidationError('Give at least one nudge: x, y, z, yaw, forward or right.');
   }
   if (Math.abs(moveX) > 20 || Math.abs(moveY) > 20 || Math.abs(moveZ) > 20) {
     throw new ValidationError('A nudge moves at most 20 m. Use delete and create for a bigger move.');
@@ -850,19 +863,31 @@ export async function setBoothGridHere({ guildId, boothName }) {
  * Moves the booth centre onto the nearest 3 m grid line on X and Z. Height and
  * yaw stay as they are. `moved: false` means it was already on the grid.
  */
-export async function snapBoxBooth({ guildId, connection, boothName }) {
+export async function snapBoxBooth({ guildId, connection, boothName, confirm = false }) {
   const state = await readBooths();
   const name = cleanBoothName(boothName);
   const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
   if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-  const grid = await boothGrid(guildId);
+  // With no saved line yet, take it from this booth. The first snap then keeps
+  // the box where staff put it instead of moving it off the room.
+  const saved = (await gridStore.read()).grids.find((row) => String(row.guildId) === String(guildId));
+  if (!saved) {
+    const offset = await setBoothGridHere({ guildId, boothName });
+    return { booth: entry, moved: false, dx: 0, dz: 0, savedGrid: offset };
+  }
+  const grid = { x: Number(saved.x) || 0, z: Number(saved.z) || 0 };
   const nextX = round(snapToGrid(entry.x, grid.x));
   const nextZ = round(snapToGrid(entry.z, grid.z));
   const dx = round(nextX - entry.x);
   const dz = round(nextZ - entry.z);
   if (nextX === entry.x && nextZ === entry.z) return { booth: entry, moved: false, dx: 0, dz: 0 };
+
+  // A big jump usually means the saved line does not belong to this room.
+  if (!confirm && Math.hypot(dx, dz) > 0.9) {
+    return { booth: entry, moved: false, dx, dz, needsConfirm: true };
+  }
 
   const failures = await runCommands({
     guildId,

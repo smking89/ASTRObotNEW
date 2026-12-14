@@ -88,6 +88,13 @@ export function boothAdjustRows(booth) {
   if (!booth) return [];
   const id = (axis, step) => customId('tp', 'booth-nudge', booth.name, axis, step);
   return [
+    // Move the way the box faces, not the way the world points.
+    row(
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'forward', '0.5'), label: 'Forward 0.5', emoji: '⬆️' }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'back', '0.5'), label: 'Back 0.5', emoji: '⬇️' }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'left', '0.5'), label: 'Left 0.5', emoji: '⬅️' }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'right', '0.5'), label: 'Right 0.5', emoji: '➡️' }),
+    ),
     row(
       button({ id: id('x', '-0.1'), label: 'X -0.1' }),
       button({ id: id('x', '0.1'), label: 'X +0.1' }),
@@ -102,6 +109,7 @@ export function boothAdjustRows(booth) {
     ),
     row(
       button({ id: customId('tp', 'booth-snap', booth.name), label: 'Snap to 3 m grid' }),
+      button({ id: customId('tp', 'booth-snap', booth.name, 'force'), label: 'Snap anyway' }),
       button({ id: customId('tp', 'booth-grid', booth.name), label: 'Use this booth as grid' }),
     ),
   ];
@@ -129,6 +137,7 @@ export function boothView({ booth, notice = null } = {}) {
     lines.push('Booth not found.');
   }
   lines.push(
+    '**Forward, Back, Left and Right** move the box 0.5 m the way it faces.',
     'The buttons below move the box 0.1 m or turn it 5° per press.',
     '**Snap to 3 m grid** puts the box centre on the nearest grid line on X and Z. A jump over 0.75 m usually means the line is wrong for this room.',
     '**Use this booth as grid** only saves the line through this box. It does not move the box. To centre the box, stand in the middle of the room and press **Move booth here**. Then press **Use this booth as grid** so later booths follow the same line.',

@@ -94,6 +94,7 @@ import {
   readBooths,
   boothsFilePath,
 } from '../src/services/zones/box-booths.js';
+import { boothDirectionOffset } from '../src/services/zones/box-booths.js';
 import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
 import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
 import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
@@ -5536,6 +5537,20 @@ async function main() {
     snapToGrid(100.4) === 99 && snapToGrid(100.6) === 102 && snapToGrid(-4.4) === -3,
   );
   ok(
+    'booth forward and right follow the box turn',
+    (() => {
+      const near = (a, b) => Math.abs(a - b) < 1e-9;
+      const f0 = boothDirectionOffset(0, 1, 0);
+      const r0 = boothDirectionOffset(0, 0, 1);
+      const f90 = boothDirectionOffset(90, 1, 0);
+      const r90 = boothDirectionOffset(90, 0, 1);
+      return (
+        near(f0.dx, 0) && near(f0.dz, 1) && near(r0.dx, 1) && near(r0.dz, 0) &&
+        near(f90.dx, 1) && near(f90.dz, 0) && near(r90.dx, 0) && near(r90.dz, -1)
+      );
+    })(),
+  );
+  ok(
     'grid snap follows the guild offset and keeps an aligned booth still',
     snapToGrid(100.4, 0.3) === 99.3 && snapToGrid(355.3, 1.3) === 355.3 && snapToGrid(-129.82, -0.82) === -129.82,
   );
@@ -5603,7 +5618,9 @@ async function main() {
   await okAsync('booth create, nudge, entry, delete and coord fallback', async () => {
     // Never touch data/booths.json from a test run.
     const previousFile = process.env.BOOTHS_FILE;
-    process.env.BOOTHS_FILE = pathJoin(tmpdir(), `astro-booths-smoke-${process.pid}.json`);
+    // A folder per run also isolates booth-grid.json from an old run.
+    const boothFolder = pathJoin(tmpdir(), `astro-booths-smoke-${process.pid}`);
+    process.env.BOOTHS_FILE = pathJoin(boothFolder, 'booths.json');
     const zoneCommands = [];
     // The booth finds its player from the live list, so the list must move too.
     let online = [{ displayname: 'SmokePlayer', posi: '(500,35,900)' }];
@@ -5787,12 +5804,27 @@ async function main() {
       }
 
       await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid', playerX: 100.4, playerY: 10, playerZ: 100.6 });
-      const snapped = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
-      if (!snapped.moved || snapped.booth.x !== 99 || snapped.booth.z !== 102) {
+      // The first snap saves the line from the box and does not move it.
+      const line = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
+      if (!line.savedGrid || line.moved || line.booth.x !== 100.4) {
+        throw new Error(`first snap must save the line: moved=${line.moved} saved=${Boolean(line.savedGrid)}`);
+      }
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid2', playerX: 101.7, playerY: 10, playerZ: 101.0 });
+      const snapped = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid2', confirm: true });
+      if (!snapped.moved || snapped.booth.x !== 100.4 || snapped.booth.z !== 100.6) {
         throw new Error(`snap failed: ${snapped.booth.x},${snapped.booth.z}`);
       }
-      const again = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
+      const again = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid2' });
       if (again.moved) throw new Error('a second snap moved a booth already on the grid');
+
+      // A jump over 0.9 m waits for a second press.
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'far', playerX: 104.6, playerY: 10, playerZ: 100.6 });
+      const blocked = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'far' });
+      if (!blocked.needsConfirm || blocked.moved) throw new Error('a big snap must wait for confirmation');
+      const forced = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'far', confirm: true });
+      if (!forced.moved || forced.booth.x !== 103.4) throw new Error(`a confirmed snap did not move: ${forced.booth.x}`);
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid2' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'far' });
 
       const styled = await setBoothStyle({
         guildId: 'smoke-booth',
@@ -5815,7 +5847,7 @@ async function main() {
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
       if ((await readBooths()).booths.length !== 0) throw new Error('delete did not clear booths.json');
     } finally {
-      await rm(boothsFilePath(), { force: true }).catch(() => null);
+      await rm(boothFolder, { recursive: true, force: true }).catch(() => null);
       if (previousFile === undefined) delete process.env.BOOTHS_FILE;
       else process.env.BOOTHS_FILE = previousFile;
     }

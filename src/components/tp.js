@@ -68,20 +68,18 @@ export default {
     if (action === 'booth-snap') {
       if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can snap a booth.' });
       if (!boothName) throw new ValidationError('That button has no booth name. Run `/tp booth` again.');
-      const { booth, moved, dx, dz } = await snapBoxBooth({ guildId: ctx.guildId, connection, boothName });
-      const jump = Math.hypot(Number(dx) || 0, Number(dz) || 0);
-      return ctx.update(
-        boothView({
-          booth,
-          notice: moved
-            ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. The box moved **${jump.toFixed(1)} m**.${
-                jump > 0.75
-                  ? ' If that pushed it out of your room, stand in the middle of the room, press **Move booth here**, then **Use this booth as grid**.'
-                  : ''
-              }`
-            : `**${booth.name}** is already on the 3 m grid.`,
-        }),
-      );
+      const force = ctx.args[2] === 'force';
+      const result = await snapBoxBooth({ guildId: ctx.guildId, connection, boothName, confirm: force });
+      const { booth } = result;
+      const jump = Math.hypot(Number(result.dx) || 0, Number(result.dz) || 0);
+      const notice = result.savedGrid
+        ? `Grid saved from **${boothName}**: X offset ${result.savedGrid.x}, Z offset ${result.savedGrid.z}. The box did not move. Later snaps follow this line.`
+        : result.needsConfirm
+          ? `This box is **${jump.toFixed(1)} m** off the saved line. Press **Snap anyway** to move it that far, or **Use this booth as grid** if the box is already correct for this room.`
+          : result.moved
+            ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. The box moved **${jump.toFixed(1)} m**.`
+            : `**${booth.name}** is already on the 3 m grid.`;
+      return ctx.update(boothView({ booth, notice }));
     }
 
     if (action === 'booth-grid') {
@@ -100,7 +98,8 @@ export default {
       if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can line up a booth.' });
       const [, name, axis, step] = ctx.args;
       const amount = Number(step);
-      if (!name || !['x', 'y', 'z', 'yaw'].includes(axis) || !Number.isFinite(amount)) {
+      const axes = ['x', 'y', 'z', 'yaw', 'forward', 'back', 'left', 'right'];
+      if (!name || !axes.includes(axis) || !Number.isFinite(amount)) {
         throw new ValidationError('That button is out of date. Run `/tp booth` again.');
       }
       const booth = await nudgeBoxBooth({
@@ -111,6 +110,8 @@ export default {
         dy: axis === 'y' ? amount : 0,
         dz: axis === 'z' ? amount : 0,
         dyaw: axis === 'yaw' ? amount : 0,
+        forward: axis === 'forward' ? amount : axis === 'back' ? -amount : 0,
+        right: axis === 'right' ? amount : axis === 'left' ? -amount : 0,
       });
       return ctx.update(
         boothView({ booth, notice: `**${booth.name}** at (${booth.x}, ${booth.y}, ${booth.z}) · yaw ${booth.yaw}°.` }),
