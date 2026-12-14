@@ -1,9 +1,10 @@
-import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { ButtonStyle, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
+import { button, customId, row } from '../ui/components.js';
 import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint, spawnEntityAtStaff } from '../services/spawn-points.js';
 
 export default {
@@ -110,7 +111,7 @@ export default {
     const amount = Math.max(1, Math.min(10, Number(ctx.option('amount')) || 1));
 
     // No coordinates are typed: the bot reads the staff member's live position.
-    const { pose, spawned, lastReply } = await spawnEntityAtStaff({
+    const { pose, spawned, lastReply, ids } = await spawnEntityAtStaff({
       guildId: ctx.guildId,
       userId: ctx.userId,
       connection,
@@ -137,6 +138,15 @@ export default {
       });
     }
 
+    // A refused spawn needs one press to clear it, and a good spawn needs a way
+    // to take the entity back out of the world.
+    const controls = [];
+    if (spawned > 0 && ids.length > 0) {
+      controls.push(row(button({ id: customId('spawn', 'undo', ...ids), label: 'Remove this spawn', emoji: '🗑️', style: ButtonStyle.Danger })));
+    } else if (spawned === 0) {
+      controls.push(row(button({ id: customId('spawn', 'dismiss'), label: 'Dismiss', emoji: '✖️', style: ButtonStyle.Secondary })));
+    }
+
     await ctx.reply({
       embeds: [
         buildEmbed({
@@ -152,6 +162,7 @@ export default {
           color: spawned > 0 ? COLORS.success : COLORS.neutral,
         }),
       ],
+      components: controls,
       flags: MessageFlags.Ephemeral,
     });
   },

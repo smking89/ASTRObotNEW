@@ -144,18 +144,22 @@ export async function spawnEntityAtStaff({ guildId, userId, connection, shortnam
 
   let spawned = 0;
   let lastReply = '';
+  const ids = [];
   for (let index = 0; index < runs; index += 1) {
     try {
       lastReply = zoneReplyText(await queueZoneCommand(guildId, connection, command));
       if (!entitySpawnSucceeded(lastReply)) break;
       spawned += 1;
+      // `server spawned bear[2480363] at (...)` gives the id that `entid kill` needs.
+      const id = String(lastReply ?? '').match(/\[(\d+)\]/)?.[1] ?? null;
+      if (id) ids.push(id);
     } catch (error) {
       lastReply = error.message;
       break;
     }
   }
 
-  return { entity, pose, command, spawned, lastReply, amount: runs };
+  return { entity, pose, command, spawned, lastReply, ids, amount: runs };
 }
 
 /**

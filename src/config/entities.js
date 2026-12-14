@@ -84,7 +84,8 @@ export const SPAWN_ENTITIES = Object.freeze([
   { name: 'Horse', shortname: 'testridablehorse', category: 'vehicle' },
 
   // World objects
-  { name: 'Cargo Ship (Military Transport)', shortname: 'cargoshipdynamic1', category: 'world' },
+  // cargoshipdynamic1 (the military transport) always answers "Couldn't spawn",
+  // so only the container ship is listed. Checked on the live server.
   { name: 'Cargo Ship (Containers)', shortname: 'cargoshipdynamic2', category: 'world' },
   { name: 'Magnet Crane', shortname: 'magnetcrane.entity', category: 'world' },
   { name: 'Metal Node', shortname: 'metal-ore', category: 'world' },

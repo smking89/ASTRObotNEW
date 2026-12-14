@@ -1445,13 +1445,13 @@ async function main() {
     (() => {
       const count = (category) => SPAWN_ENTITIES.filter((entry) => entry.category === category).length;
       return (
-        SPAWN_ENTITIES.length === 78 &&
+        SPAWN_ENTITIES.length === 77 &&
         count('npc') === 6 &&
         count('crate') === 24 &&
         count('vehicle') === 18 &&
         count('interactable') === 12 &&
-        count('world') === 18 &&
-        findSpawnEntity('cargoshipdynamic1')?.name === 'Cargo Ship (Military Transport)' &&
+        count('world') === 17 &&
+        findSpawnEntity('cargoshipdynamic1') === null &&
         findSpawnEntity('cargoshipdynamic2') !== null &&
         findSpawnEntity('magnetcrane.entity')?.name === 'Magnet Crane' &&
         findSpawnEntity('car_chassis_2module.entity')?.name === '2 Module Car (Empty)' &&

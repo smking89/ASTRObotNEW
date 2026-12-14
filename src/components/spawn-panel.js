@@ -26,6 +26,44 @@ export default {
       target,
     };
 
+    // The spawn reply carries its own buttons: one clears a refusal, the other
+    // takes a good spawn back out of the world with `entid kill <id>`.
+    if (action === 'dismiss') {
+      await ctx.interaction?.deleteReply?.().catch(() => null);
+      return null;
+    }
+
+    if (action === 'undo') {
+      const ids = ctx.args.slice(1).join(',').split(',').map((value) => value.trim()).filter((value) => /^\d+$/.test(value));
+      if (ids.length === 0) throw new ValidationError('Those ids are missing. Run `/spawn` again.');
+      const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      let removed = 0;
+      const failures = [];
+      for (const id of ids) {
+        try {
+          const reply = String(await connection.request(`entid kill ${id}`, 6000) ?? '');
+          if (/killed|removed|success/i.test(reply) || reply.trim() === '') removed += 1;
+          else failures.push(reply.slice(0, 120));
+        } catch (error) {
+          failures.push(error.message);
+        }
+      }
+      return ctx.update({
+        embeds: [
+          buildEmbed({
+            title: removed > 0 ? `Removed ${removed} spawn${removed === 1 ? '' : 's'}` : 'The server did not remove it',
+            description:
+              failures.length > 0
+                ? `Console: \`${failures[0]}\`${removed > 0 ? `\n${removed} of ${ids.length} removed.` : ''}`
+                : 'The entity is gone from the world.',
+            color: removed > 0 && failures.length === 0 ? COLORS.success : COLORS.warning,
+          }),
+        ],
+        components: [],
+      });
+    }
+
     if (action === 'category') return ctx.panel('spawn', { ...keep, category: ctx.values?.[0] ?? category });
     if (action === 'entity') return ctx.panel('spawn', { ...keep, entity: ctx.values?.[0] ?? null });
     if (action === 'target') return ctx.panel('spawn', { ...keep, target: ctx.values?.[0] ?? null });
