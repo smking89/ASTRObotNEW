@@ -71,6 +71,7 @@ import { buildSignCommands } from '../src/services/zones/neon-signs.js';
 import {
   boothGeometry,
   buildBoothCommands,
+  setBoothMessages,
   pointInBooth,
   parseBoothInfo,
   createBoxBooth,
@@ -5318,12 +5319,12 @@ async function main() {
   );
   const backPlan = buildReturnBoxCommands({ boothName: 'q1', playerX: 700, playerY: 40, playerZ: 800, color: '#FF0000' });
   ok(
-    'return box is a red Box with the back marker',
+    'return box is a red Box with clean text and no marker',
     backPlan.zoneName === 'booth_q1_back' &&
       backPlan.commands[0].includes('(700,41.5,800) 0 Box (3,3,3)') &&
       backPlan.commands.some((command) => command.includes('color (255,0,0)')) &&
       backPlan.commands.some((command) => command.includes('entermessage "Back to q1"')) &&
-      !backPlan.commands.some((command) => command.includes('BOOTH_BACK')),
+      !backPlan.commands.some((command) => command.includes('BOOTH') || command.includes('<#000000>')),
   );
   ok(
     'back marker is read as a return, not a leave',
@@ -5438,6 +5439,26 @@ async function main() {
       if (boothOccupants('smoke-booth', 'smoke').length !== 0) throw new Error('leave did not clear the booth');
       const afterLeave = (await readBooths()).booths.find((booth) => booth.guildId === 'smoke-booth' && booth.name === 'smoke');
       if (afterLeave?.lastEntry?.action !== 'queued') throw new Error('a leave replaced the last entry');
+
+      // Typed marker text is stripped before it reaches the console.
+      zoneCommands.length = 0;
+      const cleanText = await setBoothMessages({
+        guildId: 'smoke-booth',
+        connection: fake,
+        boothName: 'smoke',
+        enterText: 'Hi there [BOOTH:smoke]<#000000>',
+        leaveText: 'Bye now [BOOTH_LEAVE:smoke]',
+      });
+      const messageCommands = zoneCommands.filter((command) => command.includes('message'));
+      if (
+        cleanText.enterText !== 'Hi there' ||
+        cleanText.leaveText !== 'Bye now' ||
+        !messageCommands.some((command) => command.includes('entermessage "Hi there"')) ||
+        !messageCommands.some((command) => command.includes('leavemessage "Bye now"')) ||
+        messageCommands.some((command) => command.includes('BOOTH') || command.includes('<#000000>'))
+      ) {
+        throw new Error(`saved messages leaked a marker: ${messageCommands.join(' | ')}`);
+      }
 
       const targeted = await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke', x: 620.25, y: 35, z: 910.5 });
       if (targeted.actionType !== 'teleport' || targeted.actionData !== '620.25,35,910.5') {

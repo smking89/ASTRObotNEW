@@ -64,6 +64,8 @@ export function cleanBoothMessage(value) {
   return (
     String(value ?? '')
       .replace(/\[BOOTH(?:_LEAVE|_BACK)?:[^\]]*\]/gi, '')
+      // Old hidden-marker colour tags stay out of chat.
+      .replace(/<#[0-9a-f]{6}>/gi, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80) || null
@@ -680,7 +682,9 @@ export async function setBoothStyle({ guildId, connection, boothName, color = nu
 
   Object.assign(entry, next);
   await writeBooths(state);
-  log.info(`Booth ${entry.name} style updated${color ? ` colour ${entry.color}` : ''}${size ? ` size ${entry.sizeX}x${entry.sizeY}x${entry.sizeZ}` : ''}.`);
+  log.info(
+    `Booth ${entry.name} style updated${color ? ` colour ${entry.color}` : ''}${sizeMetres ? ` size ${entry.sizeX}x${entry.sizeY}x${entry.sizeZ}` : ''}.`,
+  );
   return entry;
 }
 
