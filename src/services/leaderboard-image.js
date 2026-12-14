@@ -2,7 +2,7 @@ import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Helios-style leaderboard renderer.
+ * Leaderboard renderer with stats, podium rows and prize chests.
  *
  * One wide card: dark navy rows, solid gold/silver/bronze rows for the podium,
  * a "TOP N" header and a rounded footer. Prize chests sit on the podium rows.

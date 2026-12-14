@@ -118,7 +118,7 @@ word fits.
 - `/sign remove` removes the Box zone too. If the zone stays, the reply gives the
   `/protect` command that removes it.
 - After a game-server start the Box zone comes back with the dots.
-- `/sign preview:true text:HELIOS` shows the dots as text and the dot count.
+- `/sign preview:true text:WELCOME` shows the dots as text and the dot count.
   Nothing is spawned.
 - `/sign autobuild:false` stops the automatic rebuild on this server.
   `/sign autobuild:true` turns it back on. The manual rebuild always works.

@@ -97,7 +97,7 @@ export default {
 
     if (ctx.option('preview')) {
       const text = ctx.option('text');
-      if (!text) throw new ValidationError('Give the sign text to preview, for example `/sign preview:true text:HELIOS`.');
+      if (!text) throw new ValidationError('Give the sign text to preview, for example `/sign preview:true text:WELCOME`.');
       const preview = renderSignPreview({ text, spacing: Number(ctx.option('spacing')) || 3 });
       await ctx.reply({
         embeds: [
@@ -129,7 +129,7 @@ export default {
                     `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})` +
                     (row.protect ? ' · protected' : ' · no Box zone'),
                 )
-                .join('\n') || 'No saved signs. Build one with `/sign text:HELIOS name:helios`.',
+                .join('\n') || 'No saved signs. Build one with `/sign text:WELCOME name:welcome`.',
             color: COLORS.brand,
           }),
         ],

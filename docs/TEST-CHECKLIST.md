@@ -323,7 +323,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Local killfeed | Kill a player | Line or embed in `channels.killfeed` | `src/services/rcon/killfeed.js` |
 | [ ] | Placeholders | Use `{killer}`, `{weapon}`, `{distance}`, `{grid}` | All filled, unknown tokens left as typed | `src/services/rcon/placeholders.js` |
 | [ ] | Empty clan brackets | Kill a player with no clan | No `[]` in the line | `formatKillfeed` |
-| [ ] | Helios placeholders | Use `{KillerPlayerName}`, `{KillerKD}` | Names, stats and ratios filled | `placeholders.js` |
+| [ ] | Game-feed placeholders | Use `{KillerPlayerName}`, `{KillerKD}` | Names, stats and ratios filled | `placeholders.js` |
 | [ ] | Embed mode | Enable `killfeed.embed` | Killer rank badge attached as thumbnail | `src/services/rcon/killfeed.js` |
 | [ ] | NPC filter | Kill a scientist | Hidden when `killfeed.showNpc` is off, coins still paid | `telemetry.js` → `handleKill` |
 | [ ] | Global feed | Enable `killfeed.globalEnabled`, set `channels.globalKillfeed` | Kill published within 5 seconds with the server label | `src/services/global-killfeed-service.js` |

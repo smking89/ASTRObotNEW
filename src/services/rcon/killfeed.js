@@ -20,7 +20,7 @@ const log = createLogger('killfeed');
  *   {killer} {victim} {weapon} {distance} {grid} {killer_clan} {victim_clan}
  *   {killer_id} {victim_id} {server} {time}
  *
- * Helios stat tokens (see placeholders.js):
+ * Stat tokens (see placeholders.js):
  *   {KillerPlayerName} {KillerKills} {KillerDeaths} {KillerKD}
  *   {KillerCurrentStreak} {KillerBestStreak} {KillerStreak}
  *   {KillerWallet} {VictimWallet} {Currency} {Stolen} {Distance}

@@ -1,4 +1,4 @@
--- Helios-style kill placeholders need PvP/PvE splits and kill streaks, plus the
+-- Kill placeholders need PvP/PvE splits and kill streaks, plus the
 -- wallet amount and distance captured at the moment of the kill. Existing kills
 -- and deaths predate the split, so they backfill as PvP.
 ALTER TABLE players ADD COLUMN pvp_kills INTEGER NOT NULL DEFAULT 0;

@@ -1375,7 +1375,7 @@ async function main() {
       const plan = buildSignProtectPlan({
         pixels: [{ x: 0, y: 10, z: 0 }, { x: 10, y: 20, z: 0 }],
         baseY: 5,
-        name: 'HELIOS',
+        name: 'WELCOME',
       });
       return (
         plan.size.x === 18 &&
@@ -1384,7 +1384,7 @@ async function main() {
         plan.center.x === 5 &&
         plan.center.z === 0 &&
         plan.baseY === 5 &&
-        plan.name.startsWith('sign-HELIOS-') &&
+        plan.name.startsWith('sign-WELCOME-') &&
         plan.name.length <= 20 &&
         signZoneName('A'.repeat(20)) !== signZoneName('B'.repeat(20))
       );
@@ -1430,7 +1430,7 @@ async function main() {
       buildGameBroadcastText({ message: '' }) === 'Powered by AstroBot',
   );
   ok(
-    'Helios and tailored placeholders fill',
+    'game-feed and tailored placeholders fill',
     usesPvePlaceholder('{KillerPvEKills}') &&
       !usesPvePlaceholder('{KillerKills}') &&
       distanceLabel() === 'Mystery Box' &&
@@ -1510,7 +1510,7 @@ async function main() {
     bareKill,
   );
 
-  // --- Helios-style killfeed placeholders --------------------------------
+  // --- Game-feed killfeed placeholders ------------------------------------
   const FEED_KILLER = '200000000000000101';
   const FEED_VICTIM = '200000000000000102';
   upsertLink({ guildId: GUILD, userId: FEED_KILLER, platform: 'xbox', gamertag: 'FeedKiller' });
@@ -1534,7 +1534,7 @@ async function main() {
       '{KillerPlayerName}|{VictimPlayerName}|{KillerKills}|{KillerDeaths}|{KillerKD}|{KillerCurrentStreak}|{KillerBestStreak}|{KillerStreak}|{KillerWallet}|{VictimWallet}|{Currency}|{Stolen}|{Distance}|{KillerPvPKills}|{KillerPvPDeaths}|{KillerPvPKD}|{VictimPvPKills}|{VictimPvPDeaths}|{VictimPvPKD}',
   });
   ok(
-    'helios placeholders interpolate names, stats, wallets and ratios',
+    'game-feed placeholders interpolate names, stats, wallets and ratios',
     placeholderLine === 'FeedKiller|FeedVictim|1|0|1.00|1|1|1|500|1,000|coins|0|Mystery Box|1|0|1.00|0|1|0.00',
     placeholderLine,
   );

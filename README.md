@@ -493,7 +493,7 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
 - Killfeed layout is a template with `{killer}`, `{victim}`, `{weapon}`, `{distance}`, `{grid}`,
   `{killer_clan}`, `{victim_clan}`, `{killer_id}`, `{victim_id}`, `{server}`, `{time}`. Clan tokens
   accept `{clan}`, `[clan]` and `[{clan}]`; empty clans never leave `[]`.
-- Helios-style live placeholders work in the local and global killfeed layouts:
+- Live game-feed placeholders work in the local and global killfeed layouts:
   `{KillerPlayerName}`, `{VictimPlayerName}`, `{KillerKills}`, `{KillerDeaths}`,
   `{KillerCurrentStreak}`, `{KillerBestStreak}`, `{KillerKD}`, `{KillerStreak}`,
   `{VictimKills}`, `{VictimDeaths}`, `{VictimCurrentStreak}`, `{VictimBestStreak}`, `{VictimKD}`,

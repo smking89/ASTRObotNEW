@@ -25,7 +25,7 @@ export function isNightHour(hour) {
 const clean = (value) => String(value ?? '').replace(/["\r\n]/g, '').replace(/\s+/g, ' ').trim();
 
 /**
- * Skip night by Quick Chat vote, the way Helios does it.
+ * Skip night by Quick Chat vote.
  *
  * Every 15 s the service asks each server for `env.time`. When the clock enters
  * the night window it opens voting and says so in game. A player votes by

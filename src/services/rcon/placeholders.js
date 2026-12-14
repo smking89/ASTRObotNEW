@@ -4,7 +4,7 @@ import { formatNumber, gridRef, truncate } from '../../utils/format.js';
 import { personalRank } from '../../ui/rank-icons.js';
 
 /**
- * Helios-style game feed placeholders.
+ * Game feed placeholders.
  *
  * Templates may mix the legacy lowercase tokens ({killer}, {weapon}, ...) with
  * the CamelCase stat tokens built here. Unknown tokens are left untouched so a
@@ -113,7 +113,7 @@ export function playerStatFields(account) {
   };
 }
 
-/** `123m` when a distance was tracked, otherwise the Helios fallback label. */
+/** `123m` when a distance was tracked, otherwise the fallback label. */
 export function distanceLabel(meters) {
   const value = Number(meters);
   return Number.isFinite(value) && value >= 0 ? `${Math.round(value)}m` : 'Mystery Box';
@@ -183,7 +183,7 @@ export function buildPlaceholders({ guildId, event, settings = null, identity = 
     values[`${side}CurrentStreak`] = formatNumber(stats.currentStreak);
     values[`${side}BestStreak`] = formatNumber(stats.bestStreak);
     values[`${side}KD`] = stats.kd;
-    // Helios also exposes {KillerStreak}; it is the current streak.
+    // {KillerStreak} is the same number as the current streak.
     values[`${side}Streak`] = formatNumber(stats.currentStreak);
     values[`${side}PvPKills`] = formatNumber(stats.pvpKills);
     values[`${side}PvPDeaths`] = formatNumber(stats.pvpDeaths);
