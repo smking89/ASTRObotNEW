@@ -6146,6 +6146,21 @@ async function main() {
   const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
   ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
   const { restartNoticeText } = await import('../src/services/staff-alerts.js');
+  const { sendStaffAlert: sendAlert } = await import('../src/services/staff-alerts.js');
+  const pushedAlerts = [];
+  const probeChannel = { id: 'alert-log', name: 'bot-logs', isTextBased: () => true, send: async (payload) => { pushedAlerts.push(payload); return {}; } };
+  const probeGuild = { id: 'alert-guild', channels: { cache: new Map([['alert-log', probeChannel]]) } };
+  const probeClient = {
+    isReady: () => true,
+    guilds: { cache: { get: () => null, first: () => probeGuild } },
+    channels: { fetch: async () => null },
+  };
+  await sendAlert(probeClient, { title: 'routine', description: 'quiet', silent: true });
+  await sendAlert(probeClient, { title: 'problem', description: 'loud' });
+  ok(
+    'a silent notice does not push and a problem notice does',
+    pushedAlerts.length === 2 && pushedAlerts[0].flags === 4096 && pushedAlerts[1].flags === undefined,
+  );
   ok(
     'the restart notice is one line and names no server',
     restartNoticeText({ changed: 0, unchanged: 3, live: 81 }) === 'Commands unchanged, 81 live on 3 server(s).' &&
