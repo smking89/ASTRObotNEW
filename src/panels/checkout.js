@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getMembership, isActive } from '../db/repositories/memberships.js';
 import { guildPlan, trialForGuild } from '../services/plan-service.js';
@@ -20,7 +21,10 @@ export default {
     const trial = trialForGuild(ctx.guildId);
 
     const open = config.enabled !== false;
-    const cashTag = String(config.cashAppTag ?? '').trim().replace(/^\$+/, '');
+    // The bot owner's tag wins in every server. A server's own tag is a
+    // fallback for a build that has no CASHAPP_TAG.
+    const ownerTag = String(env.cashAppTag ?? '').trim().replace(/^\$+/, '');
+    const cashTag = ownerTag || String(config.cashAppTag ?? '').trim().replace(/^\$+/, '');
     const cashUrl = cashTag ? `https://cash.app/$${cashTag}` : null;
     // The manual flow lives here: the owner pays, then staff hand out the role
     // and a licence key. Only staff may issue the key.

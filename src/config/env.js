@@ -57,6 +57,11 @@ export const env = Object.freeze({
   // Optional Discord webhook. The unit posts here when the bot stops.
   alertWebhookUrl: str('ALERT_WEBHOOK_URL'),
 
+  // The bot owner's Cash App $cashtag. Every /checkout card shows it, so a
+  // server owner can pay for Pro or Max. A server's own tag is used only when
+  // this is empty.
+  cashAppTag: str('CASHAPP_TAG'),
+
   runtime: Object.freeze({
     enableBackgroundJobs: bool('ENABLE_BACKGROUND_JOBS', true),
     // When true, guilds must be approved with /dev guild approve before use.

@@ -233,8 +233,8 @@ export const CONFIG_SECTIONS = Object.freeze({
       boolean('checkout.enabled', 'Checkout open'),
       text(
         'checkout.cashAppTag',
-        'Cash App $cashtag',
-        'Shown on /checkout with a Pay on Cash App button. Example: $YourTag. Leave blank to hide the button.',
+        'Server Cash App tag (fallback)',
+        'Used only when the bot owner has not set CASHAPP_TAG. The owner tag is shown on /checkout in every server. Example: $YourTag.',
       ),
       text('checkout.paymentNote', 'Payment note', 'Optional line under How to pay, for example “Send as friends and family”.'),
       text('checkout.proMonthlyUrl', 'Pro monthly payment URL', 'A payment page for Pro at $12/month. Falls back to the legacy Pro URL.'),
