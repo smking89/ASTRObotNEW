@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { COLORS } from '../config/constants.js';
 import { PREVIEW_PANELS, INDEX_MARKER, rebuildPreviewIndex } from './preview-service.js';
 import { sendStaffAlert } from './staff-alerts.js';
+import { footerStarts } from '../ui/embed-markers.js';
 import { getPreviewHealthAlert, savePreviewHealthAlert, savePreviewHealthRun } from '../db/repositories/preview-health.js';
 import { createLogger } from '../core/logger.js';
 
@@ -32,7 +33,7 @@ const isIndexIssue = (issue) =>
  */
 export function previewHealthIssues(messages, { guildId, channelId }) {
   const issues = [];
-  const index = messages.find((message) => footerOf(message).startsWith(INDEX_MARKER));
+  const index = messages.find((message) => footerStarts(footerOf(message), INDEX_MARKER));
   const links = String(index?.embeds?.[0]?.description ?? '');
 
   if (!index) {

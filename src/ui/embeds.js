@@ -3,6 +3,7 @@ import { COLORS, DISCORD_LIMITS } from '../config/constants.js';
 import { brandFooter, getBrandColor, getBrandFooterIconUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
 import { applyIcons } from './icons.js';
+import { encodeFooterNote } from './embed-markers.js';
 import { embedCharacterCount } from './limits.js';
 
 /** Single source of truth for embed styling across panes, feeds and alerts. */
@@ -96,7 +97,7 @@ function addBudgetedFields(embed, fields, fixedChars) {
   if (prepared.length > 0) embed.addFields(prepared);
 }
 
-export function buildEmbed({ title = null, description = null, color = COLORS.brand, fields = [], footer = null, thumbnail = null, image = null, author = null, timestamp = true } = {}) {
+export function buildEmbed({ title = null, description = null, color = COLORS.brand, fields = [], footer = null, rawFooter = null, thumbnail = null, image = null, author = null } = {}) {
   const embed = new EmbedBuilder();
   const resolvedColor = color === COLORS.brand ? getBrandColor() : color;
   const embedTitle = title ? truncate(formatEmbedText(title), DISCORD_LIMITS.embedTitleMax) : null;
@@ -105,9 +106,18 @@ export function buildEmbed({ title = null, description = null, color = COLORS.br
   if (embedDescription) embed.setDescription(embedDescription);
   if (resolvedColor !== null) embed.setColor(resolvedColor);
 
-  // Every footer carries the copyright, and the icon is the configured logo
-  // (or the bot avatar, which is set once the client is ready).
-  const footerText = footer === false ? null : brandFooter(footer);
+  // Every footer carries the copyright only, and the icon is the configured
+  // logo (or the bot avatar, which is set once the client is ready). A panel
+  // name does not belong there: a footer note is kept as invisible characters,
+  // so the bot can still find its own posts. `rawFooter` is for text the owner
+  // typed, such as the rules footer.
+  const hiddenNote = footer && footer !== false && !rawFooter ? encodeFooterNote(formatEmbedText(footer)) : '';
+  const copyright = brandFooter();
+  const footerText = rawFooter
+    ? truncate(formatEmbedText(rawFooter), DISCORD_LIMITS.embedFooterMax)
+    : footer === false
+      ? null
+      : `${truncate(copyright, DISCORD_LIMITS.embedFooterMax - hiddenNote.length)}${hiddenNote}`;
 
   const fixedChars = embedCharacterCount({
     title: embedTitle,
@@ -136,7 +146,7 @@ export function buildEmbed({ title = null, description = null, color = COLORS.br
     if (sameBrand(nextAuthor.iconURL)) delete nextAuthor.iconURL;
     embed.setAuthor(nextAuthor);
   }
-  if (timestamp) embed.setTimestamp(new Date());
+  // No timestamp: the footer stays one short copyright line.
   return embed;
 }
 

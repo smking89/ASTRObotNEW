@@ -82,7 +82,7 @@ export const env = Object.freeze({
     // Public https image used as the embed footer icon. Empty falls back to the
     // bot avatar, so uploading the logo as the application icon is enough.
     logoUrl: str('BRAND_LOGO_URL'),
-    copyright: str('BRAND_COPYRIGHT', `© ${new Date().getFullYear()} AstroBot. All rights reserved.`),
+    copyright: str('BRAND_COPYRIGHT', `© ${new Date().getFullYear()} AstroBot. All rights Reserved.`),
   }),
 
   economy: Object.freeze({

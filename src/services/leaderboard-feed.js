@@ -1,6 +1,7 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { footerHas } from '../ui/embed-markers.js';
 import { createLogger } from '../core/logger.js';
 import {
   LEADERBOARD_METRICS,
@@ -42,7 +43,7 @@ async function publishBoards({ client, channel, guild, scope }) {
   const markerBase = scope === 'global' ? GLOBAL_MARKER : MARKER;
   const recent = await channel.messages.fetch({ limit: 100 });
   const ownMessages = [...recent.values()].filter(
-    (message) => message.author?.id === client.user.id && footerOf(message).includes(markerBase),
+    (message) => message.author?.id === client.user.id && footerHas(footerOf(message), markerBase),
   );
 
   for (const metric of LEADERBOARD_METRICS) {
@@ -70,7 +71,7 @@ async function publishBoards({ client, channel, guild, scope }) {
     }).setImage('attachment://leaderboard.png');
 
     const payload = { embeds: [embed], files: [attachment], components: [], allowedMentions: { parse: [] } };
-    const existing = ownMessages.find((message) => footerOf(message).includes(marker));
+    const existing = ownMessages.find((message) => footerHas(footerOf(message), marker));
 
     if (existing) await existing.edit(payload);
     else await channel.send(payload);
@@ -78,7 +79,7 @@ async function publishBoards({ client, channel, guild, scope }) {
 
   // Remove any pre-per-metric board left in this channel.
   for (const message of ownMessages) {
-    if (LEADERBOARD_METRICS.some((entry) => footerOf(message).includes(`${markerBase} · ${entry.id}`))) continue;
+    if (LEADERBOARD_METRICS.some((entry) => footerHas(footerOf(message), `${markerBase} · ${entry.id}`))) continue;
     await message.delete().catch(() => null);
   }
 }

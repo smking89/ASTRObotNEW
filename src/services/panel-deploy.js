@@ -1,5 +1,6 @@
 import { ButtonStyle, ChannelType } from 'discord.js';
 import { button, customId, row } from '../ui/components.js';
+import { footerHas } from '../ui/embed-markers.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { normalizeStructureName } from './template-builder.js';
@@ -418,7 +419,7 @@ function describeMessage(message, definition) {
   const components = message.components;
   const count = Number(components?.size ?? components?.length ?? 0);
   const footer = String(message.embeds?.[0]?.footer?.text ?? '');
-  const stale = Boolean(definition.revision && !footer.includes(`v${definition.revision}`));
+  const stale = Boolean(definition.revision && !footerHas(footer, `v${definition.revision}`));
   return { found: true, hasButtons: count > 0, stale, message };
 }
 
@@ -457,7 +458,7 @@ export async function inspectPanelMessage(channel, definition) {
         storedMessage = null;
       }
       const storedFooter = String(storedMessage?.embeds?.[0]?.footer?.text ?? '');
-      if (storedMessage && storedFooter.includes(definition.marker)) return describeMessage(storedMessage, definition);
+      if (storedMessage && footerHas(storedFooter, definition.marker)) return describeMessage(storedMessage, definition);
       try {
         deletePostedPanel(guildId, definition.marker);
       } catch {
@@ -481,7 +482,7 @@ export async function inspectPanelMessage(channel, definition) {
     recent?.find?.(
       (entry) =>
         (!botId || entry.author?.id === botId) &&
-        String(entry.embeds?.[0]?.footer?.text ?? '').includes(definition.marker),
+        footerHas(entry.embeds?.[0]?.footer?.text, definition.marker),
     ) ?? null;
   if (!message) return { found: false, hasButtons: false, unknown: false, stale: false };
   return describeMessage(message, definition);

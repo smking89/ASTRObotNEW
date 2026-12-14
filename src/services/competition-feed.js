@@ -2,6 +2,7 @@ import { ChannelType } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getDb } from '../db/index.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { footerHas } from '../ui/embed-markers.js';
 import { COLORS } from '../config/constants.js';
 import { formatNumber } from '../utils/format.js';
 import { createLogger } from '../core/logger.js';
@@ -68,7 +69,7 @@ export async function refreshCompetitionBoards(client, { limit = 5 } = {}) {
 
       const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
       const existing = [...(recent?.values?.() ?? [])].find((message) =>
-        String(message.embeds?.[0]?.footer?.text ?? '').includes(COMPETITION_MARKER),
+        footerHas(message.embeds?.[0]?.footer?.text, COMPETITION_MARKER),
       );
       if (existing) await existing.edit(payload);
       else await channel.send(payload);

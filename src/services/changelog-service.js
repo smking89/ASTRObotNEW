@@ -1,5 +1,6 @@
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { footerHas, footerStarts } from '../ui/embed-markers.js';
 
 /**
  * The public update feed. One channel, one post per release or hotfix.
@@ -30,7 +31,6 @@ export async function postUpdate({ guild, kind = 'update', version, notes, actor
   if (!String(notes ?? '').trim()) throw new Error('Write the change notes first.');
 
   const embed = updateEmbed({ kind, version, notes });
-  if (actorId) embed.setFooter({ text: `${UPDATE_MARKER} · ${new Date().toISOString().slice(0, 10)} · ${actorId}` });
 
   const message = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
 
@@ -39,7 +39,7 @@ export async function postUpdate({ guild, kind = 'update', version, notes, actor
   const recent = await channel.messages.fetch({ limit: 25 }).catch(() => null);
   for (const old of recent ? [...recent.values()] : []) {
     const footer = String(old.embeds?.[0]?.footer?.text ?? '');
-    if (old.id !== message.id && old.pinned && footer.startsWith(`${UPDATE_MARKER} · `) && !footer.includes('intro')) {
+    if (old.id !== message.id && old.pinned && footerStarts(footer, `${UPDATE_MARKER} · `) && !footerHas(footer, 'intro')) {
       await old.unpin().catch(() => null);
     }
   }
@@ -53,7 +53,7 @@ export async function ensureUpdateIntro(guild) {
   if (!channel) return null;
   const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
   const messages = recent ? [...recent.values()] : [];
-  const intro = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(`${UPDATE_MARKER} · intro`));
+  const intro = messages.find((message) => footerStarts(message.embeds?.[0]?.footer?.text, `${UPDATE_MARKER} · intro`));
   if (intro) return intro;
 
   const embed = buildEmbed({

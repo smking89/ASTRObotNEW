@@ -36,6 +36,7 @@ import {
   signZoneName,
   renderSignPreview,
 } from '../src/services/entity-signs.js';
+import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -3065,7 +3066,7 @@ async function main() {
       posted === 1 &&
       description.includes(`${GUILD}8`) &&
       description.includes('3') &&
-      String(sent[0]?.embeds?.[0]?.data?.footer?.text ?? '').includes('competitions')
+      footerHas(sent[0]?.embeds?.[0]?.data?.footer?.text, 'competitions')
     );
   });
 
@@ -4082,7 +4083,7 @@ async function main() {
       String(rulesData?.description).includes('**Be respectful.**') &&
       String(rulesData?.description).includes('#support') &&
       String(rulesData?.footer?.text).includes('KOBA GAMES') &&
-      Boolean(rulesData?.timestamp),
+      rulesData?.timestamp == null,
     JSON.stringify(rulesData),
   );
 
@@ -6103,7 +6104,7 @@ async function main() {
 
   // Staff channel picker: review first, then mod log, then a named staff
   // channel, and nothing when none exists.
-  const { pickStaffChannel } = await import('../src/services/staff-alerts.js');
+  const { pickStaffChannel, pickBotLogChannel } = await import('../src/services/staff-alerts.js');
   const pickChannel = (id, name) => ({ id, name, isTextBased: () => true });
   const pickerGuild = {
     id: 'picker-guild',
@@ -6139,6 +6140,47 @@ async function main() {
   );
   const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
   ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
+  ok(
+    'bot notices go to the bot log channel, not staff chat',
+    pickBotLogChannel(
+      {
+        id: 'logs',
+        channels: {
+          cache: new Collection([
+            ['staff', pickChannel('staff', 'staff-chat')],
+            ['logs', pickChannel('logs', 'bot-logs')],
+          ]),
+        },
+      },
+    )?.id === 'logs' && pickBotLogChannel(noStaffGuild) === null,
+  );
+
+  const { buildEmbed: makeEmbed } = await import('../src/ui/embeds.js');
+  const { getCopyright } = await import('../src/config/branding.js');
+  const plain = makeEmbed({ title: 'Test panel', footer: 'Shop panel' });
+  ok(
+    'a footer note stays hidden but can be found',
+    (() => {
+      const note = 'AstroBot preview · shop';
+      const hidden = encodeFooterNote(note);
+      const footer = `${getCopyright()}${hidden}`;
+      return (
+        decodeFooterNote(footer) === note &&
+        footerHas(footer, 'preview · shop') &&
+        footerStarts(footer, note) &&
+        !footer.slice(0, getCopyright().length).includes('preview') &&
+        footerHas('AstroBot preview · shop', 'preview') &&
+        !footerHas(getCopyright(), 'preview')
+      );
+    })(),
+  );
+  ok(
+    'every embed footer is only the copyright line',
+    plain.data.footer?.text.startsWith(getCopyright()) &&
+      footerHas(plain.data.footer?.text, 'Shop panel') &&
+      !plain.data.footer.text.slice(0, getCopyright().length).includes('panel') &&
+      plain.data.timestamp == null,
+  );
 
   const { templatePreflight } = await import('../src/services/template-service.js');
   const preflightGuild = (canManage) => ({

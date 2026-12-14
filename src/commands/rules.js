@@ -42,13 +42,13 @@ export default {
     const channel = await ctx.client?.channels?.fetch?.(targetId).catch(() => null);
     if (!channel?.isTextBased?.()) throw new ValidationError('That channel cannot receive the rules embed.');
 
-    // The footer carries the copyright and its brand icon. Discord renders
-    // that icon at a fixed ~20px regardless of the source image size.
+    // The icon is the brand logo. A footer the owner typed (for example
+    // "KOBA GAMES") replaces the copyright line, as it always did.
     const embed = buildEmbed({
       title,
       description: text,
       color: COLORS.brand,
-      footer: rules.footer || null,
+      rawFooter: rules.footer || null,
     });
 
     await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });

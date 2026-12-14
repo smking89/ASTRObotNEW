@@ -1,6 +1,7 @@
 import { AttachmentBuilder } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { footerStarts } from '../ui/embed-markers.js';
 import { button, customId, row } from '../ui/components.js';
 
 /**
@@ -64,7 +65,7 @@ export async function upsertPreview({ guild, type, image, caption = null, channe
   if (!channel) throw new Error('There is no #bot-previews channel yet. Run /deploy-panels first.');
 
   const messages = await recentMessages(channel);
-  const existing = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(marker(type)));
+  const existing = messages.find((message) => footerStarts(message.embeds?.[0]?.footer?.text, marker(type)));
   const fileName = `preview.${extensionFor(String(image.contentType ?? ''))}`;
   const files = [await imageFile(image, fileName)];
   const embed = buildEmbed({
@@ -92,7 +93,7 @@ export async function rebuildPreviewIndex(channel, guildId) {
   const messages = await recentMessages(channel);
   const links = [];
   for (const entry of PREVIEW_PANELS) {
-    const post = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(marker(entry.type)));
+    const post = messages.find((message) => footerStarts(message.embeds?.[0]?.footer?.text, marker(entry.type)));
     if (post) {
       links.push(`• [${entry.label}](https://discord.com/channels/${guildId}/${channel.id}/${post.id})`);
     }
@@ -109,7 +110,7 @@ export async function rebuildPreviewIndex(channel, guildId) {
     footer: INDEX_MARKER,
   });
 
-  const index = messages.find((message) => String(message.embeds?.[0]?.footer?.text ?? '').startsWith(INDEX_MARKER));
+  const index = messages.find((message) => footerStarts(message.embeds?.[0]?.footer?.text, INDEX_MARKER));
   if (index) {
     await index.edit({ embeds: [embed] });
     return index;

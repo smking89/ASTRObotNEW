@@ -59,14 +59,7 @@ export function getCopyright() {
   return base;
 }
 
-/** Footer text: an optional note followed by the copyright line. */
-export function brandFooter(note = null) {
-  const copyright = getCopyright();
-  if (!note) return copyright;
-
-  const brandName = getBrandName();
-  const text = String(note).trim().replaceAll('AstroBot', brandName);
-  if (!text) return copyright;
-  if (text.includes('©')) return text;
-  return `${text} · ${copyright}`;
+/** Footer text: the copyright line only. A panel name is not added. */
+export function brandFooter() {
+  return getCopyright();
 }

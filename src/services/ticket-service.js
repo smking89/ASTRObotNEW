@@ -2,6 +2,7 @@ import { ButtonStyle, ChannelType, PermissionFlagsBits } from 'discord.js';
 import { closeTicket, setTicketChannel } from '../db/repositories/tickets.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { button, customId, row } from '../ui/components.js';
+import { footerHas } from '../ui/embed-markers.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { truncate } from '../utils/format.js';
@@ -139,7 +140,7 @@ async function ensureTextChannel(guild, name, overwrites, parentId = null) {
 export function isSupportPanelMessage(message) {
   if (!message) return false;
   const footer = String(message.embeds?.[0]?.footer?.text ?? '');
-  if (footer.includes(TICKET_LAYOUT.panelMarker)) return true;
+  if (footerHas(footer, TICKET_LAYOUT.panelMarker)) return true;
 
   const rows = message.components ?? [];
   for (const componentRow of rows) {

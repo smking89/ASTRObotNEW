@@ -31,28 +31,42 @@ export function pickStaffChannel(guild, settingsOverride = undefined) {
   );
 }
 
+// A channel for bot notices, such as #bot-logs or #dev-logs.
+const BOT_LOG_NAME = /(^|[\s_-])(bot|dev|developer|debug)[\s_-]*logs?($|[\s_-])/i;
+
+/** The bot log channel. Restart, shutdown and deploy notes belong there. */
+export function pickBotLogChannel(guild) {
+  return (
+    [...(guild?.channels?.cache?.values?.() ?? [])].find(
+      (channel) => channel?.isTextBased?.() && BOT_LOG_NAME.test(String(channel.name ?? '')),
+    ) ?? null
+  );
+}
+
 /**
- * Sends one bot notice to staff.
+ * Sends one bot notice to the bot log channel, so staff chat stays clean.
  *
  * Only the official guild (or the first guild) gets it, so customer servers do
- * not see another server's restart notes. The developer log channel is the
- * fallback when no staff channel is found.
+ * not see another server's restart notes. The developer log channel comes next,
+ * and a staff channel is the last fallback so a note is never lost.
  */
 export async function sendStaffAlert(client, { title, description, color = COLORS.warning, fields = [] }) {
   if (!client?.isReady?.()) return false;
   const guild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first() ?? null;
 
-  let channel = guild ? pickStaffChannel(guild) : null;
+  let channel = guild ? pickBotLogChannel(guild) : null;
   if (!channel && env.discord.developerLogChannelId) {
     channel = await client.channels.fetch(env.discord.developerLogChannelId).catch(() => null);
   }
+  if (!channel && guild) channel = pickStaffChannel(guild);
   if (!channel?.isTextBased?.()) return false;
 
   try {
     await channel.send({
-      embeds: [buildEmbed({ title, description, color, fields, footer: 'AstroBot staff alert' })],
+      embeds: [buildEmbed({ title, description, color, fields })],
       allowedMentions: { parse: [] },
     });
+    log.info(`Staff alert "${title}" sent to #${channel.name ?? channel.id}.`);
     return true;
   } catch (error) {
     log.warn(`Staff alert failed: ${error.message}`);
