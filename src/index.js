@@ -12,7 +12,7 @@ import { startJobs } from './services/jobs.js';
 import { runtime } from './core/runtime.js';
 import { deployCommands } from './services/command-deploy.js';
 import { deployToGuilds } from './services/startup-deploy.js';
-import { sendStaffAlert } from './services/staff-alerts.js';
+import { restartNoticeOn, restartNoticeText, sendStaffAlert } from './services/staff-alerts.js';
 import { getGuildSettings } from './db/repositories/guilds.js';
 import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
 
@@ -53,11 +53,14 @@ async function main() {
   const shutdown = async (signal) => {
     logger.info(`Received ${signal}; shutting down.`);
     try {
-      await sendStaffAlert(client, {
-        title: 'AstroBot shutting down',
-        description: `The bot received ${signal}. Commands stay registered. A restart will post a new notice.`,
-        color: COLORS.warning,
-      });
+      if (restartNoticeOn(client)) {
+        await sendStaffAlert(client, {
+          title: 'AstroBot shutting down',
+          description: `The bot received ${signal}. Commands stay registered. A restart will post a new notice.`,
+          color: COLORS.warning,
+          silent: true,
+        });
+      }
       await jobs.stop();
       await client.destroy();
       closeDatabase();
@@ -91,7 +94,6 @@ async function main() {
   // names long.
   const cap = (names) => (names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} +${names.length - 5} more`);
   const targets = client.guilds.cache.size > 0 ? [...client.guilds.cache.keys()] : [null];
-  const deployLines = [];
   const deployFailures = [];
 
   // One guild at a time with a short gap: a restart in many servers must not
@@ -102,10 +104,8 @@ async function main() {
   });
 
   for (const { guildId, result } of deployed.results) {
-    const label = guildId ? client.guilds.cache.get(guildId)?.name ?? 'this server' : 'global';
     if (result.skipped) {
-      logger.info(`Commands unchanged: ${result.count} already live (${result.scope}).`);
-      deployLines.push(`${label}: unchanged, ${result.count} live.`);
+      logger.info(`Commands unchanged: ${result.count} already live (${result.scope}) in ${guildId ?? 'global'}.`);
     } else {
       const why = [
         result.missing.length ? `missing: ${cap(result.missing)}` : '',
@@ -113,14 +113,7 @@ async function main() {
         result.stale.length ? `stale: ${cap(result.stale)}` : '',
         result.hashMatches ? '' : 'hash changed',
       ].filter(Boolean);
-      logger.info(`Commands deployed on start: ${result.count} (${result.scope}) — ${why.join('; ')}.`);
-      deployLines.push(
-        `${label}: deployed ${result.count}${[
-          result.missing.length ? `, ${result.missing.length} missing` : '',
-          result.changes.length ? `, ${result.changes.length} changed` : '',
-          result.stale.length ? `, ${result.stale.length} stale` : '',
-        ].join('')}.`,
-      );
+      logger.info(`Commands deployed on start: ${result.count} (${result.scope}) in ${guildId ?? 'global'} — ${why.join('; ')}.`);
     }
   }
 
@@ -140,21 +133,16 @@ async function main() {
       });
     } else {
       // A quiet server can turn the restart notice off. Deploy failures above
-      // always post.
-      const noticeGuild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first();
-      let restartNotice = true;
-      if (noticeGuild) {
-        try {
-          restartNotice = getGuildSettings(noticeGuild.id)?.notifications?.restartNotice !== false;
-        } catch {
-          // No settings row yet: keep the notice on.
-        }
-      }
-      if (restartNotice) {
+      // always post. The line is a summary: the per-server detail stays in the
+      // log, so a notice never lists other communities.
+      if (restartNoticeOn(client)) {
+        const changed = deployed.results.filter((entry) => !entry.result.skipped).length;
+        const live = Math.max(0, ...deployed.results.map((entry) => Number(entry.result.count) || 0));
         await sendStaffAlert(client, {
           title: 'AstroBot restarted',
-          description: deployLines.slice(0, 10).join('\n'),
+          description: restartNoticeText({ changed, unchanged: deployed.results.length - changed, live }),
           color: COLORS.success,
+          silent: true,
         });
       }
     }

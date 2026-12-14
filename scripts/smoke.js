@@ -6145,6 +6145,12 @@ async function main() {
   );
   const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
   ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
+  const { restartNoticeText } = await import('../src/services/staff-alerts.js');
+  ok(
+    'the restart notice is one line and names no server',
+    restartNoticeText({ changed: 0, unchanged: 3, live: 81 }) === 'Commands unchanged, 81 live on 3 server(s).' &&
+      restartNoticeText({ changed: 1, unchanged: 2, live: 81 }) === 'Commands updated on 1 of 3 server(s), 81 live.',
+  );
   ok(
     'bot notices go to the bot log channel, not staff chat',
     pickBotLogChannel(

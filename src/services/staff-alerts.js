@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { env } from '../config/env.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -59,14 +60,34 @@ export function pickBotLogChannel(guild, settingsOverride = undefined) {
   );
 }
 
+/** A short restart line. It never lists other Discord servers by name. */
+export function restartNoticeText({ changed = 0, unchanged = 0, live = 0 } = {}) {
+  const servers = changed + unchanged;
+  if (changed === 0) return `Commands unchanged, ${live} live on ${servers} server(s).`;
+  return `Commands updated on ${changed} of ${servers} server(s), ${live} live.`;
+}
+
+/** The staff switch for restart and shutdown notices. On unless turned off. */
+export function restartNoticeOn(client) {
+  const guild = client?.guilds?.cache?.get?.(env.discord.officialGuildId) ?? client?.guilds?.cache?.first?.() ?? null;
+  if (!guild) return true;
+  try {
+    return getGuildSettings(guild.id)?.notifications?.restartNotice !== false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Sends one bot notice to the bot log channel, so staff chat stays clean.
  *
  * Only the official guild (or the first guild) gets it, so customer servers do
  * not see another server's restart notes. The developer log channel comes next,
  * and a staff channel is the last fallback so a note is never lost.
+ *
+ * `silent` stops the phone push for routine notes such as a planned restart.
  */
-export async function sendStaffAlert(client, { title, description, color = COLORS.warning, fields = [] }) {
+export async function sendStaffAlert(client, { title, description, color = COLORS.warning, fields = [], silent = false }) {
   if (!client?.isReady?.()) return false;
   const guild = client.guilds.cache.get(env.discord.officialGuildId) ?? client.guilds.cache.first() ?? null;
 
@@ -81,6 +102,7 @@ export async function sendStaffAlert(client, { title, description, color = COLOR
     await channel.send({
       embeds: [buildEmbed({ title, description, color, fields })],
       allowedMentions: { parse: [] },
+      ...(silent ? { flags: MessageFlags.SuppressNotifications } : {}),
     });
     log.info(`Staff alert "${title}" sent to #${channel.name ?? channel.id}.`);
     return true;
