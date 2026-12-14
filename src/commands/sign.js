@@ -10,6 +10,7 @@ import {
   listEntitySigns,
   protectSign,
   rebuildSignRow,
+  renderSignPreview,
   removeSignEntities,
   restoreEntitySign,
   saveEntitySign,
@@ -19,6 +20,7 @@ import {
   updateEntitySign,
 } from '../services/entity-signs.js';
 import { deleteProtectBox } from '../services/zones/protect-boxes.js';
+import { patchGuildSetting } from '../db/repositories/guilds.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -63,6 +65,10 @@ export default {
     .addBooleanOption((option) =>
       option.setName('protect').setDescription('Put one Box zone around the sign, so players cannot build there or break it. Default yes.').setRequired(false),
     )
+    .addBooleanOption((option) => option.setName('preview').setDescription('Show the dots as text. Nothing is spawned.').setRequired(false))
+    .addBooleanOption((option) =>
+      option.setName('autobuild').setDescription('Turn the rebuild after a game-server start on or off for this server.').setRequired(false),
+    )
     .addBooleanOption((option) => option.setName('rebuild').setDescription('Spawn a saved sign again, for example after a restart.').setRequired(false))
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved sign and its entities by name.').setRequired(false))
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
@@ -70,6 +76,45 @@ export default {
   cooldownMs: 10_000,
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
+
+    if (ctx.option('autobuild') != null) {
+      const on = Boolean(ctx.option('autobuild'));
+      patchGuildSetting(ctx.guildId, 'entitySigns.autoRebuild', on, { actorId: ctx.userId });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Sign auto rebuild: ${on ? 'on' : 'off'}`,
+            description: on
+              ? 'A game-server start puts every saved sign back up. Old dots are removed first.'
+              : 'Saved signs stay down after a game-server start. `/sign rebuild:true name:…` still works.',
+            color: on ? COLORS.success : COLORS.neutral,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (ctx.option('preview')) {
+      const text = ctx.option('text');
+      if (!text) throw new ValidationError('Give the sign text to preview, for example `/sign preview:true text:HELIOS`.');
+      const preview = renderSignPreview({ text, spacing: Number(ctx.option('spacing')) || 3 });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Sign preview: ${preview.text}`,
+            description: [
+              `\`\`\`\n${preview.grid}\n\`\`\``,
+              `${preview.dots} dots · ${preview.spacing} m apart · about ${Math.round(preview.columns * preview.spacing)} × ${Math.round(preview.rows * preview.spacing)} m`,
+              'Nothing was spawned. Run the same command without `preview:true` to build it.',
+            ].join('\n'),
+            color: COLORS.brand,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     if (ctx.option('list')) {
       const rows = await listEntitySigns({ guildId: ctx.guildId });
@@ -231,7 +276,10 @@ export default {
             `${result.spawned} × **${pixel.name}** · dots ${plan.spacing} m apart`,
             `Size about ${Math.round(plan.columns * plan.spacing)} × ${Math.round(plan.rows * plan.spacing)} m`,
             `Position from **${pose.source}**${pose.yaw == null ? '' : ` · yaw ${Math.round(pose.yaw)}°`}`,
-            result.failed ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}` : null,
+            result.failed
+              ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}. The sign has gaps.`
+              : null,
+            result.failed && saved ? `Fill the gaps with \`/sign rebuild:true name:${saved.name}\`.` : null,
             protectNote,
             saved ? `Remove it with \`/sign remove:true name:${saved.name}\`` : 'The ids were not saved, so the bot cannot remove this sign.',
           ]

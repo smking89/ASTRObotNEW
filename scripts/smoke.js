@@ -1,5 +1,6 @@
 import { ChannelType, Collection, MessageFlags, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join as pathJoin } from 'node:path';
@@ -33,6 +34,7 @@ import {
   parseSpawnedEntityId,
   serverRestarted,
   signZoneName,
+  renderSignPreview,
 } from '../src/services/entity-signs.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
@@ -1295,6 +1297,75 @@ async function main() {
         // A 90 degree turn puts the text along z instead of x.
         turned.pixels.every((point) => point.x === 2) &&
         Math.max(...zs) - Math.min(...zs) > 10
+      );
+    })(),
+  );
+  ok(
+    'the sign rebuild loop rebuilds once and obeys the switch',
+    (() => {
+      const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-loop-'));
+      const service = new URL('../src/services/entity-signs.js', import.meta.url).href;
+      const guilds = new URL('../src/db/repositories/guilds.js', import.meta.url).href;
+      const database = new URL('../src/db/index.js', import.meta.url).href;
+      const script = `
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        const { initDatabase } = await import(${JSON.stringify(database)});
+        initDatabase();
+        const { saveEntitySign, startSignRebuildLoop } = await import(${JSON.stringify(service)});
+        const { patchGuildSetting } = await import(${JSON.stringify(guilds)});
+        await saveEntitySign({ guildId: 'g1', name: 'test', text: 'I', shortname: 'stone-ore', spacing: 2, x: 0, y: 0, z: 0, ids: ['111'], pixels: [{ x: 1, y: 2, z: 3 }] });
+        let uptime = 1000;
+        const calls = [];
+        const conn = { guildId: 'g1', connected: true, request: async (cmd) => {
+          calls.push(cmd);
+          if (cmd === 'serverinfo') return JSON.stringify({ Uptime: uptime });
+          if (cmd.startsWith('entity.spawn')) return 'server spawned stone-ore[900001] at (1, 2, 3)';
+          return '';
+        } };
+        const stop = startSignRebuildLoop({ rconManager: { connections: new Map([['g1', conn]]) }, intervalMs: 60 });
+        const spawns = () => calls.filter((cmd) => cmd.startsWith('entity.spawn')).length;
+        await wait(200);
+        const firstTick = spawns();
+        uptime = 10;
+        await wait(250);
+        const afterRestart = spawns();
+        patchGuildSetting('g1', 'entitySigns.autoRebuild', false);
+        uptime = 5;
+        await wait(250);
+        const afterSwitchOff = spawns();
+        stop();
+        console.log(JSON.stringify({ firstTick, afterRestart, afterSwitchOff }));
+        process.exit(firstTick === 0 && afterRestart === 1 && afterSwitchOff === 1 ? 0 : 1);
+      `;
+      try {
+        const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+          env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+          cwd: process.cwd(),
+          encoding: 'utf8',
+          timeout: 30_000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        return out.trim().endsWith('{"firstTick":0,"afterRestart":1,"afterSwitchOff":1}');
+      } catch {
+        return false;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    })(),
+  );
+  ok(
+    'a sign preview shows the dots and their count',
+    (() => {
+      const preview = renderSignPreview({ text: 'HI', spacing: 2 });
+      const lines = preview.grid.split('\n');
+      const marked = lines.join('').split('').filter((spot) => spot === '#').length;
+      return (
+        lines.length === 7 &&
+        preview.text === 'HI' &&
+        preview.spacing === 2 &&
+        preview.dots === marked &&
+        preview.dots === 28 &&
+        preview.columns === 11
       );
     })(),
   );

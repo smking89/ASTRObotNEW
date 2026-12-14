@@ -247,6 +247,12 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     announcementChannelId: null,
   },
 
+  // Entity signs. A game-server start clears spawned entities, so the bot puts
+  // saved signs back up unless staff turn that off.
+  entitySigns: {
+    autoRebuild: true,
+  },
+
   // Timed in-game ad through `say`. The owner picks the text and the minutes.
   gameBroadcast: {
     enabled: false,

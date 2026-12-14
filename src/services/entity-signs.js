@@ -5,6 +5,7 @@ import { entitySpawnSucceeded } from '../config/entities.js';
 import { env } from '../config/env.js';
 import { createJsonStore } from './zones/zone-store.js';
 import { ensureProtectBox } from './zones/protect-boxes.js';
+import { getGuildSettings } from '../db/repositories/guilds.js';
 import { FONT_5X7, GLYPH_HEIGHT, GLYPH_WIDTH, LETTER_GAP } from './zones/font-5x7.js';
 
 /**
@@ -32,14 +33,39 @@ const round = (value) => Math.round(Number(value) * 100) / 100;
  * Turns text into entity points in front of the staff member.
  * The sign faces the player: columns run along the right vector and rows go up.
  */
-export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip = false, rotate = 0 }) {
-  const clean = String(text ?? '')
+/** Letters the font knows, upper case, cut to the limit. */
+export function cleanSignText(text) {
+  return String(text ?? '')
     .toUpperCase()
     .split('')
     .map((char) => (FONT_5X7[char] ? char : ' '))
     .join('')
     .trim()
     .slice(0, MAX_SIGN_TEXT);
+}
+
+/** The dots as text, so staff can see the sign before they spawn anything. */
+export function renderSignPreview({ text, spacing = 3 }) {
+  const clean = cleanSignText(text);
+  if (!clean) throw new ValidationError('The sign needs letters or numbers.');
+  const gap = Math.min(5, Math.max(1, Number(spacing) || 3));
+  const lines = [];
+  let dots = 0;
+  for (let row = 0; row < GLYPH_HEIGHT; row += 1) {
+    let line = '';
+    for (const char of [...clean]) {
+      const glyph = FONT_5X7[char] ?? FONT_5X7[' '];
+      line += `${glyph[row] ?? ''}`.padEnd(GLYPH_WIDTH, ' ');
+    }
+    dots += [...line].filter((spot) => spot === '#').length;
+    lines.push(line);
+  }
+  const columns = clean.length * GLYPH_WIDTH + Math.max(0, clean.length - 1) * LETTER_GAP;
+  return { text: clean, grid: lines.join('\n'), dots, columns, rows: GLYPH_HEIGHT, spacing: gap };
+}
+
+export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip = false, rotate = 0 }) {
+  const clean = cleanSignText(text);
   if (!clean) throw new ValidationError('The sign needs letters or numbers.');
   if (![x, y, z].every((value) => Number.isFinite(Number(value)))) {
     throw new ValidationError('The server did not report a position.');
@@ -401,6 +427,12 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
 
         const previous = await readUptimeState(guildId);
         if (!serverRestarted({ previous, current: uptime })) {
+          await writeUptimeState(guildId, uptime);
+          continue;
+        }
+
+        // Staff can keep a saved sign down: `/sign autobuild:false`.
+        if (getGuildSettings(guildId)?.entitySigns?.autoRebuild === false) {
           await writeUptimeState(guildId, uptime);
           continue;
         }

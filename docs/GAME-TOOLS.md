@@ -118,6 +118,12 @@ word fits.
 - `/sign remove` removes the Box zone too. If the zone stays, the reply gives the
   `/protect` command that removes it.
 - After a game-server start the Box zone comes back with the dots.
+- `/sign preview:true text:HELIOS` shows the dots as text and the dot count.
+  Nothing is spawned.
+- `/sign autobuild:false` stops the automatic rebuild on this server.
+  `/sign autobuild:true` turns it back on. The manual rebuild always works.
+- If some dots fail, the reply says the sign has gaps and gives the rebuild
+  command that fills them.
 - The bot also rebuilds signs by itself. It reads the server uptime every 2 min.
   A smaller uptime means the game server started again, so every saved sign goes
   back up. A bot restart alone does not rebuild anything.
