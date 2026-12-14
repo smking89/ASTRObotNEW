@@ -23,8 +23,12 @@ export default {
       return ctx.panel('the-booth', { notice: config.enabled ? 'The Booth is **off**.' : 'The Booth is **on**.' });
     }
 
+    // Select values look like `the-booth:booth:name`; keep only the name.
+    const pickNames = () =>
+      (ctx.values ?? []).map((value) => String(value).split(':').slice(2).join(':')).filter(Boolean);
+
     if (action === 'booths') {
-      const picked = ctx.values ?? [];
+      const picked = pickNames();
       await saveTheBooth(ctx.guildId, { booths: picked });
       return ctx.panel('the-booth', {
         notice: picked.length ? `Booths saved: ${picked.map((name) => `**${name}**`).join(', ')}.` : 'No booths picked. Pick at least 2.',
@@ -32,7 +36,7 @@ export default {
     }
 
     if (action === 'loot') {
-      const picked = ctx.values ?? [];
+      const picked = pickNames();
       await saveTheBooth(ctx.guildId, { lootKits: picked });
       return ctx.panel('the-booth', {
         notice: picked.length ? `Loot saved: ${picked.map((name) => `**${name}**`).join(', ')}.` : 'No loot kits picked.',

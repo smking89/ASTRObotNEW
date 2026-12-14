@@ -4,7 +4,16 @@ import { PermissionError, ValidationError } from '../core/errors.js';
 import { colourWordFor } from '../config/colour-words.js';
 import { runtime } from '../core/runtime.js';
 import { getHome } from '../db/repositories/homes.js';
-import { boothMessages, findBooth, nudgeBoxBooth, setBoothGridHere, setBoothMessages, setBoothStyle, snapBoxBooth } from '../services/zones/box-booths.js';
+import {
+  boothMessages,
+  findBooth,
+  nudgeBoxBooth,
+  setBoothGridHere,
+  setBoothMessages,
+  setBoothRules,
+  setBoothStyle,
+  snapBoxBooth,
+} from '../services/zones/box-booths.js';
 import { domeMessages, findDome, setDomeMessages } from '../services/zones/portal-domes.js';
 import { customId, modal } from '../ui/components.js';
 import {
@@ -16,7 +25,7 @@ import {
   teleportHome,
   teleportToBooth,
 } from '../services/tp-service.js';
-import { boothView, domeView, homeView } from '../ui/tp-views.js';
+import { boothRulesView, boothView, domeView, homeView } from '../ui/tp-views.js';
 
 /** Gather POS and teleport buttons for /tp home and /tp booth. */
 export default {
@@ -150,6 +159,46 @@ export default {
           notice: `Booth **${booth.name}** moved to where **${gamertag}** stands: (${position.x}, ${position.y}, ${position.z}) · position from **${source}**.`,
         }),
       );
+    }
+
+    if (action === 'booth-rules') {
+      if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can change booth rules.' });
+      const [, name, setting] = ctx.args;
+      if (!name) throw new ValidationError('That button has no booth name. Run `/booth` again.');
+      if (!setting || setting === 'open') {
+        const booth = await findBooth({ guildId: ctx.guildId, boothName: name });
+        if (!booth) throw new ValidationError(`There is no booth named **${name}**.`);
+        return ctx.update(boothRulesView({ booth }));
+      }
+      if (setting === 'back') {
+        return ctx.update(boothView({ booth: await findBooth({ guildId: ctx.guildId, boothName: name }) }));
+      }
+
+      const booth = await findBooth({ guildId: ctx.guildId, boothName: name });
+      if (!booth) throw new ValidationError(`There is no booth named **${name}**.`);
+      const current = booth.rules ?? {};
+      let patch = null;
+      if (setting === 'pvp') patch = { pvp: !current.pvp };
+      else if (setting === 'npc') patch = { npc: !current.npc };
+      else if (setting === 'building') patch = { building: !current.building };
+      else if (setting === 'buildingDamage') patch = { buildingDamage: !current.buildingDamage };
+      else if (setting === 'radiation') patch = { radiation: Number(current.radiation) > 0 ? 0 : 25 };
+      if (!patch) throw new ValidationError('That button is out of date. Run `/booth` again.');
+
+      const updated = await setBoothRules({ guildId: ctx.guildId, connection, boothName: name, rules: patch });
+      const label = setting === 'buildingDamage' ? 'Building damage' : setting === 'npc' ? 'NPC damage' : setting[0].toUpperCase() + setting.slice(1);
+      const value =
+        setting === 'radiation' ? (updated.rules.radiation ? `${updated.rules.radiation} per tick` : 'off') : updated.rules[setting] ? 'on' : 'off';
+      return ctx.update(boothRulesView({ booth: updated, notice: `${label}: **${value}**.` }));
+    }
+
+    if (action === 'booth-rad') {
+      if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can change booth rules.' });
+      if (!boothName) throw new ValidationError('That picker has no booth name. Run `/booth` again.');
+      const raw = String(ctx.values?.[0] ?? '').split(':').pop();
+      const amount = Math.max(0, Math.min(1000, Math.round(Number(raw) || 0)));
+      const updated = await setBoothRules({ guildId: ctx.guildId, connection, boothName, rules: { radiation: amount } });
+      return ctx.update(boothRulesView({ booth: updated, notice: `Radiation: **${amount} per tick** inside this booth only.` }));
     }
 
     if (action === 'booth-messages') {

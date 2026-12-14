@@ -1,11 +1,12 @@
 import { ButtonStyle } from 'discord.js';
-import { button, customId, row } from './components.js';
+import { button, customId, row, stringSelect } from './components.js';
 import { buildEmbed } from './embeds.js';
 import { COLORS } from '../config/constants.js';
-import { boothDestination, boothMessages } from '../services/zones/box-booths.js';
+import { boothDestination, boothMessages, normaliseBoothRules } from '../services/zones/box-booths.js';
 import { colourLabel } from '../config/colour-words.js';
 
 const number = (value) => Math.round(Number(value) * 100) / 100;
+const onOff = (value) => (value ? 'on' : 'off');
 
 /** One short line about the last entry attempt, so staff see the watch work. */
 function lastEntryText(entry) {
@@ -111,8 +112,71 @@ export function boothAdjustRows(booth) {
       button({ id: customId('tp', 'booth-snap', booth.name), label: 'Snap to 3 m grid' }),
       button({ id: customId('tp', 'booth-snap', booth.name, 'force'), label: 'Snap anyway' }),
       button({ id: customId('tp', 'booth-grid', booth.name), label: 'Use this booth as grid' }),
+      button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
     ),
   ];
+}
+
+/** Rules panel for one booth. Each button sends one zone edit; nothing is typed. */
+export function boothRulesView({ booth, notice = null } = {}) {
+  const rules = normaliseBoothRules(booth?.rules ?? {});
+  const pick = (action) => customId('tp', 'booth-rules', booth.name, action);
+  const toggle = (on) => (on ? ButtonStyle.Success : ButtonStyle.Secondary);
+  return {
+    embeds: [
+      buildEmbed({
+        title: `Rules: ${booth.name}`,
+        description: [
+          notice,
+          [
+            `PvP damage: **${onOff(rules.pvp)}**`,
+            `Building: **${onOff(rules.building)}**`,
+            `Building damage: **${onOff(rules.buildingDamage)}**`,
+            `NPC damage: **${onOff(rules.npc)}**`,
+            `Radiation: **${rules.radiation ? `${rules.radiation} per tick` : 'off'}**`,
+          ].join('\n'),
+          'These rules change this booth only. The zone next to it keeps its own rules.',
+          'The console has no separate switch for deployables. **Building** is the only build switch it offers.',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        color: COLORS.brand,
+      }),
+    ],
+    components: [
+      row(
+        button({ id: pick('pvp'), label: `PvP: ${onOff(rules.pvp)}`, emoji: '⚔️', style: toggle(rules.pvp) }),
+        button({ id: pick('building'), label: `Building: ${onOff(rules.building)}`, emoji: '🧱', style: toggle(rules.building) }),
+      ),
+      row(
+        button({ id: pick('buildingDamage'), label: `Building damage: ${onOff(rules.buildingDamage)}`, emoji: '💥', style: toggle(rules.buildingDamage) }),
+        button({ id: pick('npc'), label: `NPC damage: ${onOff(rules.npc)}`, emoji: '🧟', style: toggle(rules.npc) }),
+      ),
+      row(
+        button({
+          id: pick('radiation'),
+          label: `Radiation: ${rules.radiation ? 'on' : 'off'}`,
+          emoji: '☢️',
+          style: toggle(rules.radiation > 0),
+        }),
+      ),
+      row(
+        stringSelect({
+          id: customId('tp', 'booth-rad', booth.name),
+          placeholder: 'Radiation amount per tick',
+          min: 1,
+          max: 1,
+          options: [1, 5, 10, 25, 50, 100].map((value) => ({
+            label: `${value} per tick`,
+            // Discord wants select values of 10 characters or more.
+            value: `radiation:${value}`,
+            default: rules.radiation === value,
+          })),
+        }),
+      ),
+      row(button({ id: pick('back'), label: 'Back', emoji: '↩️' })),
+    ],
+  };
 }
 
 export function boothView({ booth, notice = null } = {}) {
@@ -120,6 +184,7 @@ export function boothView({ booth, notice = null } = {}) {
   if (notice) lines.push(notice);
   if (booth) {
     const kit = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);
+    const rules = normaliseBoothRules(booth.rules ?? {});
     const destination = boothDestination(booth);
     const back = booth.returnBox ?? null;
     const messages = boothMessages(booth);
@@ -131,6 +196,7 @@ export function boothView({ booth, notice = null } = {}) {
       `Enter text: **${messages.enter}**`,
       `Leave text: **${messages.leave}**`,
       `Glow: **${colourLabel(booth.color)}** · **${booth.sizeX}×${booth.sizeZ}×${booth.sizeY} m** (width × depth × height)`,
+      `Rules: PvP **${onOff(rules.pvp)}** · Building **${onOff(rules.building)}** · Building damage **${onOff(rules.buildingDamage)}** · NPC damage **${onOff(rules.npc)}** · Radiation **${rules.radiation ? `${rules.radiation}/tick` : 'off'}**`,
       `Last entry: **${lastEntryText(booth.lastEntry)}**`,
     );
   } else {
@@ -145,6 +211,7 @@ export function boothView({ booth, notice = null } = {}) {
     '**Return box here** puts a box at your feet that sends players back to the booth.',
     '**Center box on me** puts the booth box exactly where you stand now. The return box stays where it is.',
     '**Messages** changes the enter text, the leave text, the colour and the size.',
+    '**Rules** turns PvP, building, building damage, NPC damage and radiation on or off for this booth only.',
   );
 
   return {
@@ -162,7 +229,7 @@ export function boothView({ booth, notice = null } = {}) {
             button({ id: customId('tp', 'booth-back', booth.name), label: 'Return box here', emoji: '🔁', style: ButtonStyle.Primary }),
             button({ id: customId('tp', 'booth-move', booth.name), label: 'Center box on me', emoji: '📦' }),
             button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: '💬' }),
-            button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
+            button({ id: customId('tp', 'booth-rules', booth.name, 'open'), label: 'Rules', emoji: '⚙️' }),
           ),
           ...boothAdjustRows(booth),
         ]

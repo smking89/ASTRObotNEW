@@ -104,7 +104,9 @@ export default {
             max: 10,
             options: booths.slice(0, 25).map((booth) => ({
               label: `${booth.name} · ${colourLabel(booth.color)}`.slice(0, 100),
-              value: booth.name,
+              // Discord wants select values of 10 characters or more, so each
+              // value carries its kind in front of the name.
+              value: `the-booth:booth:${booth.name}`.slice(0, 100),
               description: 'Step-in booth for The Booth',
               default: config.booths.some((name) => name.toLowerCase() === String(booth.name).toLowerCase()),
             })),
@@ -122,7 +124,7 @@ export default {
             max: 10,
             options: kits.slice(0, 25).map((kit) => ({
               label: String(kit.name).slice(0, 100),
-              value: String(kit.name).slice(0, 100),
+              value: `the-booth:kit:${String(kit.name)}`.slice(0, 100),
               description: 'Prize kit from the game',
               default: config.lootKits.some((name) => name.toLowerCase() === String(kit.name).toLowerCase()),
             })),

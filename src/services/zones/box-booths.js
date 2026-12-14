@@ -87,6 +87,47 @@ export function boothMessages(booth) {
   };
 }
 
+/**
+ * Zone rules a booth can carry. Every one is a console setting that was checked
+ * on the live server: allowpvpdamage, allownpcdamage, radiationdamage,
+ * allowbuildingdamage and allowbuilding.
+ */
+export function normaliseBoothRules(input = {}, fallback = {}) {
+  const pick = (key, base) => {
+    const value = input?.[key];
+    return value === undefined || value === null ? Boolean(base?.[key]) : Boolean(value);
+  };
+  const raw = input?.radiation;
+  const radiation = raw === undefined || raw === null ? Number(fallback?.radiation) || 0 : Number(raw) || 0;
+  return {
+    pvp: pick('pvp', fallback),
+    npc: pick('npc', fallback),
+    buildingDamage: pick('buildingDamage', fallback),
+    building: pick('building', fallback),
+    // Radiation is a number per server tick. 0 turns it off. The console applies
+    // it to this zone only, so a booth next to it stays clear.
+    radiation: Math.min(1000, Math.max(0, Math.round(radiation))),
+  };
+}
+
+/** The five create flags, in console order. */
+export function boothRuleFlags(rules = {}) {
+  const clean = normaliseBoothRules(rules);
+  return `${clean.pvp ? 1 : 0} ${clean.npc ? 1 : 0} ${clean.radiation} ${clean.buildingDamage ? 1 : 0} ${clean.building ? 1 : 0}`;
+}
+
+/** Edit commands that apply one rule set to an existing booth zone. */
+export function boothRuleCommands(zoneName, rules = {}) {
+  const clean = normaliseBoothRules(rules);
+  return [
+    `zones.editcustomzone "${zoneName}" allowpvpdamage ${clean.pvp ? 1 : 0}`,
+    `zones.editcustomzone "${zoneName}" allownpcdamage ${clean.npc ? 1 : 0}`,
+    `zones.editcustomzone "${zoneName}" radiationdamage ${clean.radiation}`,
+    `zones.editcustomzone "${zoneName}" allowbuildingdamage ${clean.buildingDamage ? 1 : 0}`,
+    `zones.editcustomzone "${zoneName}" allowbuilding ${clean.building ? 1 : 0}`,
+  ];
+}
+
 function tiles(value, label) {
   const number = Math.trunc(Number(value));
   if (!Number.isFinite(number) || number < 1 || number > MAX_TILES) {
@@ -184,6 +225,7 @@ export function buildBoothCommands({
   leaveText = null,
   snap = true,
   sizeMetres = null,
+  rules = {},
 }) {
   const name = cleanBoothName(boothName);
   const messages = boothMessages({ name, enterText, leaveText });
@@ -193,7 +235,7 @@ export function buildBoothCommands({
   const zoneName = `booth_${name}`.slice(0, 48);
 
   const commands = [
-    `zones.createcustomzone "${zoneName}" (${geometry.x},${geometry.y},${geometry.z}) ${geometry.yaw} Box (${geometry.sizeX},${geometry.sizeY},${geometry.sizeZ}) 0 0 0 0 0`,
+    `zones.createcustomzone "${zoneName}" (${geometry.x},${geometry.y},${geometry.z}) ${geometry.yaw} Box (${geometry.sizeX},${geometry.sizeY},${geometry.sizeZ}) ${boothRuleFlags(rules)}`,
     `zones.editcustomzone "${zoneName}" showarea 1`,
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" showchatmessage 1`,
@@ -296,6 +338,7 @@ export async function createBoxBooth({
   leaveText = null,
   snap = true,
   sizeMetres = null,
+  rules = {},
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -346,6 +389,7 @@ export async function createBoxBooth({
     leaveText,
     snap,
     sizeMetres,
+    rules,
   });
 
   const failures = await runCommands({ guildId, connection, commands: plan.commands });
@@ -376,6 +420,7 @@ export async function createBoxBooth({
     teleportData: null,
     enterText: cleanBoothMessage(enterText),
     leaveText: cleanBoothMessage(leaveText),
+    rules: normaliseBoothRules(rules),
     createdAt: now(),
   };
 
@@ -770,6 +815,33 @@ export function boothDirectionOffset(yawDegrees, forward = 0, right = 0) {
     dx: Number(forward) * Math.sin(radians) + Number(right) * Math.cos(radians),
     dz: Number(forward) * Math.cos(radians) - Number(right) * Math.sin(radians),
   };
+}
+
+/**
+ * Applies the booth rules on the live zone and saves them on the booth row.
+ * Every setting is a zone command, so only this booth changes and the zone
+ * next to it keeps its own rules.
+ */
+export async function setBoothRules({ guildId, connection, boothName, rules = {}, now = () => Date.now() }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const state = await readBooths();
+  const name = cleanBoothName(boothName);
+  const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
+
+  const merged = normaliseBoothRules(rules, entry.rules);
+  const failures = await runCommands({ guildId, connection, commands: boothRuleCommands(entry.zoneName, merged) });
+  if (failures.length > 0) {
+    throw new ValidationError(`The server refused the rules: ${failures[0].slice(0, 300)}`);
+  }
+
+  entry.rules = merged;
+  entry.rulesUpdatedAt = now();
+  await writeBooths(state);
+  log.info(
+    `Booth ${entry.name} rules: pvp ${merged.pvp}, npc ${merged.npc}, building ${merged.building}, building damage ${merged.buildingDamage}, radiation ${merged.radiation}.`,
+  );
+  return entry;
 }
 
 export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy = 0, dz = 0, dyaw = 0, forward = 0, right = 0 }) {
