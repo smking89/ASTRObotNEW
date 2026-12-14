@@ -275,7 +275,7 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     types: [CHANNEL_TYPE.text],
     match: /player.profile|profiles/i,
     build: (parent) => ({
-      ...text('player-profiles', parent, 'Player identities and master profiles.'),
+      ...text('player-profiles', parent, 'AstroBot player identities and master profiles.'),
       overwrites: [
         {
           type: 'role',
