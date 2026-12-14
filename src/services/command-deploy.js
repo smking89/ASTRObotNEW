@@ -66,11 +66,9 @@ function waitAlerter({ client, guildId, onLongWait, longWaitAlertMs }) {
     if (onLongWait) return onLongWait({ waitMs, label, guildId });
     if (!client?.isReady?.()) return;
     await sendStaffAlert(client, {
-      title: 'Command deploy is waiting on Discord',
+      kind: 'deployWait',
       description: `${label} hit a rate limit. The deploy waits about ${Math.max(1, Math.ceil(waitMs / 60_000))} minute(s), then tries again.`,
       fields: [{ name: 'Server', value: client.guilds.cache.get(guildId)?.name ?? 'Every server', inline: true }],
-      // The deploy retries by itself, so this is a routine note.
-      silent: true,
     });
   };
 }

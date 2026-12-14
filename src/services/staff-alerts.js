@@ -60,12 +60,42 @@ export function pickBotLogChannel(guild, settingsOverride = undefined) {
   );
 }
 
+/**
+ * Every bot notice, with its own push rule. A routine note is silent: it sits
+ * in the log when someone looks, and it does not buzz a phone. A real problem
+ * stays loud. The title is a fallback for a caller that gives none.
+ */
+export const ALERT_KINDS = {
+  restart: { title: 'AstroBot restarted', silent: true },
+  shutdown: { title: 'AstroBot shutting down', silent: true },
+  deployWait: { title: 'Command deploy is waiting on Discord', silent: true },
+  deployFailed: { title: 'Command deploy failed', silent: false },
+  previewCheck: { title: 'Preview check found problems', silent: true },
+  streakStuck: { title: 'Login streak reward stuck', silent: false },
+  templateCopyOpen: { title: 'Template copy stayed open', silent: false },
+};
+
+/** The rules for one kind. A note without a kind stays loud. */
+export function alertKind(kind) {
+  return ALERT_KINDS[kind] ?? { title: '', silent: false };
+}
+
+/** The live count on one line: one number, or the smallest and largest. */
+export function liveCountText(live = 0) {
+  const counts = (Array.isArray(live) ? live : [live]).map((value) => Math.max(0, Number(value) || 0));
+  if (counts.length === 0) return '0';
+  const low = Math.min(...counts);
+  const high = Math.max(...counts);
+  return low === high ? String(low) : `${low}–${high}`;
+}
+
 /** A short restart line. It never lists other Discord servers by name. */
 export function restartNoticeText({ changed = 0, unchanged = 0, live = 0 } = {}) {
   const servers = changed + unchanged;
   const scope = servers === 1 ? '1 Discord server' : `${servers} Discord servers`;
-  if (changed === 0) return `Commands unchanged, ${live} live on ${scope}.`;
-  return `Commands updated on ${changed} of ${scope}, ${live} live.`;
+  const count = liveCountText(live);
+  if (changed === 0) return `Commands unchanged, ${count} live on ${scope}.`;
+  return `Commands updated on ${changed} of ${scope}, ${count} live.`;
 }
 
 /**
@@ -95,9 +125,17 @@ export function restartNoticeOn(client) {
  * and a staff channel is the last fallback so a note is never lost.
  *
  * `silent` stops the phone push for routine notes such as a planned restart.
+ * The kind fills in the title and the push rule, so call sites stay short and
+ * the table above is the one place that says which notes are quiet.
  */
-export async function sendStaffAlert(client, { title, description, color = COLORS.warning, fields = [], silent = false }) {
+export async function sendStaffAlert(
+  client,
+  { kind = null, title, description, color = COLORS.warning, fields = [], silent } = {},
+) {
   if (!client?.isReady?.()) return false;
+  const rule = alertKind(kind);
+  const shownTitle = title ?? rule.title;
+  const quiet = silent ?? rule.silent;
   const guild = alertGuild(client);
 
   let channel = guild ? pickBotLogChannel(guild) : null;
@@ -109,11 +147,11 @@ export async function sendStaffAlert(client, { title, description, color = COLOR
 
   try {
     await channel.send({
-      embeds: [buildEmbed({ title, description, color, fields })],
+      embeds: [buildEmbed({ title: shownTitle, description, color, fields })],
       allowedMentions: { parse: [] },
-      ...(silent ? { flags: MessageFlags.SuppressNotifications } : {}),
+      ...(quiet ? { flags: MessageFlags.SuppressNotifications } : {}),
     });
-    log.info(`Staff alert "${title}" sent to #${channel.name ?? channel.id}.`);
+    log.info(`Staff alert "${shownTitle}" sent to #${channel.name ?? channel.id}.`);
     return true;
   } catch (error) {
     log.warn(`Staff alert failed: ${error.message}`);

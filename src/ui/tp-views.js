@@ -2,6 +2,8 @@ import { ButtonStyle } from 'discord.js';
 import { button, customId, row } from './components.js';
 import { buildEmbed } from './embeds.js';
 import { COLORS } from '../config/constants.js';
+import { boothDestination, boothMessages } from '../services/zones/box-booths.js';
+import { colourLabel } from '../config/colour-words.js';
 
 const number = (value) => Math.round(Number(value) * 100) / 100;
 
@@ -69,23 +71,55 @@ export function domeView({ dome, notice = null } = {}) {
   };
 }
 
+/**
+ * Line-up buttons: one press moves the box 0.1 m, or turns it 5°. Staff line a
+ * booth up with a foundation by pressing, not by typing numbers.
+ */
+export function boothAdjustRows(booth) {
+  if (!booth) return [];
+  const id = (axis, step) => customId('tp', 'booth-nudge', booth.name, axis, step);
+  return [
+    row(
+      button({ id: id('x', '-0.1'), label: 'X -0.1' }),
+      button({ id: id('x', '0.1'), label: 'X +0.1' }),
+      button({ id: id('z', '-0.1'), label: 'Z -0.1' }),
+      button({ id: id('z', '0.1'), label: 'Z +0.1' }),
+    ),
+    row(
+      button({ id: id('y', '0.1'), label: 'Lift 0.1' }),
+      button({ id: id('y', '-0.1'), label: 'Drop 0.1' }),
+      button({ id: id('yaw', '-5'), label: 'Turn left 5°' }),
+      button({ id: id('yaw', '5'), label: 'Turn right 5°' }),
+    ),
+  ];
+}
+
 export function boothView({ booth, notice = null } = {}) {
   const lines = [];
   if (notice) lines.push(notice);
   if (booth) {
     const kit = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);
-    const destination = booth.teleportData ?? (['teleport', 'both'].includes(booth.actionType) ? booth.actionData : null);
+    const destination = boothDestination(booth);
+    const back = booth.returnBox ?? null;
+    const messages = boothMessages(booth);
     lines.push(
       `Booth **${booth.name}** · where players step in: **(${number(booth.x)}, ${number(booth.y)}, ${number(booth.z)})**`,
+      `Sends players to: **${destination ? `(${destination})` : 'not set'}**`,
+      `Return box: **${back ? `(${number(back.x)}, ${number(back.y)}, ${number(back.z)})` : 'not set'}**`,
       `Kit on entry: **${kit ?? 'none'}**`,
-      destination ? `Sends players to: **(${destination})**` : 'Sends players to: **not set**',
+      `Enter text: **${messages.enter}**`,
+      `Leave text: **${messages.leave}**`,
+      `Glow: **${colourLabel(booth.color)}** · **${booth.sizeX}×${booth.sizeZ}×${booth.sizeY} m** (width × depth × height)`,
     );
   } else {
     lines.push('Booth not found.');
   }
   lines.push(
-    '**Gather POS here** sets where players arrive. Stand away from the booth and press it.',
+    'The buttons below move the box 0.1 m or turn it 5° per press.',
+    '**Gather POS here** sets where players arrive.',
+    '**Return box here** puts a box at your feet that sends players back to the booth.',
     '**Move booth here** puts the booth box where you stand now.',
+    '**Messages** changes the enter text, the leave text, the colour and the size.',
   );
 
   return {
@@ -100,10 +134,12 @@ export function boothView({ booth, notice = null } = {}) {
       ? [
           row(
             button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'booth-back', booth.name), label: 'Return box here', emoji: '🔁', style: ButtonStyle.Primary }),
             button({ id: customId('tp', 'booth-move', booth.name), label: 'Move booth here', emoji: '📦' }),
             button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: '💬' }),
             button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
           ),
+          ...boothAdjustRows(booth),
         ]
       : [],
   };

@@ -20,7 +20,7 @@ export default {
       .addStringOption((option) =>
         option
           .setName('colors')
-          .setDescription('1-3 colours: #00FFFF, cyan, or cyan,purple (default cyan).')
+          .setDescription('1-3 colour words: cyan, or cyan,purple (default cyan).')
           .setRequired(false)
           .setMaxLength(60),
       )

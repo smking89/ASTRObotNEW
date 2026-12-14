@@ -13,7 +13,13 @@ export default {
     builder
       .addStringOption((option) => option.setName('name').setDescription('Dome or portal name.').setRequired(true).setMaxLength(20))
       .addNumberOption((option) => option.setName('radius').setDescription('Base radius in metres (more than 1).').setRequired(true).setMinValue(2))
-      .addStringOption((option) => option.setName('colors').setDescription('#FFFFFF,#00FFFF,#0055FF (1-3, outer last).').setRequired(false).setMaxLength(60))
+      .addStringOption((option) =>
+        option
+          .setName('colors')
+          .setDescription('1-3 colour words: white,cyan,blue (outer last).')
+          .setRequired(false)
+          .setMaxLength(60),
+      )
       .addNumberOption((option) => option.setName('ring_step').setDescription('Metres between shells (default 3).').setRequired(false).setMinValue(0.5))
       .addBooleanOption((option) => option.setName('allow_pvp').setDescription('Allow PvP inside the dome (default off).').setRequired(false))
       .addBooleanOption((option) =>

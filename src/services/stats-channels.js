@@ -1,6 +1,13 @@
 import { createLogger } from '../core/logger.js';
 import { LIVE_STATS_STALE_MS, liveTotals, syncLiveStats } from './server-live-service.js';
-import { clearStatsChannelState, getStatsChannelState, getStatsRenameAt, saveStatsRenameAt } from '../db/repositories/player-stats.js';
+import {
+  clearStatsChannelState,
+  getStatsChannelState,
+  getStatsRenameAt,
+  listStatsChannelNames,
+  saveStatsChannelName,
+  saveStatsRenameAt,
+} from '../db/repositories/player-stats.js';
 import { queueChannelRename } from './channel-edit-queue.js';
 
 const log = createLogger('stats');
@@ -24,19 +31,22 @@ const lastRename = new Map();
 /** Channels whose old posted line was already removed in this process. */
 const cleaned = new Set();
 
-export function statsLine(players, queue) {
-  return `${Math.max(0, Math.floor(players))}-online-${Math.max(0, Math.floor(queue))}-queue`;
+/**
+ * Counts-only channel name, for example "🌐10｜⏰3". The owner wants no words
+ * in the live channel names, so the label is dropped after the first rename
+ * and the counts alone update the name.
+ *
+ * No spaces: Discord turns every space in a channel name into a hyphen, so
+ * "🌐 10｜⏰ 3" shows as "🌐-10｜⏰-3".
+ */
+export function statsCounter(players, queue) {
+  const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
+  return `🌐${count(players)}｜⏰${count(queue)}`.slice(0, 100);
 }
 
-/**
- * Keeps the channel label and puts the live counts in front of it. A channel
- * that only carries the counts ("🌐0｜⏰0") gets the default label back, so a
- * name lost in an earlier rename repairs itself.
- */
-export function statsChannelName(players, queue, currentName, { scope = 'regional' } = {}) {
-  const base = statsChannelBase(currentName);
-  const label = base || DEFAULT_STATS_BASE[scope] || DEFAULT_STATS_BASE.regional;
-  return `${statsLine(players, queue)}・${label}`.slice(0, 100);
+/** The name a claimed stats channel gets: the counts and nothing else. */
+export function statsChannelName(players, queue) {
+  return statsCounter(players, queue);
 }
 
 /** Server icons and names often use styled letters ("𝐆𝐋𝐎𝐁𝐀𝐋"); NFKC maps them to ASCII. */
@@ -74,7 +84,15 @@ export function isGlobalStats(channel, name = channel?.name) {
  * when it carries the counts alone inside the matching category. A player
  * channel such as "🌐 5｜⏰ 2・general" is never renamed.
  */
-export function claimsStatsChannel(channel, scope) {
+export function claimsStatsChannel(channel, scope, known = null) {
+  // After the first rename the name carries only counts, so a stored row is
+  // the only proof that the channel is ours. The stored scope wins, so the
+  // global and the server loop never rename the same channel.
+  if (known) return known.scope === scope;
+  return claimsByName(channel, scope);
+}
+
+function claimsByName(channel, scope) {
   const name = String(channel?.name ?? '');
   const base = statsChannelBase(name);
   const global = isGlobalStats(channel, name);
@@ -91,10 +109,24 @@ export function claimsStatsChannel(channel, scope) {
   return false;
 }
 
-function statsChannels(guild, scope) {
+function statsChannels(guild, scope, known) {
   return [...guild.channels.cache.values()].filter(
-    (channel) => channel?.isTextBased?.() && claimsStatsChannel(channel, scope),
+    (channel) => channel?.isTextBased?.() && claimsStatsChannel(channel, scope, known.get(String(channel.id)) ?? null),
   );
+}
+
+/** Saves the channel id and scope before the label leaves the name. */
+function rememberStatsChannel(channel, { guildId, scope }) {
+  try {
+    saveStatsChannelName({
+      channelId: channel.id,
+      guildId,
+      scope,
+      base: statsChannelBase(channel.name) || DEFAULT_STATS_BASE[scope] || DEFAULT_STATS_BASE.regional,
+    });
+  } catch (error) {
+    log.warn(`Could not save the stats channel ${channel.id}: ${error.message}`);
+  }
 }
 
 /** Removes the old stats message, so the channel holds no bot text. */
@@ -115,6 +147,9 @@ async function removeOldLine(channel) {
 }
 
 async function writeName(channel, text, { guildId, scope }) {
+  // Store the channel before the label leaves its name, so the next tick can
+  // still find it by id.
+  rememberStatsChannel(channel, { guildId, scope });
   // Old posted lines are cleared once per channel, not on every five-second
   // tick: a history fetch per tick was pure REST load.
   if (!cleaned.has(channel.id)) {
@@ -175,15 +210,21 @@ export function startStatsChannelsLoop(
 
       const globalTotals = liveTotals({ staleMs });
       for (const guild of client.guilds.cache.values()) {
-        const regionalChannels = statsChannels(guild, 'regional');
-        const globalChannels = statsChannels(guild, 'global');
+        let known = new Map();
+        try {
+          known = new Map(listStatsChannelNames(guild.id).map((row) => [String(row.channel_id), row]));
+        } catch (error) {
+          log.warn(`Could not read the saved stats channels for ${guild.id}: ${error.message}`);
+        }
+        const regionalChannels = statsChannels(guild, 'regional', known);
+        const globalChannels = statsChannels(guild, 'global', known);
         if (!regionalChannels.length && !globalChannels.length) continue;
 
         const regionalTotals = liveTotals({ guildId: guild.id, staleMs });
         for (const channel of regionalChannels) {
           await writeName(
             channel,
-            statsChannelName(regionalTotals.players, regionalTotals.queue, channel.name, { scope: 'regional' }),
+            statsChannelName(regionalTotals.players, regionalTotals.queue),
             { guildId: guild.id, scope: 'regional' },
           );
         }
@@ -191,7 +232,7 @@ export function startStatsChannelsLoop(
         for (const channel of globalChannels) {
           await writeName(
             channel,
-            statsChannelName(globalTotals.players, globalTotals.queue, channel.name, { scope: 'global' }),
+            statsChannelName(globalTotals.players, globalTotals.queue),
             { guildId: guild.id, scope: 'global' },
           );
         }

@@ -9,7 +9,7 @@ import { provideKit } from '../kit-service.js';
 import { fetchOnlinePlayers } from '../link-service.js';
 import { playerPose } from '../player-pose.js';
 import { trackedPosition } from '../position-tracker.js';
-import { parseColorList, rgbToHex, rgbTuple } from './colors.js';
+import { parseColor, parseColorList, rgbToHex, rgbTuple } from './colors.js';
 import { buildTeleportCommand } from './portal-domes.js';
 import { queueZoneCommand } from './zone-queue.js';
 import { createJsonStore, runZoneCommands } from './zone-store.js';
@@ -113,13 +113,17 @@ export function boothGeometry({
   heightTiles = 1,
   yawDegrees = 0,
   snap = true,
+  sizeMetres = null,
 }) {
+  // Exact metres win over tiles: a built room is narrower inside than its
+  // foundation, so 2.7 m can fit where 3 m cannot.
+  const exact = sizeMetres ? parseMetres(sizeMetres) : null;
   const width = tiles(widthTiles, 'Width');
   const depth = tiles(depthTiles, 'Depth');
   const height = tiles(heightTiles, 'Height');
-  const sizeX = width * TILE_METERS;
-  const sizeY = height * TILE_METERS;
-  const sizeZ = depth * TILE_METERS;
+  const sizeX = exact ? exact.sizeX : width * TILE_METERS;
+  const sizeY = exact ? exact.sizeY : height * TILE_METERS;
+  const sizeZ = exact ? exact.sizeZ : depth * TILE_METERS;
   const centerY = round(Number(playerY) + sizeY / 2);
 
   return {
@@ -131,9 +135,9 @@ export function boothGeometry({
     sizeX,
     sizeY,
     sizeZ,
-    widthTiles: width,
-    depthTiles: depth,
-    heightTiles: height,
+    widthTiles: round(sizeX / TILE_METERS),
+    depthTiles: round(sizeZ / TILE_METERS),
+    heightTiles: round(sizeY / TILE_METERS),
   };
 }
 
@@ -175,10 +179,11 @@ export function buildBoothCommands({
   enterText = null,
   leaveText = null,
   snap = true,
+  sizeMetres = null,
 }) {
   const name = cleanBoothName(boothName);
   const messages = boothMessages({ name, enterText, leaveText });
-  const geometry = boothGeometry({ playerX, playerY, playerZ, widthTiles, depthTiles, heightTiles, yawDegrees, snap });
+  const geometry = boothGeometry({ playerX, playerY, playerZ, widthTiles, depthTiles, heightTiles, yawDegrees, snap, sizeMetres });
   const action = normaliseAction(actionType, actionData);
   const rgb = parseColorList(Array.isArray(color) ? color.join(',') : color, { max: 1, fallback: 'cyan' })[0];
   const zoneName = `booth_${name}`.slice(0, 48);
@@ -189,9 +194,10 @@ export function buildBoothCommands({
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" showchatmessage 1`,
     // The marker stays in the message because it is the trigger. The words
-    // before it are what players read in chat.
-    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(messages.enter)} [BOOTH:${name}]"`,
-    `zones.editcustomzone "${zoneName}" leavemessage "${escapeQuotes(messages.leave)} [BOOTH_LEAVE:${name}]"`,
+    // before it are what players read, and the marker is written in black so it
+    // blends into the chat background instead of showing as `[BOOTH:name]`.
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(messages.enter)}<#000000>[BOOTH:${name}]"`,
+    `zones.editcustomzone "${zoneName}" leavemessage "${escapeQuotes(messages.leave)}<#000000>[BOOTH_LEAVE:${name}]"`,
   ];
 
   return {
@@ -202,6 +208,67 @@ export function buildBoothCommands({
     command: commands[0],
     commands,
   };
+}
+
+/** The teleport target a player reaches on entry, or null when there is none. */
+export function boothDestination(booth) {
+  if (!booth) return null;
+  if (booth.teleportData) return String(booth.teleportData);
+  // Older rows kept the target in actionData only when the booth had no kit.
+  if (booth.actionType === 'teleport' && booth.actionData) return String(booth.actionData);
+  return null;
+}
+
+/**
+ * Reads a size in metres, such as `2.7x2.7x3`. A room's inside is smaller
+ * than its 3 m foundation because the walls take space, so metre sizes with
+ * decimals let the glow sit inside a built room.
+ */
+export function parseMetres(value, label = 'Size') {
+  const match = String(value ?? '')
+    .trim()
+    .match(/^(\d{1,2}(?:\.\d{1,2})?)\s*[x×]\s*(\d{1,2}(?:\.\d{1,2})?)\s*[x×]\s*(\d{1,2}(?:\.\d{1,2})?)$/i);
+  if (!match) throw new ValidationError(`${label} must look like 2.7x2.7x3: width x depth x height in metres.`);
+  // Same order as the tile option: width, then depth, then height.
+  const [sizeX, sizeZ, sizeY] = [match[1], match[2], match[3]].map((part) => Math.round(Number(part) * 100) / 100);
+  if (![sizeX, sizeY, sizeZ].every((size) => Number.isFinite(size) && size >= 0.5 && size <= 60)) {
+    throw new ValidationError('Each size must be between 0.5 and 60 m.');
+  }
+  return { sizeX, sizeY, sizeZ };
+}
+
+/**
+ * The return box: a second Box zone at the far end. A player who steps into it
+ * is sent back to the booth, so one booth works in both directions.
+ */
+export function buildReturnBoxCommands({
+  boothName,
+  playerX,
+  playerY,
+  playerZ,
+  yawDegrees = 0,
+  widthTiles = 1,
+  depthTiles = 1,
+  heightTiles = 1,
+  color = 'cyan',
+  enterText = null,
+  snap = true,
+}) {
+  const name = cleanBoothName(boothName);
+  const geometry = boothGeometry({ playerX, playerY, playerZ, widthTiles, depthTiles, heightTiles, yawDegrees, snap });
+  const rgb = parseColorList(Array.isArray(color) ? color.join(',') : color, { max: 1, fallback: 'cyan' })[0];
+  const zoneName = `booth_${name}_back`.slice(0, 48);
+  const enter = (cleanBoothMessage(enterText) ?? `Back to ${name}`).replaceAll('{name}', name);
+
+  const commands = [
+    `zones.createcustomzone "${zoneName}" (${geometry.x},${geometry.y},${geometry.z}) ${geometry.yaw} Box (${geometry.sizeX},${geometry.sizeY},${geometry.sizeZ}) 0 0 0 0 0`,
+    `zones.editcustomzone "${zoneName}" showarea 1`,
+    `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
+    `zones.editcustomzone "${zoneName}" showchatmessage 1`,
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(enter)}<#000000>[BOOTH_BACK:${name}]"`,
+  ];
+
+  return { name, zoneName, geometry, color: rgbToHex(rgb), enter, commands };
 }
 
 const runCommands = runZoneCommands;
@@ -225,6 +292,7 @@ export async function createBoxBooth({
   enterText = null,
   leaveText = null,
   snap = true,
+  sizeMetres = null,
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -274,6 +342,7 @@ export async function createBoxBooth({
     enterText,
     leaveText,
     snap,
+    sizeMetres,
   });
 
   const failures = await runCommands({ guildId, connection, commands: plan.commands });
@@ -338,12 +407,19 @@ export async function deleteBoxBooth({ guildId, connection, boothName }) {
   const entry = state.booths[index];
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected. The booth stays saved and can be deleted later.');
 
-  const failures = await runCommands({ guildId, connection, commands: [`zones.deletecustomzone "${entry.zoneName}"`] });
+  const zones = [entry.returnBox?.zoneName, entry.zoneName].filter(Boolean);
+  const failures = await runCommands({
+    guildId,
+    connection,
+    commands: zones.map((zone) => `zones.deletecustomzone "${zone}"`),
+  });
   if (failures.length > 0) {
-    // The zone can already be gone (server restart, manual delete). In that case
-    // clear the row, otherwise the name stays blocked forever.
-    const stillThere = await zoneStillExists(connection, entry.zoneName);
-    if (stillThere) throw new ValidationError(`The booth was not deleted: ${failures[0].slice(0, 200)}`);
+    // Check both zones: a glow left behind is worse than a row that stays.
+    for (const zone of zones) {
+      if (await zoneStillExists(connection, zone)) {
+        throw new ValidationError(`The booth was not deleted: zone ${zone} is still on the server.`);
+      }
+    }
     log.warn(`Booth ${entry.name} was already missing from the console; its row was cleared.`);
   }
 
@@ -399,8 +475,8 @@ export async function refreshBoothMessages({ guildId, connection, booth }) {
     guildId,
     connection,
     commands: [
-      `zones.editcustomzone "${booth.zoneName}" entermessage "${escapeQuotes(messages.enter)} [BOOTH:${booth.name}]"`,
-      `zones.editcustomzone "${booth.zoneName}" leavemessage "${escapeQuotes(messages.leave)} [BOOTH_LEAVE:${booth.name}]"`,
+      `zones.editcustomzone "${booth.zoneName}" entermessage "${escapeQuotes(messages.enter)}<#000000>[BOOTH:${booth.name}]"`,
+      `zones.editcustomzone "${booth.zoneName}" leavemessage "${escapeQuotes(messages.leave)}<#000000>[BOOTH_LEAVE:${booth.name}]"`,
     ],
   }).catch(() => null);
 }
@@ -471,6 +547,181 @@ export async function clearBoothDestination({ guildId, connection, boothName }) 
 }
 
 /**
+ * Places the return box at the staff member's live position. A player who steps
+ * into it is sent back to the booth, so the pair works both ways.
+ */
+export async function placeReturnBoxHere({
+  guildId,
+  connection,
+  boothName,
+  playerX,
+  playerY,
+  playerZ,
+  yawDegrees = 0,
+  color = 'cyan',
+  widthTiles = 1,
+  depthTiles = 1,
+  heightTiles = 1,
+  enterText = null,
+}) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const state = await readBooths();
+  const name = cleanBoothName(boothName);
+  const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
+
+  const plan = buildReturnBoxCommands({
+    boothName: name,
+    playerX,
+    playerY,
+    playerZ,
+    yawDegrees,
+    widthTiles,
+    depthTiles,
+    heightTiles,
+    color,
+    enterText,
+  });
+
+  // A box on the arrival point would send players straight back, so refuse it.
+  const destination = parsePosition(boothDestination(entry));
+  if (destination && pointInBooth(plan.geometry, destination, 0.5)) {
+    throw new ValidationError(
+      'That spot is where players arrive. Stand where players should return from, away from the arrival point, then press again.',
+    );
+  }
+
+  // Clear a leftover box first, so a failed create cannot leave two glows.
+  await queueZoneCommand(guildId, connection, `zones.deletecustomzone "${plan.zoneName}"`).catch(() => null);
+  const failures = await runCommands({ guildId, connection, commands: plan.commands });
+  if (failures.length > 0) {
+    await queueZoneCommand(guildId, connection, `zones.deletecustomzone "${plan.zoneName}"`).catch(() => null);
+    throw new ValidationError(`The server refused the return box: ${failures[0].slice(0, 300)}`);
+  }
+
+  entry.returnBox = {
+    zoneName: plan.zoneName,
+    x: plan.geometry.x,
+    y: plan.geometry.y,
+    z: plan.geometry.z,
+    floorY: plan.geometry.floorY,
+    yaw: plan.geometry.yaw,
+    sizeX: plan.geometry.sizeX,
+    sizeY: plan.geometry.sizeY,
+    sizeZ: plan.geometry.sizeZ,
+    widthTiles: plan.geometry.widthTiles,
+    depthTiles: plan.geometry.depthTiles,
+    heightTiles: plan.geometry.heightTiles,
+    color: plan.color,
+    enterText: cleanBoothMessage(enterText),
+  };
+  await writeBooths(state);
+  log.info(`Booth ${entry.name} return box at ${plan.geometry.x},${plan.geometry.y},${plan.geometry.z}.`);
+  return entry;
+}
+
+/** Changes the glow colour and the box size on the console and in the file. */
+export async function setBoothStyle({ guildId, connection, boothName, color = null, sizeMetres = null }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const state = await readBooths();
+  const name = cleanBoothName(boothName);
+  const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
+
+  const commands = [];
+  const next = {};
+
+  if (color) {
+    const rgb = parseColor(color);
+    commands.push(`zones.editcustomzone "${entry.zoneName}" color ${rgbTuple(rgb)}`);
+    next.color = rgbToHex(rgb);
+  }
+
+  let geometry = null;
+  if (sizeMetres) {
+    // Exact metres: the floor stays put and the centre moves with the height.
+    const parsed = parseMetres(sizeMetres);
+    geometry = {
+      x: entry.x,
+      y: round(Number(entry.floorY) + parsed.sizeY / 2),
+      z: entry.z,
+      ...parsed,
+    };
+  }
+
+  if (geometry) {
+    // A taller box keeps its floor, so the centre moves up with the height.
+    if (geometry.sizeY !== entry.sizeY) {
+      commands.push(`zones.editcustomzone "${entry.zoneName}" position (${geometry.x},${geometry.y},${geometry.z})`);
+    }
+    commands.push(`zones.editcustomzone "${entry.zoneName}" size (${geometry.sizeX},${geometry.sizeY},${geometry.sizeZ})`);
+    Object.assign(next, {
+      x: geometry.x,
+      y: geometry.y,
+      z: geometry.z,
+      sizeX: geometry.sizeX,
+      sizeY: geometry.sizeY,
+      sizeZ: geometry.sizeZ,
+      widthTiles: round(geometry.sizeX / TILE_METERS),
+      depthTiles: round(geometry.sizeZ / TILE_METERS),
+      heightTiles: round(geometry.sizeY / TILE_METERS),
+    });
+  }
+
+  if (commands.length === 0) throw new ValidationError('Give a colour, a size such as 1x1x1, or both.');
+
+  const failures = await runCommands({ guildId, connection, commands });
+  if (failures.length > 0) throw new ValidationError(`The server refused the change: ${failures[0].slice(0, 300)}`);
+
+  Object.assign(entry, next);
+  await writeBooths(state);
+  log.info(`Booth ${entry.name} style updated${color ? ` colour ${entry.color}` : ''}${size ? ` size ${entry.sizeX}x${entry.sizeY}x${entry.sizeZ}` : ''}.`);
+  return entry;
+}
+
+/**
+ * Runs the return box: every player inside it goes back to the booth.
+ * The guard stops the booth from sending them out again at once.
+ */
+export async function handleBoothReturn({ guildId, connection, boothName }) {
+  const booth = await findBooth({ guildId, boothName });
+  if (!booth?.returnBox) return { handled: false, reason: 'no-return-box', entries: [] };
+
+  let { inside } = await playersInsideBooth({ guildId, connection, booth: booth.returnBox });
+  if (inside.length === 0) {
+    // A player who just stepped in may not show on the first poll.
+    await wait(600);
+    ({ inside } = await playersInsideBooth({ guildId, connection, booth: booth.returnBox }));
+  }
+
+  const entries = [];
+  for (const player of inside.slice(0, 5)) {
+    if (justTeleported(guildId, booth.name, player.gamertag)) continue;
+    const command = buildTeleportCommand({ gamertag: player.gamertag, x: booth.x, y: booth.y, z: booth.z });
+    // Set the guard before the console call, or the booth's own enter message
+    // can arrive first and send the player back out.
+    recentTeleports.set(guardKey(guildId, booth.name, player.gamertag), Date.now());
+    const reply = await queueZoneCommand(guildId, connection, command);
+    log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+    entries.push({ gamertag: player.gamertag, position: player.position, action: 'returned-to-booth' });
+  }
+
+  if (entries.length > 0) {
+    await recordEntry(guildId, booth.name, {
+      handled: true,
+      reason: null,
+      action: 'returned-to-booth',
+      gamertag: entries.map((entry) => entry.gamertag).join(', '),
+      position: entries[0].position ?? null,
+      source: 'return-box',
+      at: Date.now(),
+    });
+  }
+
+  return { handled: entries.length > 0, reason: entries.length > 0 ? null : 'outside', booth, entries };
+}
+
+/**
  * Shifts a booth by small amounts until the glow lines up with the walls.
  * Position and rotation are two console edits; the saved file follows.
  */
@@ -496,6 +747,8 @@ export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy
     x: round(entry.x + moveX),
     y: round(entry.y + moveY),
     z: round(entry.z + moveZ),
+    // The floor moves with a lift, so a later resize keeps the new height.
+    floorY: round(entry.floorY + moveY),
     yaw: round(entry.yaw + turn),
   };
 
@@ -520,6 +773,19 @@ export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy
 
 const occupancy = new Map();
 const kitGrants = new Map();
+/**
+ * Players just sent into a booth must not trigger its teleport again, or the
+ * return box would bounce them straight back out. Key: guild:booth:gamertag.
+ */
+const recentTeleports = new Map();
+export const RETURN_GUARD_MS = 12_000;
+
+const guardKey = (guildId, boothName, gamertag) =>
+  `${String(guildId)}:${String(boothName).toLowerCase()}:${String(gamertag).toLowerCase()}`;
+
+function justTeleported(guildId, boothName, gamertag) {
+  return Date.now() - Number(recentTeleports.get(guardKey(guildId, boothName, gamertag)) ?? 0) < RETURN_GUARD_MS;
+}
 /** Recent marker lines per guild, newest last. Shown by /dev booth. */
 const zoneLines = new Map();
 const MAX_ZONE_LINES = 10;
@@ -615,9 +881,10 @@ function recordEntry(guildId, boothName, record) {
  * booth changed. The player is found from their live position.
  */
 export function parseBoothMarker(value) {
-  const match = String(value ?? '').match(/\[(BOOTH_LEAVE|BOOTH):([A-Za-z0-9_-]{1,20})\]/i);
+  const match = String(value ?? '').match(/\[(BOOTH_LEAVE|BOOTH_BACK|BOOTH):([A-Za-z0-9_-]{1,20})\]/i);
   if (!match) return null;
-  return { leaving: match[1].toUpperCase() === 'BOOTH_LEAVE', name: match[2] };
+  const kind = match[1].toUpperCase();
+  return { leaving: kind === 'BOOTH_LEAVE', back: kind === 'BOOTH_BACK', name: match[2] };
 }
 
 /** Players the server reports inside the booth right now, with their point. */
@@ -646,9 +913,7 @@ function wait(ms) {
 
 /** Runs the booth action for one player: teleport, kit or queue. */
 async function runBoothAction({ guildId, connection, booth, gamertag }) {
-  const destination = parsePosition(
-    booth.teleportData ?? (['teleport', 'both'].includes(booth.actionType) ? booth.actionData : null),
-  );
+  const destination = parsePosition(boothDestination(booth));
   const kitName = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);
 
   // A booth can teleport, give a kit, or do both on one entry.
@@ -744,7 +1009,10 @@ async function handleBoothEntryUnlocked({ guildId, connection, boothName, leavin
       ({ inside } = await playersInsideBooth({ guildId, connection, booth }));
       gone = boothOccupants(guildId, booth.name).filter((name) => !insideNow().has(name.toLowerCase()));
     }
-    for (const name of gone) leave(guildId, booth.name, name);
+    for (const name of gone) {
+      leave(guildId, booth.name, name);
+      recentTeleports.delete(guardKey(guildId, booth.name, name));
+    }
     return { handled: true, booth, occupants: boothOccupants(guildId, booth.name), entries: [] };
   }
 
@@ -764,6 +1032,11 @@ async function handleBoothEntryUnlocked({ guildId, connection, boothName, leavin
   const entries = [];
   for (const player of newcomers.slice(0, 5)) {
     enter(guildId, booth.name, player.gamertag);
+    // A player the return box just put here must stay, not bounce back out.
+    if (justTeleported(guildId, booth.name, player.gamertag)) {
+      entries.push({ gamertag: player.gamertag, position: player.position, source: 'playerlist', action: 'returned' });
+      continue;
+    }
     const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
     entries.push({ gamertag: player.gamertag, position: player.position, source: 'playerlist', action });
   }
@@ -837,7 +1110,7 @@ export async function diagnoseBooth({ guildId, connection, boothName }) {
   }
 
   const kitName = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);
-  const destination = booth.teleportData ?? (['teleport', 'both'].includes(booth.actionType) ? booth.actionData : null);
+  const destination = boothDestination(booth);
 
   if (kitName) {
     const kit = (getGuildSettings(guildId).misc.kits ?? []).find(

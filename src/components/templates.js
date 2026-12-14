@@ -21,6 +21,7 @@ import { guildPlan, planHasFeature } from '../services/plan-service.js';
 /** The layout is back, but its copy stayed open: a second click would rebuild it again. */
 async function alertOpenCopy(ctx, title) {
   await sendStaffAlert(ctx.client, {
+    kind: 'templateCopyOpen',
     title,
     description:
       'The layout is back, but its undo copy is still open. A second click would rebuild it again. Restart the bot or ask a developer to close the copy.',

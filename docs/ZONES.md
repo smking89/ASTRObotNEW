@@ -92,7 +92,24 @@ zones.editcustomzone "booth_queue1" leavemessage "You left queue1 [BOOTH_LEAVE:q
   leave messages.
 - `/booth nudge` uses `position (x,y,z)` and `rotation <yaw>` edits, then saves the new values.
 - `/dev booth` shows the last entry attempt and the last five attempts. Both survive a restart, because they are saved on the booth in `booths.json`.
-- `/booth delete` removes the one zone and its `booths.json` row.
+- **Return box here** puts a second Box zone at your feet that sends players
+  back to the booth, so one booth works both ways:
+
+```text
+zones.createcustomzone "booth_queue1_back" (700,41.5,800) 0 Box (3,3,3) 0 0 0 0 0
+zones.editcustomzone "booth_queue1_back" color (0,255,255)
+zones.editcustomzone "booth_queue1_back" entermessage "Back to queue1 [BOOTH_BACK:queue1]"
+```
+
+  The box is refused when it sits on the arrival point, or players would bounce
+  straight back. After a return teleport the booth ignores that player for 12
+  seconds, so the booth does not send them out again.
+- **Messages** changes the enter text, the leave text, the glow colour and the
+  size in 3 m tiles (`1x1x1`). Colour and size are sent with
+  `color (r,g,b)` and `size (x,y,z)`; a taller box also sends a new `position`
+  so its floor stays under the players' feet. Both edits are confirmed on the
+  live console.
+- `/booth delete` removes both zones and the `booths.json` row.
 - Entry and exit messages track occupants in memory. `teleport` moves the player,
   `kit` delivers a **registered kit** from `misc.kits` (console gift + inventory row, free),
   `queue` only tracks the booth.

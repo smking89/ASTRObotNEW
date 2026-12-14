@@ -499,7 +499,7 @@ export async function alertStuckLoginStreakGrants(client, { now = Date.now(), li
     // so a server without a staff channel still reports the problem.
     const route =
       (await alertGuildStaff(client, guildId, text)) ||
-      ((await sendStaffAlert(client, { title: 'Login streak reward stuck', description: text })) ? 'bot-owner' : null);
+      ((await sendStaffAlert(client, { kind: 'streakStuck', description: text })) ? 'bot-owner' : null);
     if (!route) continue;
 
     // The delivery log keeps a trail of the alert next to item and kit gifts.

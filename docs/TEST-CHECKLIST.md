@@ -123,11 +123,15 @@ The request expires after 5 minutes.
 | [ ] | Entity sign preview | `/sign preview:true text:Astro` | The dots show `ASTRO`, the count and the width, and nothing spawns | `src/services/entity-signs.js` |
 | [ ] | Entity sign build | `/sign text:KOBA name:koba` | Four letters go up in front of you, the reply gives the size, and `koba` is saved | `src/commands/sign.js` |
 | [ ] | Sign edit | `/sign edit:true name:koba text:Astro` | New dots go up, old dots go down, the name and Box zone stay | `swapSignDots` |
-| [ ] | Layered portal dome | Stand at the centre, `/dome create name:test radius:4 colors:#FFFFFF,#00FFFF,#0055FF`; then stand at the arrival spot and press **Gather POS here** | Three shells, one chat message on the outer shell, `portals.json` row with a destination | `src/services/zones/portal-domes.js` |
+| [ ] | Layered portal dome | Stand at the centre, `/dome create name:test radius:4 colors:white,cyan,blue`; then stand at the arrival spot and press **Gather POS here** | Three shells, one chat message on the outer shell, `portals.json` row with a destination | `src/services/zones/portal-domes.js` |
 | [ ] | Dome delete | `/dome delete name:test` | All shells removed via `zones.deletecustomzone`, row removed | `deleteDome` |
 | [ ] | Box booth | Stand on a foundation, `/booth create name:q1 color:cyan width:1 depth:1 height:1` | One Box zone, bottom flush with the floor, `booths.json` row | `src/services/zones/box-booths.js` |
 | [ ] | Booth position from button | `/booth create name:q1`, then stand elsewhere and press **Gather POS here** | The booth is created at your feet; the button makes the new spot the teleport target | `src/commands/booth/create.js` |
 | [ ] | Booth destination without coords | `/booth destination name:q1` | Panel shows **Gather POS here**; the press sets the target from your live position | `src/commands/booth/destination.js` |
+| [ ] | Booth exact size | `/booth create name:q1 size:2.7x4x3`, then change it in **Messages** | The glow is 2.7 m wide and 4 m deep, so it sits inside a built room, and the floor stays at your feet | `parseMetres`, `setBoothStyle` |
+| [ ] | Booth line-up buttons | Open the booth panel and press `X +0.1`, `Z -0.1`, `Lift 0.1` and `Turn left 5°` | The glow moves and turns a little on each press, the reply shows the new position and yaw, and `booths.json` matches | `boothAdjustRows`, `nudgeBoxBooth` |
+| [ ] | Booth return box | Stand at the far end, press **Return box here**, then walk into that box | A second glow box goes up, chat shows `Back to q1`, and the player lands back in the booth once, not in a loop | `handleBoothReturn` |
+| [ ] | Booth text, colour and size | Booth **Messages**: new enter text, `red`, `2x1x1` | Chat shows the new words, the glow turns red and the box is 6×3×3 m; `/dev booth` shows the same size | `setBoothStyle` |
 | [ ] | Booth nudge | `/booth nudge name:q1 x:0.1 yaw:1` | Zone moves 0.1 m and turns 1°, saved values update | `nudgeBoxBooth` |
 | [ ] | Booth entry | Walk into a booth with `action:queue` | Chat shows `Welcome to q1`; the player appears in `/booth list`; walking out shows `You left q1` and removes them. No action when nobody is inside | `handleBoothEntry` |
 | [ ] | Booth teleport | Booth with `action:teleport data:x,y,z` | Player is moved with `global.teleportpos (x,y,z) "name"` | `[BOOTH:name]` handler |
@@ -180,7 +184,7 @@ The request expires after 5 minutes.
 | [ ] | Free kit | Set a kit price to 0, press **Post store**, press **Claim free kit** | Role and timer start at once, stock drops, purchase is logged for $0, no ticket | `claimFreeItem` |
 | [ ] | Store check | Press **Check store** with one kit role deleted | The report names the kit, the missing role and the fix | `src/components/vip-store.js` |
 | [ ] | Trial button | On a Basic server with no trial, `/plan` → **Start 14-day Pro trial** | Pro turns on, the button disappears, the trial is logged | `startProTrial` |
-| [ ] | White-label | `/white-label brand-name:MyNet brand-color:#123456` with the database busy | Branding saves even if the backup fails, and the reply says so; new embeds use the name and colour | `src/commands/white-label.js` |
+| [ ] | White-label | `/white-label brand-name:MyNet brand-color:purple` with the database busy | Branding saves even if the backup fails, and the reply says so; new embeds use the name and colour | `src/commands/white-label.js` |
 | [ ] | Welcome card | Enable the card, join with a test account | 1100×500 PNG sent as a raw attachment: avatar, name, member pill, inviter, logo slot and the **Powered by AstroBot** bar | `src/services/welcome-card-service.js` |
 | [ ] | Card uploads | `/welcome-card background:<image> logo:<image>` | Background is cropped to 1100×500; a transparent logo fits 120×120; the slot is empty with no logo | `src/commands/welcome-card.js` |
 | [ ] | Invite tracking | Create an invite, join with it, run `/invites` | The join is credited to the inviter, `/invites` shows it, and the card shows the inviter | `src/services/invite-service.js` |
@@ -314,8 +318,9 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | Done | Feature | Action | Expected result | If it fails |
 | --- | --- | --- | --- | --- |
 | [ ] | Channel naming | Create `#players-queue` and `#global-players-queue` | Bot finds both by name | `src/services/stats-channels.js` |
-| [ ] | Stats line | Wait one poll interval | `🌐 <players>｜⏰ <queue>` edited in place | `src/services/server-live-service.js` |
-| [ ] | No duplicates | Restart the bot | Same message edited, not a second one | `stats_channel_messages` table |
+| [ ] | Counts-only name | Wait one poll interval | Each channel is renamed to the counts only, for example `🌐0｜⏰0`; no words stay in the name. No spaces, because Discord turns a space into a hyphen | `statsChannelName` |
+| [ ] | Name kept after rename | Wait for the next count change | The name changes again by counts only; the channel is still found from `stats_channel_names` | `stats_channel_names` table |
+| [ ] | No posted line | Open the channel | No bot message and no embed, only the channel name | `src/services/server-live-service.js` |
 | [ ] | Stale data | Stop the Rust server | Line stops updating, no zero flicker | `LIVE_STATS_STALE_MS` |
 | [ ] | Player list | Request `playerlist` | Online set updated | `manager.js` → `playerlist` |
 

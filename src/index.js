@@ -54,10 +54,9 @@ async function main() {
     try {
       if (restartNoticeOn(client)) {
         await sendStaffAlert(client, {
-          title: 'AstroBot shutting down',
+          kind: 'shutdown',
           description: `The bot received ${signal}. Commands stay registered.`,
           color: COLORS.warning,
-          silent: true,
         });
       }
       await jobs.stop();
@@ -127,7 +126,7 @@ async function main() {
   try {
     if (deployFailures.length > 0) {
       await sendStaffAlert(client, {
-        title: 'Command deploy failed',
+        kind: 'deployFailed',
         description: `The bot is online, but some commands did not deploy:\n${deployFailures.slice(0, 5).map((line) => `• ${line}`).join('\n')}`,
         fields: [{ name: 'Fix', value: 'Run `npm run deploy` and check the log.', inline: false }],
       });
@@ -137,12 +136,13 @@ async function main() {
       // log, so a notice never lists other communities.
       if (restartNoticeOn(client)) {
         const changed = deployed.results.filter((entry) => !entry.result.skipped).length;
-        const live = Math.max(0, ...deployed.results.map((entry) => Number(entry.result.count) || 0));
+        // Counts can differ between servers, so the line shows the real range
+        // instead of the largest number.
+        const live = deployed.results.map((entry) => Number(entry.result.count) || 0);
         await sendStaffAlert(client, {
-          title: 'AstroBot restarted',
+          kind: 'restart',
           description: restartNoticeText({ changed, unchanged: deployed.results.length - changed, live }),
           color: COLORS.success,
-          silent: true,
         });
       }
     }

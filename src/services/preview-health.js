@@ -102,7 +102,7 @@ export async function checkPreviewHealth({ client, notify = true } = {}) {
         const previous = getPreviewHealthAlert(guild.id);
         if (!alertIsQuiet(previous, hash)) {
           alerted = await sendStaffAlert(client, {
-            title: 'Preview check found problems',
+            kind: 'previewCheck',
             description: issues.slice(0, 10).map((issue) => `• ${issue}`).join('\n'),
             color: COLORS.warning,
             fields: [{ name: 'Channel', value: `<#${channel.id}>`, inline: true }],

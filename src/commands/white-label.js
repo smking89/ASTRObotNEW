@@ -4,27 +4,13 @@ import { COLORS } from '../config/constants.js';
 import { getBranding, saveBranding } from '../db/repositories/branding.js';
 import { createDatabaseBackup } from '../services/database-backup-service.js';
 import { ValidationError } from '../core/errors.js';
-
-const HEX = /^#[0-9a-f]{6}$/i;
-const SHORT_HEX = /^#[0-9a-f]{3}$/i;
-
-/** Accepts #e62127, e62127, #e62 and adds the missing #. */
-function normalizeHex(value) {
-  const raw = String(value ?? '').trim();
-  const text = raw.startsWith('#') ? raw : `#${raw}`;
-  if (SHORT_HEX.test(text)) {
-    const parts = text.slice(1).split('');
-    return `#${parts.map((part) => part + part).join('')}`.toLowerCase();
-  }
-  if (HEX.test(text)) return text.toLowerCase();
-  return null;
-}
+import { colourHex, colourLabel, colourWordLine } from '../config/colour-words.js';
 
 function brandFields(branding) {
   return [
     { name: 'Brand name', value: branding.name, inline: true },
-    { name: 'Brand colour', value: branding.colors.brand, inline: true },
-    { name: 'Accent colour', value: branding.colors.accent, inline: true },
+    { name: 'Brand colour', value: colourLabel(branding.colors.brand), inline: true },
+    { name: 'Accent colour', value: colourLabel(branding.colors.accent), inline: true },
     {
       name: 'Favicon',
       value: branding.faviconUrl ? `\`${branding.faviconUrl}\`` : 'not set',
@@ -53,16 +39,16 @@ export default {
       option.setName('wordmark-url').setDescription('Public https URL for the logo/wordmark.').setMaxLength(500),
     )
     .addStringOption((option) =>
-      option.setName('brand-color').setDescription('Primary colour as a six-digit hex value, e.g. #e62127.').setMaxLength(7),
+      option.setName('brand-color').setDescription('Primary colour by word: red, blue, orange… or a code.').setMaxLength(20),
     )
     .addStringOption((option) =>
-      option.setName('accent-color').setDescription('Accent colour as a six-digit hex value, e.g. #ff4d4d.').setMaxLength(7),
+      option.setName('accent-color').setDescription('Accent colour by word: cyan, gold… or a code.').setMaxLength(20),
     )
     .addStringOption((option) =>
-      option.setName('background-color').setDescription('Brand background colour, e.g. #07070d.').setMaxLength(7),
+      option.setName('background-color').setDescription('Background colour by word, e.g. black, or a code.').setMaxLength(20),
     )
     .addStringOption((option) =>
-      option.setName('text-color').setDescription('Brand text colour, e.g. #eef0f8.').setMaxLength(7),
+      option.setName('text-color').setDescription('Text colour by word, e.g. white, or a code.').setMaxLength(20),
     )
     .addBooleanOption((option) => option.setName('reset').setDescription('Reset global branding to the AstroBot defaults.')),
   access: 'developer',
@@ -123,9 +109,11 @@ export default {
       ['text', optionValues.textColor],
     ]) {
       if (value == null || !String(value).trim()) continue;
-      const color = normalizeHex(value);
+      const color = colourHex(value);
       if (!color) {
-        throw new ValidationError(`Colours must be hex values such as #e62127. "${String(value).trim()}" is not a colour.`);
+        throw new ValidationError(
+          `"${String(value).trim()}" is not a colour. Use a word such as ${colourWordLine({ limit: 6 })}, or a code such as #e62127.`,
+        );
       }
       colors[key] = color;
     }

@@ -20,7 +20,7 @@ import { recordKillStreak } from '../killstreak-service.js';
 import { completeLinkFromChat } from '../link-challenge-service.js';
 import { claimKitFromChat } from '../kit-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
-import { handleBoothEntry, parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
+import { handleBoothEntry, handleBoothReturn, parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 
@@ -470,7 +470,14 @@ export class TelemetryRouter {
     // The console sends the message as `SERVER`, so the player is found from
     // their live position, not from the speaker name.
     const marker = parseBoothMarker(event.message);
-    if (marker) {
+    if (marker?.back) {
+      recordZoneLine(event.guildId, event.message.trim());
+      await handleBoothReturn({
+        guildId: event.guildId,
+        connection: this.rconManager.connectionFor(event.guildId),
+        boothName: marker.name,
+      }).catch((error) => log.warn(`Booth return failed for ${marker.name}: ${error.message}`));
+    } else if (marker) {
       recordZoneLine(event.guildId, event.message.trim());
       await handleBoothEntry({
         guildId: event.guildId,
@@ -525,6 +532,13 @@ export class TelemetryRouter {
       }
       await teleportThroughPortal({ guildId: server.guildId, connection: server, portalName: portal[1], gamertag }).catch(
         (error) => log.warn(`Portal teleport failed for ${portal[1]}: ${error.message}`),
+      );
+      return;
+    }
+
+    if (booth.back) {
+      await handleBoothReturn({ guildId: server.guildId, connection: server, boothName: booth.name }).catch((error) =>
+        log.warn(`Booth return line failed for ${booth.name}: ${error.message}`),
       );
       return;
     }

@@ -1,4 +1,5 @@
 import { ValidationError } from '../../core/errors.js';
+import { COLOUR_WORDS, colourWordLine } from '../../config/colour-words.js';
 
 /**
  * Colour helpers for custom zones.
@@ -7,24 +8,12 @@ import { ValidationError } from '../../core/errors.js';
  * so every input is converted here before it reaches `zones.customzoneinfo`.
  */
 
-export const NAMED_COLORS = Object.freeze({
-  red: [255, 0, 0],
-  green: [0, 255, 0],
-  lime: [0, 255, 128],
-  blue: [0, 136, 255],
-  cyan: [0, 255, 255],
-  aqua: [0, 255, 255],
-  yellow: [255, 255, 0],
-  gold: [255, 200, 0],
-  orange: [255, 140, 0],
-  purple: [170, 0, 255],
-  violet: [170, 0, 255],
-  pink: [255, 105, 180],
-  magenta: [255, 0, 255],
-  white: [255, 255, 255],
-  black: [0, 0, 0],
-  teal: [0, 180, 160],
-});
+// One palette for the whole bot lives in src/config/colour-words.js.
+const hexTriple = (hex) => [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
+
+export const NAMED_COLORS = Object.freeze(
+  Object.fromEntries(Object.entries(COLOUR_WORDS).map(([name, hex]) => [name, hexTriple(hex)])),
+);
 
 function clampChannel(value) {
   const number = Math.round(Number(value));
@@ -54,7 +43,7 @@ export function parseColor(input) {
   const tuple = raw.match(/^\(?\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)?$/);
   if (tuple) return [clampChannel(tuple[1]), clampChannel(tuple[2]), clampChannel(tuple[3])];
 
-  throw new ValidationError(`Unknown colour "${input}". Use a hex code such as #00FFFF, a name such as cyan, or (0,255,255).`);
+  throw new ValidationError(`Unknown colour "${input}". Use a word such as ${colourWordLine({ limit: 6 })}, or a code such as #00FFFF.`);
 }
 
 /** Parses a comma-separated colour list into 1-3 RGB triples. */

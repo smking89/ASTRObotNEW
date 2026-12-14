@@ -15,6 +15,8 @@ import devPanel from '../src/components/dev-panel.js';
 import wipeComponent from '../src/components/wipe.js';
 import { resolveGrants, hasAccess, hasPermissionBits, ACCESS } from '../src/core/permissions.js';
 import { ValidationError } from '../src/core/errors.js';
+import { colourHex, colourLabel, colourWordFor } from '../src/config/colour-words.js';
+import { parseHexColor } from '../src/utils/parse.js';
 import { reportError } from '../src/core/reporter.js';
 import { InteractionContext } from '../src/core/context.js';
 import { isStandaloneCommand } from '../src/core/router.js';
@@ -74,6 +76,9 @@ import {
   createBoxBooth,
   deleteBoxBooth,
   nudgeBoxBooth,
+  boothDestination,
+  buildReturnBoxCommands,
+  parseMetres,
   setBoothDestination,
   clearBoothDestination,
   handleBoothEntry,
@@ -84,7 +89,7 @@ import {
 } from '../src/services/zones/box-booths.js';
 import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
 import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
-import { claimsStatsChannel, isGlobalStats, statsChannelName, statsLine } from '../src/services/stats-channels.js';
+import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
 import { buildEmbed, setEmbedChannelLookup } from '../src/ui/embeds.js';
 import {
   blackjackView,
@@ -1997,13 +2002,16 @@ async function main() {
     totals.players === 10 && totals.queue === 3,
     JSON.stringify(totals),
   );
-  ok('global stats line uses player and queue counts', statsLine(totals.players, totals.queue) === '10-online-3-queue');
   ok(
-    'stats channel name keeps its label and adds the plain counts',
-    statsChannelName(10, 3, 'players-queue') === '10-online-3-queue・players-queue' &&
-      statsChannelName(10, 3, '10-online-1-queue・players-queue') === '10-online-3-queue・players-queue' &&
-      statsChannelName(10, 3, '🌐2｜⏰1・players-queue') === '10-online-3-queue・players-queue' &&
-      statsChannelName(10, 3, '🌐-2｜⏰-1・players-queue') === '10-online-3-queue・players-queue',
+    'live stats line uses player and queue counts with no spaces',
+    statsCounter(totals.players, totals.queue) === '🌐10｜⏰3' && !/\s/.test(statsCounter(10, 3)),
+    statsCounter(totals.players, totals.queue),
+  );
+  ok(
+    'stats channel name carries the counts and no words',
+    statsChannelName(10, 3) === '🌐10｜⏰3' &&
+      statsChannelName(0, 0) === '🌐0｜⏰0' &&
+      !/[A-Za-z]/.test(statsChannelName(10, 3)),
   );
   ok(
     'a bare stats channel takes its scope from a styled category name',
@@ -2012,8 +2020,16 @@ async function main() {
       isGlobalStats({ name: '5-online-1-queue・global-players-queue' }) === true,
   );
   ok(
+    'a counts-only channel stays claimed from its stored row',
+    claimsStatsChannel({ id: 'stats-a', name: '🌐10｜⏰3', parent: { name: 'COMMUNITY' } }, 'regional', { scope: 'regional' }) === true &&
+      claimsStatsChannel({ id: 'stats-a', name: '🌐10｜⏰3', parent: { name: 'COMMUNITY' } }, 'global', { scope: 'regional' }) === false &&
+      claimsStatsChannel({ id: 'stats-b', name: '🌐4｜⏰0', parent: { name: 'RUST' } }, 'regional') === true &&
+      claimsStatsChannel({ id: 'stats-c', name: '🌐4｜⏰0', parent: { name: 'COMMUNITY' } }, 'regional') === false,
+  );
+  ok(
     'the stats loop never claims a player channel that only looks like a counter',
-    claimsStatsChannel({ name: '5-online-2-queue・general', parent: { name: 'COMMUNITY' } }, 'regional') === false &&
+    claimsStatsChannel({ name: '🌐5｜⏰2', parent: { name: 'COMMUNITY' } }, 'regional') === false &&
+      claimsStatsChannel({ name: '5-online-2-queue・general', parent: { name: 'COMMUNITY' } }, 'regional') === false &&
       claimsStatsChannel({ name: '5-online-2-queue・players-queue', parent: { name: 'RUST' } }, 'regional') === true &&
       claimsStatsChannel({ name: '5-online-2-queue・global-players-queue', parent: { name: 'STATUS' } }, 'global') === true &&
       claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'GLOBAL-STATUS' } }, 'global') === true &&
@@ -2022,10 +2038,10 @@ async function main() {
       claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'COMMUNITY' } }, 'regional') === false,
   );
   ok(
-    'a stats channel that lost its label gets the default one back',
-    statsChannelName(0, 0, '0-online-0-queue', { scope: 'global' }) === '0-online-0-queue・global-players-queue' &&
-      statsChannelName(0, 0, '0-online-0-queue', { scope: 'regional' }) === '0-online-0-queue・players-queue' &&
-      statsChannelName(4, 2, '0-online-0-queue') === '4-online-2-queue・players-queue',
+    'a stats channel label is stripped from an old name',
+    statsChannelBase('10-online-3-queue・players-queue') === 'players-queue' &&
+      statsChannelBase('🌐10｜⏰3') === '' &&
+      statsChannelBase('🌐2｜⏰1・global-players-queue') === 'global-players-queue',
   );
 
   // --- panels ------------------------------------------------------------
@@ -5213,6 +5229,17 @@ async function main() {
 
   // --- custom zone helpers --------------------------------------------------
   ok('zone colours accept names, hex and rgb tuples', parseColorList('cyan, #0055FF, 255,0,0').length === 3 && rgbTuple([0, 255, 255]) === '(0,255,255)');
+  ok(
+    'colour words replace hex codes',
+    parseHexColor('red') === 0xff0000 &&
+      parseHexColor('#8b5cf6') === 0x8b5cf6 &&
+      colourHex('orange') === '#ff8c00' &&
+      colourHex('nope') === null &&
+      colourWordFor('#ff0000') === 'red' &&
+      colourWordFor('#123456') === null &&
+      colourLabel('#00ffff') === 'cyan (#00ffff)' &&
+      (() => { try { parseHexColor('nope'); return false; } catch { return true; } })(),
+  );
   ok('zone gradient walks between two colours', new Set([0, 1, 2, 3].map((i) => gradientColor([[255, 255, 255], [0, 0, 255]], i, 4, 'vertical').join(','))).size > 2);
   ok('5x7 font renders text and rejects unknown glyphs', textToPixels('AB').pixels.length > 20 && textToPixels('\u2603').text === '');
   const signPlan = buildSignCommands({ signName: 'smoke', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: ['cyan'], gradientMode: 'solid' });
@@ -5243,6 +5270,40 @@ async function main() {
       parseBoothMarker('hello') === null,
   );
   ok('missing booth zone is reported as null', parseBoothInfo('[CustomZoneInfo] Could not find zone [booth_q1]') === null);
+  ok(
+    'a booth can be made at an exact size in metres',
+    (() => {
+      const plan = buildBoothCommands({ boothName: 'q1', playerX: 10, playerY: 5, playerZ: 20, sizeMetres: '2.7x4x3' });
+      return plan.commands[0].includes('(10,6.5,20) 0 Box (2.7,3,4)') && plan.geometry.sizeX === 2.7 && plan.geometry.sizeZ === 4;
+    })(),
+  );
+  ok(
+    'a kit name is never read as a teleport destination',
+    boothDestination({ actionType: 'both', actionData: 'freekit', teleportData: null }) === null &&
+      boothDestination({ actionType: 'both', actionData: 'freekit', teleportData: '10,20,30' }) === '10,20,30' &&
+      boothDestination({ actionType: 'teleport', actionData: '1,2,3', teleportData: null }) === '1,2,3',
+  );
+  ok(
+    'exact metre size reads width, depth and height',
+    parseMetres('2.7x4x3').sizeX === 2.7 &&
+      parseMetres('2.7x4x3').sizeZ === 4 &&
+      parseMetres('2.7x4x3').sizeY === 3 &&
+      (() => { try { parseMetres('0.1x3x3'); return false; } catch { return true; } })(),
+  );
+  const backPlan = buildReturnBoxCommands({ boothName: 'q1', playerX: 700, playerY: 40, playerZ: 800, color: '#FF0000' });
+  ok(
+    'return box is a red Box with the back marker',
+    backPlan.zoneName === 'booth_q1_back' &&
+      backPlan.commands[0].includes('(700,41.5,800) 0 Box (3,3,3)') &&
+      backPlan.commands.some((command) => command.includes('color (255,0,0)')) &&
+      backPlan.commands.some((command) => command.includes('entermessage "Back to q1<#000000>[BOOTH_BACK:q1]"')),
+  );
+  ok(
+    'back marker is read as a return, not a leave',
+    parseBoothMarker('Back to q1 [BOOTH_BACK:q1]')?.back === true &&
+      parseBoothMarker('Back to q1 [BOOTH_BACK:q1]')?.leaving === false &&
+      parseBoothMarker('Welcome to q1 [BOOTH:q1]')?.back === false,
+  );
   const boothBox = { x: 0, y: 3, z: 0, yaw: 0, sizeX: 3, sizeY: 3, sizeZ: 3 };
   ok(
     'booth point test accepts inside and rejects outside',
@@ -5252,7 +5313,10 @@ async function main() {
   ok(
     'booth plan is a Box with chat entry and exit',
     boothPlan.commands[0].includes('Box (3,3,3)') &&
-      boothPlan.commands.some((command) => command.includes('entermessage "Welcome to q1 [BOOTH:q1]"')) &&
+      boothPlan.commands.some((command) => command.includes('entermessage "Welcome to q1<#000000>[BOOTH:q1]"')) &&
+      boothPlan.commands.some((command) => command.includes('leavemessage "You left q1<#000000>[BOOTH_LEAVE:q1]"')) &&
+      // The tag still carries the marker, so entry detection reads the raw text.
+      parseBoothMarker(boothPlan.commands.find((command) => command.includes('entermessage'))?.match(/entermessage "(.*)"$/)?.[1])?.name === 'q1' &&
       boothPlan.commands.some((command) => command.includes('leavemessage "You left q1 [BOOTH_LEAVE:q1]"')),
   );
   const domePlan = buildDomeCommands({ domeName: 'smoke', x: 0, y: 50, z: 0, baseRadius: 5, colors: ['#FFFFFF', '#00FFFF', '#0055FF'], ringStep: 2, portal: { name: 'smoke' } });
@@ -6145,7 +6209,7 @@ async function main() {
   );
   const noStaffGuild = { id: 'none', channels: { cache: new Collection([['general', pickChannel('general', 'general')]]) } };
   ok('staff picker returns null with no staff channel', pickStaffChannel(noStaffGuild, { staff: {}, channels: {} }) === null);
-  const { restartNoticeText, sendStaffAlert: sendAlert } = await import('../src/services/staff-alerts.js');
+  const { ALERT_KINDS, restartNoticeText, sendStaffAlert: sendAlert } = await import('../src/services/staff-alerts.js');
   const pushedAlerts = [];
   const probeChannel = { id: 'alert-log', name: 'bot-logs', isTextBased: () => true, send: async (payload) => { pushedAlerts.push(payload); return {}; } };
   const probeGuild = { id: 'alert-guild', channels: { cache: new Map([['alert-log', probeChannel]]) } };
@@ -6162,18 +6226,45 @@ async function main() {
       pushedAlerts[0].flags === MessageFlags.SuppressNotifications &&
       pushedAlerts[1].flags === undefined,
   );
+  await sendAlert(probeClient, { kind: 'restart', description: 'quiet' });
+  await sendAlert(probeClient, { kind: 'deployFailed', description: 'loud' });
+  ok(
+    'the alert kind sets the title and the push rule',
+    pushedAlerts.length === 4 &&
+      pushedAlerts[2].flags === MessageFlags.SuppressNotifications &&
+      pushedAlerts[2].embeds?.[0]?.data?.title === 'AstroBot restarted' &&
+      pushedAlerts[3].flags === undefined &&
+      pushedAlerts[3].embeds?.[0]?.data?.title === 'Command deploy failed',
+  );
+  ok(
+    'every alert kind has a title and a push rule',
+    Object.values(ALERT_KINDS).every((rule) => rule.title.length > 0 && typeof rule.silent === 'boolean') &&
+      ALERT_KINDS.previewCheck.silent === true &&
+      ALERT_KINDS.deployFailed.silent === false &&
+      ALERT_KINDS.streakStuck.silent === false,
+  );
   ok(
     'the restart notice is one line and names no server',
     restartNoticeText({ changed: 0, unchanged: 3, live: 81 }) === 'Commands unchanged, 81 live on 3 Discord servers.' &&
       restartNoticeText({ changed: 1, unchanged: 2, live: 81 }) === 'Commands updated on 1 of 3 Discord servers, 81 live.' &&
       restartNoticeText({ changed: 0, unchanged: 1, live: 80 }) === 'Commands unchanged, 80 live on 1 Discord server.',
   );
+  ok(
+    'the restart notice shows a live range when servers differ',
+    restartNoticeText({ changed: 0, unchanged: 3, live: [81, 81, 80] }) ===
+      'Commands unchanged, 80–81 live on 3 Discord servers.' &&
+      restartNoticeText({ changed: 2, unchanged: 1, live: [81, 80, 79] }) ===
+        'Commands updated on 2 of 3 Discord servers, 79–81 live.',
+  );
   const bootSource = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  const deployFailureAt = bootSource.indexOf("title: 'Command deploy failed'");
-  const deployFailureAlert = bootSource.slice(deployFailureAt, bootSource.indexOf('});', deployFailureAt));
+  const previewSource = fs.readFileSync(new URL('../src/services/preview-health.js', import.meta.url), 'utf8');
   ok(
     'a deploy failure alert stays loud',
-    deployFailureAt > 0 && deployFailureAlert.length > 0 && !deployFailureAlert.includes('silent'),
+    ALERT_KINDS.deployFailed.silent === false && bootSource.includes("kind: 'deployFailed'"),
+  );
+  ok(
+    'the preview check notes problems without a phone push',
+    ALERT_KINDS.previewCheck.silent === true && previewSource.includes("kind: 'previewCheck'"),
   );
   ok(
     'bot notices go to the bot log channel, not staff chat',

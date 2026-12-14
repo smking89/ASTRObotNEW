@@ -2,7 +2,7 @@ import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { getLink } from '../db/repositories/links.js';
 import { getHome, saveHome } from '../db/repositories/homes.js';
-import { findBooth, moveBoxBoothHere, setBoothDestination } from './zones/box-booths.js';
+import { findBooth, moveBoxBoothHere, placeReturnBoxHere, setBoothDestination } from './zones/box-booths.js';
 import { buildTeleportCommand, setDomeDestination } from './zones/portal-domes.js';
 import { positionForUser } from './player-pose.js';
 
@@ -79,6 +79,25 @@ export async function saveBoothOriginHere({ guildId, userId, connection, boothNa
     playerX: position.x,
     playerY: position.y,
     playerZ: position.z,
+  });
+  return { booth, position, gamertag, source };
+}
+
+/**
+ * Reads the player's live position and puts the return box there. A player who
+ * steps into it is sent back to the booth, so the pair works both ways.
+ */
+export async function saveBoothReturnBoxHere({ guildId, userId, connection, boothName }) {
+  const pose = await positionForUser({ guildId, userId, connection, withYaw: true });
+  const { position, gamertag, source } = pose;
+  const booth = await placeReturnBoxHere({
+    guildId,
+    connection,
+    boothName,
+    playerX: position.x,
+    playerY: position.y,
+    playerZ: position.z,
+    yawDegrees: pose.yaw ?? 0,
   });
   return { booth, position, gamertag, source };
 }

@@ -59,12 +59,24 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 
 ## Booth and dome messages
 
-- A booth panel has **Messages**: enter text and leave text.
-- A dome panel has **Messages** too.
+- A booth panel has **Messages**: enter text, leave text, glow colour and size.
+- Colour is a word: `red`, `green`, `lime`, `blue`, `cyan`, `yellow`, `gold`,
+  `orange`, `purple`, `pink`, `magenta`, `white`, `black`, `teal`. A hex code
+  still works, but nobody has to type one. The same list serves `/dome`,
+  `/team config`, `/white-label` and every other colour field.
+- The size is exact metres: width × depth × height, for example `2.7x3x2.7`.
+  The inside of a built room is smaller than its foundation, because the walls
+  take space, so a 2.7 m glow fits where a 3 m one cuts through the wall.
+  `/booth create` takes the same `size:` option; `width`, `depth` and `height`
+  are whole 3 m tiles and are ignored when `size` is given.
+- A dome panel has **Messages**: enter text and leave text.
 - Type `{name}` for the booth or dome name.
 - The bot appends the trigger marker (`[BOOTH:name]`, `[PORTAL:name]`) itself,
   so entry detection keeps working.
 - Blank text uses the default line.
+- A booth has two captured points. **Gather POS here** is where players arrive.
+  **Return box here** is a box at your feet that sends players back to the booth.
+  No coordinates are typed.
 
 ## NPC names in the killfeed
 

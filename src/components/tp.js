@@ -1,14 +1,16 @@
 import { MessageFlags } from 'discord.js';
 import { ACCESS, hasAccess } from '../core/permissions.js';
 import { PermissionError, ValidationError } from '../core/errors.js';
+import { colourWordFor } from '../config/colour-words.js';
 import { runtime } from '../core/runtime.js';
 import { getHome } from '../db/repositories/homes.js';
-import { boothMessages, findBooth, setBoothMessages } from '../services/zones/box-booths.js';
+import { boothMessages, findBooth, nudgeBoxBooth, setBoothMessages, setBoothStyle } from '../services/zones/box-booths.js';
 import { domeMessages, findDome, setDomeMessages } from '../services/zones/portal-domes.js';
 import { customId, modal } from '../ui/components.js';
 import {
   saveBoothDestinationHere,
   saveBoothOriginHere,
+  saveBoothReturnBoxHere,
   saveDomeDestinationHere,
   saveHomeHere,
   teleportHome,
@@ -63,6 +65,44 @@ export default {
       return ctx.update(boothView({ booth, notice: `Teleported you to **${boothName}**.` }));
     }
 
+    if (action === 'booth-nudge') {
+      if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can line up a booth.' });
+      const [, name, axis, step] = ctx.args;
+      const amount = Number(step);
+      if (!name || !['x', 'y', 'z', 'yaw'].includes(axis) || !Number.isFinite(amount)) {
+        throw new ValidationError('That button is out of date. Run `/tp booth` again.');
+      }
+      const booth = await nudgeBoxBooth({
+        guildId: ctx.guildId,
+        connection,
+        boothName: name,
+        dx: axis === 'x' ? amount : 0,
+        dy: axis === 'y' ? amount : 0,
+        dz: axis === 'z' ? amount : 0,
+        dyaw: axis === 'yaw' ? amount : 0,
+      });
+      return ctx.update(
+        boothView({ booth, notice: `**${booth.name}** at (${booth.x}, ${booth.y}, ${booth.z}) · yaw ${booth.yaw}°.` }),
+      );
+    }
+
+    if (action === 'booth-back') {
+      if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can place a return box.' });
+      if (!boothName) throw new ValidationError('That button has no booth name. Run `/booth` again.');
+      const { booth, position, gamertag, source } = await saveBoothReturnBoxHere({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        connection,
+        boothName,
+      });
+      return ctx.update(
+        boothView({
+          booth,
+          notice: `Return box for **${booth.name}** at (${position.x}, ${position.y}, ${position.z}) · position from **${source}**. Players who step in go back to the booth.`,
+        }),
+      );
+    }
+
     if (action === 'booth-move') {
       if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can move a booth.' });
       if (!boothName) throw new ValidationError('That button has no booth name. Run `/booth` again.');
@@ -95,20 +135,48 @@ export default {
             fields: [
               { id: 'enter', label: 'When a player enters', value: current.enter, maxLength: 80 },
               { id: 'leave', label: 'When a player leaves', value: current.leave, maxLength: 80 },
+              {
+                id: 'color',
+                label: 'Glow colour: red, blue, orange…',
+                value: colourWordFor(booth.color) ?? booth.color ?? 'cyan',
+                maxLength: 20,
+              },
+              {
+                id: 'size',
+                label: 'Size in metres: width x depth x height',
+                value: `${booth.sizeX}x${booth.sizeZ}x${booth.sizeY}`,
+                maxLength: 20,
+              },
             ],
           }),
         );
       }
 
-      const updated = await setBoothMessages({
+      let updated = await setBoothMessages({
         guildId: ctx.guildId,
         connection,
         boothName: booth.name,
         enterText: ctx.option('enter'),
         leaveText: ctx.option('leave'),
       });
+
+      const color = String(ctx.option('color') ?? '').trim();
+      const sizeMetres = String(ctx.option('size') ?? '').trim();
+      if (color || sizeMetres) {
+        updated = await setBoothStyle({
+          guildId: ctx.guildId,
+          connection,
+          boothName: booth.name,
+          color: color || null,
+          sizeMetres: sizeMetres || null,
+        });
+      }
+
       return ctx.reply({
-        ...boothView({ booth: updated, notice: 'Messages saved. Players see the new text in chat. Use `{name}` for the booth name.' }),
+        ...boothView({
+          booth: updated,
+          notice: 'Saved. Players read the new text in chat, and the glow now has the colour and size you set. Use `{name}` for the booth name.',
+        }),
         flags: MessageFlags.Ephemeral,
       });
     }

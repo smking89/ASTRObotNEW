@@ -10,6 +10,16 @@ import {
   STAFF_ROLE_NAMES,
 } from '../config/server-templates.js';
 import { statsChannelBase } from './stats-channels.js';
+import { getStatsChannelName } from '../db/repositories/player-stats.js';
+
+/** The label a counts-only stats channel kept in the database, or ''. */
+function savedStatsBase(channelId) {
+  try {
+    return getStatsChannelName(channelId)?.base ?? '';
+  } catch {
+    return '';
+  }
+}
 import { ensurePreviewIndex } from './preview-service.js';
 import { ensureUpdateIntro } from './changelog-service.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
@@ -370,11 +380,10 @@ async function applyGuildTemplateUnlocked(
   const officialOnlyKeys = new Set(OFFICIAL_STAFF_ROLES.map(keyOf));
   const categoryMap = new Map();
   const categoryKeys = new Set();
-  // Live stats channels carry a counts prefix, so match their base label.
-  const channelKey = (name) => keyOf(statsChannelBase(name));
-  const channelKeys = new Set(
-    [...channels.values()].map((channel) => `${channel.type}:${channelKey(channel.name)}`),
-  );
+  // Live stats channels keep only the counts in their name, so the label comes
+  // from the saved row. Without it a template apply would add a second board.
+  const channelKey = (channel) => keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id));
+  const channelKeys = new Set([...channels.values()].map((channel) => `${channel.type}:${channelKey(channel)}`));
   const channelIds = new Map();
   let rolesCreated = 0;
   let rolesUpdated = 0;
@@ -814,7 +823,7 @@ export function planGuildTemplate(guild, template) {
   });
 
   const seenChannels = new Set();
-  const channelKey = (name) => keyOf(statsChannelBase(name));
+  const channelKey = (channel) => keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id));
   const channelPlan = (template.channels ?? []).filter((entry) => {
     const key = keyOf(entry.name);
     if (!key) return false;
@@ -822,9 +831,7 @@ export function planGuildTemplate(guild, template) {
     if (seenChannels.has(structuralKey)) return false;
     seenChannels.add(structuralKey);
 
-    return !channels.some(
-      (channel) => channel.type === entry.type && channelKey(channel.name) === key,
-    );
+    return !channels.some((channel) => channel.type === entry.type && channelKey(channel) === key);
   });
 
   return {

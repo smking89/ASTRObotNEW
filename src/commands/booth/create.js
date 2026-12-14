@@ -4,7 +4,9 @@ import { COLORS } from '../../config/constants.js';
 import { ValidationError } from '../../core/errors.js';
 import { runtime } from '../../core/runtime.js';
 import { positionForUser } from '../../services/player-pose.js';
-import { createBoxBooth } from '../../services/zones/box-booths.js';
+import { boothDestination, createBoxBooth } from '../../services/zones/box-booths.js';
+import { boothAdjustRows } from '../../ui/tp-views.js';
+import { colourLabel } from '../../config/colour-words.js';
 import { button, customId, row } from '../../ui/components.js';
 
 export default {
@@ -15,10 +17,19 @@ export default {
   configure(builder) {
     builder
       .addStringOption((option) => option.setName('name').setDescription('Booth name, for example queue1.').setRequired(true).setMaxLength(20))
-      .addStringOption((option) => option.setName('color').setDescription('Glow colour. Default cyan.').setRequired(false).setMaxLength(20))
+      .addStringOption((option) =>
+        option.setName('color').setDescription('Glow colour by word: red, blue, orange… Default cyan.').setRequired(false).setMaxLength(20),
+      )
       .addIntegerOption((option) => option.setName('width').setDescription('Width in 3 m tiles. Default 1.').setRequired(false).setMinValue(1).setMaxValue(20))
       .addIntegerOption((option) => option.setName('depth').setDescription('Depth in 3 m tiles. Default 1.').setRequired(false).setMinValue(1).setMaxValue(20))
       .addIntegerOption((option) => option.setName('height').setDescription('Height in 3 m tiles. Default 1.').setRequired(false).setMinValue(1).setMaxValue(20))
+      .addStringOption((option) =>
+        option
+          .setName('size')
+          .setDescription('Size in metres: width x depth x height, e.g. 2.7x3x2.7. Wins over width, depth and height.')
+          .setRequired(false)
+          .setMaxLength(20),
+      )
       .addStringOption((option) =>
         option.setName('kit').setDescription('Kit to give on entry. Start typing to see your kits.').setRequired(false).setMaxLength(60).setAutocomplete(true),
       )
@@ -67,6 +78,7 @@ export default {
       widthTiles: Number(ctx.option('width')) || 1,
       depthTiles: Number(ctx.option('depth')) || 1,
       heightTiles: Number(ctx.option('height')) || 1,
+      sizeMetres: ctx.option('size') || null,
       color: ctx.option('color') || 'cyan',
       kitName: kit,
       teleport: Boolean(ctx.option('teleport')),
@@ -77,13 +89,14 @@ export default {
         buildEmbed({
           title: 'Booth created',
           description: [
-            `**${booth.name}** · ${booth.widthTiles}×${booth.depthTiles} tiles · ${booth.heightTiles} tile(s) high`,
-            `Box ${booth.sizeX}×${booth.sizeY}×${booth.sizeZ} m at (${booth.x}, ${booth.y}, ${booth.z})`,
+            `**${booth.name}** · ${booth.sizeX}×${booth.sizeY}×${booth.sizeZ} m at (${booth.x}, ${booth.y}, ${booth.z})`,
+            `${booth.widthTiles}×${booth.depthTiles}×${booth.heightTiles} tiles · glow **${colourLabel(booth.color)}**`,
             `Position from **${pose.source}**${pose.yaw == null ? '' : ` · yaw **${Math.round(pose.yaw)}°**`}.`,
             booth.kitName ? `Kit **${booth.kitName}** on entry` : 'No kit on entry',
-            booth.teleportData
-              ? `Teleport to **(${booth.teleportData})**.`
+            boothDestination(booth)
+              ? `Sends players to **(${boothDestination(booth)})**.`
               : 'Stand at the destination and press **Gather POS here** to add the teleport.',
+            'Stand at the far end and press **Return box here** to send players back.',
             `Remove it with \`/booth delete name:${booth.name}\`.`,
           ].join('\n'),
           color: COLORS.success,
@@ -113,6 +126,7 @@ export default {
             emoji: '🎯',
           }),
         ),
+        ...boothAdjustRows(booth),
       ],
       flags: MessageFlags.Ephemeral,
     });
