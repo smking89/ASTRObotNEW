@@ -5376,6 +5376,10 @@ async function main() {
     'grid snap rounds the booth to the 3 m grid',
     snapToGrid(100.4) === 99 && snapToGrid(100.6) === 102 && snapToGrid(-4.4) === -3,
   );
+  ok(
+    'grid snap follows the guild offset and keeps an aligned booth still',
+    snapToGrid(100.4, 0.3) === 99.3 && snapToGrid(355.3, 1.3) === 355.3 && snapToGrid(-129.82, -0.82) === -129.82,
+  );
   const domePlan = buildDomeCommands({ domeName: 'smoke', x: 0, y: 50, z: 0, baseRadius: 5, colors: ['#FFFFFF', '#00FFFF', '#0055FF'], ringStep: 2, portal: { name: 'smoke' } });
   ok(
     'dome has three shells and one chat-enabled outer shell',

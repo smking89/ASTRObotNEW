@@ -779,9 +779,46 @@ export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy
 /** The building grid step: one foundation is 3 m. */
 export const BUILD_GRID_METERS = TILE_METERS;
 
-/** Rounds a coordinate to the nearest 3 m grid line. */
-export function snapToGrid(value) {
-  return Math.round(Number(value) / BUILD_GRID_METERS) * BUILD_GRID_METERS;
+/** Rounds a coordinate to the nearest 3 m grid line, using the guild offset. */
+export function snapToGrid(value, offset = 0) {
+  const step = BUILD_GRID_METERS;
+  return Math.round((Number(value) - Number(offset)) / step) * step + Number(offset);
+}
+
+// The world grid is not always at zero. Staff align one booth by hand, then
+// press **Use this booth as grid**, and every later snap shares that line.
+const gridStore = createJsonStore({
+  file: () => path.join(path.dirname(path.resolve(boothsFile())), 'booth-grid.json'),
+  key: 'grids',
+  label: 'booth-grid',
+});
+
+/** The saved grid offset for a guild, in metres on X and Z. */
+export async function boothGrid(guildId) {
+  const row = (await gridStore.read()).grids.find((entry) => String(entry.guildId) === String(guildId));
+  return { x: Number(row?.x) || 0, z: Number(row?.z) || 0 };
+}
+
+/**
+ * Saves the grid offset from a booth that staff lined up by hand. The booth
+ * stays exactly where it is, and other booths snap to the same foundation line.
+ */
+export async function setBoothGridHere({ guildId, boothName }) {
+  const state = await readBooths();
+  const name = cleanBoothName(boothName);
+  const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
+
+  const line = (value) => round(((Number(value) % BUILD_GRID_METERS) + BUILD_GRID_METERS) % BUILD_GRID_METERS);
+  const gridState = await gridStore.read();
+  // The store keeps rows that have a name, so the row label is "grid".
+  const offset = { name: 'grid', guildId: String(guildId), x: line(entry.x), z: line(entry.z) };
+  const index = gridState.grids.findIndex((row) => String(row.guildId) === String(guildId));
+  if (index >= 0) gridState.grids[index] = offset;
+  else gridState.grids.push(offset);
+  await gridStore.write(gridState);
+  log.info(`Booth grid for ${guildId} set to ${offset.x},${offset.z} from ${entry.name}.`);
+  return offset;
 }
 
 /**
@@ -795,8 +832,9 @@ export async function snapBoxBooth({ guildId, connection, boothName }) {
   if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-  const nextX = round(snapToGrid(entry.x));
-  const nextZ = round(snapToGrid(entry.z));
+  const grid = await boothGrid(guildId);
+  const nextX = round(snapToGrid(entry.x, grid.x));
+  const nextZ = round(snapToGrid(entry.z, grid.z));
   if (nextX === entry.x && nextZ === entry.z) return { booth: entry, moved: false };
 
   const failures = await runCommands({

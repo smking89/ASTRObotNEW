@@ -83,6 +83,10 @@ zones.editcustomzone "booth_queue1" leavemessage "You left queue1"
   only about players the tracker saw within 8 m of a box.
 - **Snap to 3 m grid** rounds the box centre to the nearest grid line on X and
   Z; height and yaw stay.
+- The world grid is not always at zero. Press **Use this booth as grid** on a
+  booth you lined up by hand; that saves the X and Z offset in
+  `data/booth-grid.json`, and every later snap follows the same foundation
+  line.
 - `/booth destination name:queue1` needs no coordinates. It shows a panel;
   stand at the destination and press **Gather POS here**. x, y and z are still
   accepted for a target you cannot stand on. `clear:True` removes the target and
