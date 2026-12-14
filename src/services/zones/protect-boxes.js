@@ -131,6 +131,54 @@ export async function createProtectBox({
   return entry;
 }
 
+/**
+ * Makes sure one Box zone exists with this name. Used after a restart and by a
+ * protected sign, where the zone must come back without a duplicate error.
+ */
+export async function ensureProtectBox({
+  guildId,
+  connection,
+  name,
+  x,
+  y,
+  z,
+  yaw = 0,
+  width = 30,
+  height = 30,
+  depth = 30,
+  color = 'cyan',
+  now = () => Date.now(),
+}) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+  const plan = buildProtectCommands({ name, x, y, z, yaw, width, height, depth, color });
+  const failures = await runZoneCommands({ guildId, connection, commands: plan.commands });
+  if (failures.length > 0) {
+    await runZoneCommands({ guildId, connection, commands: [`zones.deletecustomzone "${plan.zoneName}"`] }).catch(() => null);
+    throw new ValidationError(`The server refused the protect box: ${failures[0].slice(0, 300)}`);
+  }
+
+  const state = await readProtects();
+  const index = state.protects.findIndex(
+    (entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === plan.name.toLowerCase(),
+  );
+  const entry = {
+    name: plan.name,
+    guildId: String(guildId),
+    zoneName: plan.zoneName,
+    center: plan.center,
+    size: plan.size,
+    yaw: round(yaw),
+    createdAt: state.protects[index]?.createdAt ?? now(),
+    updatedAt: now(),
+  };
+  if (index >= 0) state.protects[index] = entry;
+  else state.protects.push(entry);
+  await writeProtects(state);
+  log.info(`Protect box ${entry.name} is up (${entry.size.x}x${entry.size.y}x${entry.size.z} m) in guild ${guildId}.`);
+  return entry;
+}
+
 export async function deleteProtectBox({ guildId, connection, name }) {
   const state = await readProtects();
   const safe = cleanProtectName(name);

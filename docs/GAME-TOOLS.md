@@ -112,6 +112,12 @@ word fits.
   choose one.
 - `/sign rebuild:true name:…` puts a saved sign back after a restart, because a
   restart clears spawned entities.
+- A sign is protected by default. One Box zone covers the dots plus 4 m on
+  every side, so players cannot build inside it and the dots cannot take damage.
+  The box name starts with `sign-`. Turn it off with `protect:false`.
+- `/sign remove` removes the Box zone too. If the zone stays, the reply gives the
+  `/protect` command that removes it.
+- After a game-server start the Box zone comes back with the dots.
 - The bot also rebuilds signs by itself. It reads the server uptime every 2 min.
   A smaller uptime means the game server started again, so every saved sign goes
   back up. A bot restart alone does not rebuild anything.

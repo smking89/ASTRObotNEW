@@ -4,6 +4,7 @@ import { ValidationError } from '../core/errors.js';
 import { entitySpawnSucceeded } from '../config/entities.js';
 import { env } from '../config/env.js';
 import { createJsonStore } from './zones/zone-store.js';
+import { ensureProtectBox } from './zones/protect-boxes.js';
 import { FONT_5X7, GLYPH_HEIGHT, GLYPH_WIDTH, LETTER_GAP } from './zones/font-5x7.js';
 
 /**
@@ -263,6 +264,54 @@ export async function findEntitySign({ guildId, name }) {
   return rows.find((row) => row.name.toLowerCase() === wanted.toLowerCase()) ?? null;
 }
 
+/** A short zone name for a sign, so two long sign names stay different. */
+export function signZoneName(name) {
+  const safe = cleanSignName(name);
+  let hash = 0;
+  for (const char of safe) hash = (hash * 31 + char.charCodeAt(0)) % 1_679_616;
+  return `sign-${safe.slice(0, 10)}-${hash.toString(36).padStart(4, '0')}`.slice(0, 20);
+}
+
+/**
+ * Box that covers a whole sign: the dot area plus 4 m around it, from the floor
+ * up. The console needs three numbers per side, so the sign pixels give them.
+ */
+export function buildSignProtectPlan({ pixels, baseY = 0, name = 'sign', margin = 4 }) {
+  if (!Array.isArray(pixels) || pixels.length === 0) {
+    throw new ValidationError('The sign needs dots before it can be protected.');
+  }
+  const xs = pixels.map((point) => Number(point.x));
+  const ys = pixels.map((point) => Number(point.y));
+  const zs = pixels.map((point) => Number(point.z));
+  const clamp = (value) => Math.min(200, Math.max(3, Math.round(value)));
+  const width = clamp(Math.max(...xs) - Math.min(...xs) + margin * 2);
+  const depth = clamp(Math.max(...zs) - Math.min(...zs) + margin * 2);
+  const height = clamp(Math.max(...ys) - Number(baseY) + margin * 2);
+  return {
+    name: signZoneName(name),
+    center: { x: round((Math.min(...xs) + Math.max(...xs)) / 2), z: round((Math.min(...zs) + Math.max(...zs)) / 2) },
+    baseY: round(baseY),
+    size: { x: width, y: height, z: depth },
+  };
+}
+
+/** One Box zone over a sign, so players cannot build inside it or break it. */
+export async function protectSign({ guildId, connection, row }) {
+  const plan = buildSignProtectPlan({ pixels: row.pixels, baseY: row.y, name: row.name });
+  const entry = await ensureProtectBox({
+    guildId,
+    connection,
+    name: plan.name,
+    x: plan.center.x,
+    y: plan.baseY,
+    z: plan.center.z,
+    width: plan.size.x,
+    height: plan.size.y,
+    depth: plan.size.z,
+  });
+  return { name: entry.name, zoneName: entry.zoneName, center: entry.center, size: entry.size, baseY: plan.baseY };
+}
+
 /**
  * Spawns one saved sign again. Dots that are still alive are removed first, so
  * a rebuild never leaves a second copy behind with ids nobody saved.
@@ -281,7 +330,18 @@ export async function rebuildSignRow({ connection, row, now = () => Date.now() }
     );
   }
   await updateEntitySign({ guildId: row.guildId, name: row.name, patch: { ids: result.ids, rebuiltAt: now() } });
-  return { ...result, removed: old.removed };
+
+  // A restart clears zones too, so a protected sign needs its box again.
+  let protectError = null;
+  if (row.protect?.name) {
+    try {
+      await protectSign({ guildId: row.guildId, connection, row });
+    } catch (error) {
+      protectError = error.message;
+      log.warn(`Sign ${row.name} is back, but its protect box is not: ${error.message}`);
+    }
+  }
+  return { ...result, removed: old.removed, protectError };
 }
 
 /** Spawns every saved sign again after a server start, up to `limit` signs. */

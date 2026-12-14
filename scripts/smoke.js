@@ -26,7 +26,14 @@ import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-br
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
 import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
-import { buildEntitySignPlan, parseServerUptime, serverRestarted, parseSpawnedEntityId } from '../src/services/entity-signs.js';
+import {
+  buildEntitySignPlan,
+  buildSignProtectPlan,
+  parseServerUptime,
+  parseSpawnedEntityId,
+  serverRestarted,
+  signZoneName,
+} from '../src/services/entity-signs.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
@@ -1288,6 +1295,27 @@ async function main() {
         // A 90 degree turn puts the text along z instead of x.
         turned.pixels.every((point) => point.x === 2) &&
         Math.max(...zs) - Math.min(...zs) > 10
+      );
+    })(),
+  );
+  ok(
+    'a sign box covers the dots with a margin',
+    (() => {
+      const plan = buildSignProtectPlan({
+        pixels: [{ x: 0, y: 10, z: 0 }, { x: 10, y: 20, z: 0 }],
+        baseY: 5,
+        name: 'HELIOS',
+      });
+      return (
+        plan.size.x === 18 &&
+        plan.size.y === 23 &&
+        plan.size.z === 8 &&
+        plan.center.x === 5 &&
+        plan.center.z === 0 &&
+        plan.baseY === 5 &&
+        plan.name.startsWith('sign-HELIOS-') &&
+        plan.name.length <= 20 &&
+        signZoneName('A'.repeat(20)) !== signZoneName('B'.repeat(20))
       );
     })(),
   );

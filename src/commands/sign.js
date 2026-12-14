@@ -8,6 +8,7 @@ import {
   buildEntitySignPlan,
   findEntitySign,
   listEntitySigns,
+  protectSign,
   rebuildSignRow,
   removeSignEntities,
   restoreEntitySign,
@@ -15,7 +16,9 @@ import {
   SIGN_PIXELS,
   spawnEntitySign,
   takeEntitySign,
+  updateEntitySign,
 } from '../services/entity-signs.js';
+import { deleteProtectBox } from '../services/zones/protect-boxes.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -57,6 +60,9 @@ export default {
           { name: '270°', value: '270' },
         ),
     )
+    .addBooleanOption((option) =>
+      option.setName('protect').setDescription('Put one Box zone around the sign, so players cannot build there or break it. Default yes.').setRequired(false),
+    )
     .addBooleanOption((option) => option.setName('rebuild').setDescription('Spawn a saved sign again, for example after a restart.').setRequired(false))
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved sign and its entities by name.').setRequired(false))
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
@@ -73,7 +79,11 @@ export default {
             title: `Saved signs (${rows.length})`,
             description:
               rows
-                .map((row) => `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})`)
+                .map(
+                  (row) =>
+                    `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})` +
+                    (row.protect ? ' · protected' : ' · no Box zone'),
+                )
                 .join('\n') || 'No saved signs. Build one with `/sign text:HELIOS name:helios`.',
             color: COLORS.brand,
           }),
@@ -102,6 +112,11 @@ export default {
             description: [
               `${result.spawned} of ${row.pixels.length} dots back in the world.`,
               result.removed ? `Removed ${result.removed} old dot(s) first.` : null,
+              row.protect
+                ? result.protectError
+                  ? `The Box zone did not come back: ${result.protectError.slice(0, 160)}`
+                  : `Box zone \`${row.protect.name}\` is up again.`
+                : null,
               result.failed ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}` : null,
               `Position (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)}).`,
             ]
@@ -120,6 +135,15 @@ export default {
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const row = await takeEntitySign({ guildId: ctx.guildId, name });
       const result = await removeSignEntities({ connection, ids: row.ids });
+      let zoneNote = null;
+      if (row.protect?.name) {
+        try {
+          await deleteProtectBox({ guildId: ctx.guildId, connection, name: row.protect.name });
+          zoneNote = `Box zone \`${row.protect.name}\` removed.`;
+        } catch (error) {
+          zoneNote = `The Box zone stayed: ${error.message.slice(0, 160)}. Remove it with \`/protect name:${row.protect.name} remove:true\`.`;
+        }
+      }
 
       // Keep the ids that did not die, so a second try can finish the job.
       if (result.remaining.length > 0) {
@@ -132,6 +156,7 @@ export default {
             title: result.remaining.length === 0 ? `Sign removed: ${row.name}` : `Sign partly removed: ${row.name}`,
             description: [
               `${result.removed} of ${row.ids.length} entities removed with \`entid kill\`.`,
+              zoneNote,
               result.remaining.length ? `${result.remaining.length} entities stay. Run the command again.` : null,
               result.failures[0] ? `Console: \`${result.failures[0]}\`` : null,
               row.ids.length !== row.ids.filter((id) => /^\d+$/.test(id)).length ? 'Some ids were not saved; use `/sign list:true` to check.' : null,
@@ -185,6 +210,19 @@ export default {
       });
     }
 
+    // Protection is on unless the staff member says no. The sign stays useful
+    // without it, so a refused box is reported, not thrown.
+    let protectNote = null;
+    if (saved && ctx.option('protect') !== false) {
+      try {
+        const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved });
+        saved = (await updateEntitySign({ guildId: ctx.guildId, name: saved.name, patch: { protect } })) ?? saved;
+        protectNote = `Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) keeps players out.`;
+      } catch (error) {
+        protectNote = `The Box zone failed: ${error.message.slice(0, 160)}. The sign is still there. Try \`/protect\`.`;
+      }
+    }
+
     await ctx.reply({
       embeds: [
         buildEmbed({
@@ -194,6 +232,7 @@ export default {
             `Size about ${Math.round(plan.columns * plan.spacing)} × ${Math.round(plan.rows * plan.spacing)} m`,
             `Position from **${pose.source}**${pose.yaw == null ? '' : ` · yaw ${Math.round(pose.yaw)}°`}`,
             result.failed ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}` : null,
+            protectNote,
             saved ? `Remove it with \`/sign remove:true name:${saved.name}\`` : 'The ids were not saved, so the bot cannot remove this sign.',
           ]
             .filter(Boolean)
