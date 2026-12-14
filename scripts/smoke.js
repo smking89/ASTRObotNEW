@@ -26,7 +26,7 @@ import { isEntityId, isNpc, isPlayerListReply, parseLine, parsePlayerList, parse
 import { buildKillfeedEmbed, cleanNpcName, dispatchKillfeed, formatKillfeed, npcDeathText, npcLabel, pickVerb } from '../src/services/rcon/killfeed.js';
 import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/services/rcon/placeholders.js';
 import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-broadcast.js';
-import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities } from '../src/config/entities.js';
+import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_ENTITIES } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
 import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
 import {
@@ -1436,9 +1436,30 @@ async function main() {
       searchSpawnEntities('palm').length > 0,
   );
   ok(
+    'spawn list matches the console entity guide',
+    (() => {
+      const count = (category) => SPAWN_ENTITIES.filter((entry) => entry.category === category).length;
+      return (
+        SPAWN_ENTITIES.length === 78 &&
+        count('npc') === 6 &&
+        count('crate') === 24 &&
+        count('vehicle') === 18 &&
+        count('interactable') === 12 &&
+        count('world') === 18 &&
+        findSpawnEntity('cargoshipdynamic1')?.name === 'Cargo Ship (Military Transport)' &&
+        findSpawnEntity('cargoshipdynamic2') !== null &&
+        findSpawnEntity('magnetcrane.entity')?.name === 'Magnet Crane' &&
+        findSpawnEntity('car_chassis_2module.entity')?.name === '2 Module Car (Empty)' &&
+        findSpawnEntity('car_chassis_4module.entity')?.name === '4 Module Car (Empty)' &&
+        findSpawnEntity('loot-barrel-1')?.name === 'Barrel 3'
+      );
+    })(),
+  );
+  ok(
     'a refused entity spawn is not counted as sent',
     entitySpawnSucceeded('server spawned bear[2480363] at (2000.00, 300.00, 2000.00)') === true &&
       entitySpawnSucceeded('Entity type not found') === false &&
+      entitySpawnSucceeded("Couldn't spawn cargoshipdynamic1") === false &&
       entitySpawnSucceeded('') === false,
   );
   await okAsync('spawn panel offers category, entity, amount, spawn and repeat', async () => {

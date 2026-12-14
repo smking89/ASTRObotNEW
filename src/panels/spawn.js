@@ -28,6 +28,7 @@ export default {
       color: COLORS.brand,
       description: [
         'Pick a category, then an entity, then a count. The bot spawns it at your live position, so no coordinate is typed.',
+        'Cargo ships and the magnet crane are under **World objects**. Ships need open water; the bot shows the console reply if the server refuses one.',
         chosen ? `Ready: **${amount} × ${chosen.name}**.` : 'Pick an entity below to start.',
         params.notice ? `\n${params.notice}` : '',
       ]

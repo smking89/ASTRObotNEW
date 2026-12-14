@@ -44,6 +44,7 @@ export const SPAWN_ENTITIES = Object.freeze([
   { name: 'Heli Crate', shortname: 'heli_crate', category: 'crate' },
   { name: 'Barrel 1', shortname: 'loot_barrel_1', category: 'crate' },
   { name: 'Barrel 2', shortname: 'loot_barrel_2', category: 'crate' },
+  { name: 'Barrel 3', shortname: 'loot-barrel-1', category: 'crate' },
   { name: 'Oil Barrel', shortname: 'oil_barrel', category: 'crate' },
   { name: 'Supply Drop', shortname: 'supply_drop', category: 'crate' },
   { name: 'Wood Storage Box', shortname: 'woodbox_deployed', category: 'crate' },
@@ -66,6 +67,9 @@ export const SPAWN_ENTITIES = Object.freeze([
   { name: '2 Module Car (Premade)', shortname: '2module_car_spawned.entity', category: 'vehicle' },
   { name: '3 Module Car (Premade)', shortname: '3module_car_spawned.entity', category: 'vehicle' },
   { name: '4 Module Car (Premade)', shortname: '4module_car_spawned.entity', category: 'vehicle' },
+  { name: '2 Module Car (Empty)', shortname: 'car_chassis_2module.entity', category: 'vehicle' },
+  { name: '3 Module Car (Empty)', shortname: 'car_chassis_3module.entity', category: 'vehicle' },
+  { name: '4 Module Car (Empty)', shortname: 'car_chassis_4module.entity', category: 'vehicle' },
   { name: 'Attack Helicopter', shortname: 'attackhelicopter.entity', category: 'vehicle' },
   { name: 'Hot Air Balloon', shortname: 'hotairballoon', category: 'vehicle' },
   { name: 'Kayak', shortname: 'kayak', category: 'vehicle' },
@@ -80,7 +84,7 @@ export const SPAWN_ENTITIES = Object.freeze([
   { name: 'Horse', shortname: 'testridablehorse', category: 'vehicle' },
 
   // World objects
-  { name: 'Cargo Ship (Military)', shortname: 'cargoshipdynamic1', category: 'world' },
+  { name: 'Cargo Ship (Military Transport)', shortname: 'cargoshipdynamic1', category: 'world' },
   { name: 'Cargo Ship (Containers)', shortname: 'cargoshipdynamic2', category: 'world' },
   { name: 'Magnet Crane', shortname: 'magnetcrane.entity', category: 'world' },
   { name: 'Metal Node', shortname: 'metal-ore', category: 'world' },
@@ -130,7 +134,7 @@ export function searchSpawnEntities(query, limit = 25) {
 export function entitySpawnSucceeded(reply) {
   const text = String(reply ?? '').trim();
   if (!text) return false;
-  if (/not found|unknown|invalid|error|could not|refused/i.test(text)) return false;
+  if (/not found|unknown|invalid|error|could not|couldn'?t|refused/i.test(text)) return false;
   return /\bspawned\s+\S+\[\d+\]/i.test(text) || /^server spawned\b/i.test(text);
 }
 
