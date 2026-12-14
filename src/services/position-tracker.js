@@ -1,6 +1,7 @@
 import { createLogger } from '../core/logger.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { fetchOnlinePlayers } from './link-service.js';
+import { playerPose } from './player-pose.js';
 
 const log = createLogger('positions');
 
@@ -62,7 +63,18 @@ export function startPositionTracker({ rconManager, intervalMs = 7000, maxAgeMs 
 
         const players = await fetchOnlinePlayers(connection).catch(() => null);
         if (players?.length) {
-          cachePositions({ guildId: connection.guildId, players, serverId: connection.serverId });
+          // This console's `playerlist` has no position, so ask `server.printpos`
+          // for each player once. Without this the cache stays empty and every
+          // position reader (booths, kill distance) sees nothing.
+          const located = [];
+          for (const player of players) {
+            let position = player.position ?? null;
+            if (!position) {
+              position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
+            }
+            located.push({ ...player, position });
+          }
+          cachePositions({ guildId: connection.guildId, players: located, serverId: connection.serverId });
           // Drop names that are no longer online, so old points cannot be reused.
           const live = new Set(players.map((player) => player.name.toLowerCase()));
           const entry = guildCache(connection.guildId);

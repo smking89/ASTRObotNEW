@@ -936,6 +936,7 @@ export function parseBoothMarker(value) {
 async function playersInsideBooth({ guildId, connection, booth, nearOnly = false }) {
   const players = (await fetchOnlinePlayers(connection).catch(() => null)) ?? [];
   const inside = [];
+  let fallbacks = 0;
   for (const player of players) {
     let position = player.position ?? trackedPosition(guildId, player.name) ?? null;
     if (nearOnly) {
@@ -943,9 +944,17 @@ async function playersInsideBooth({ guildId, connection, booth, nearOnly = false
       // position tracker saw near the box. The gate follows the box size, so a
       // large booth has no blind corners.
       const reach = Math.max(Number(booth.sizeX) || 0, Number(booth.sizeZ) || 0) / 2 + NEAR_METERS;
+      if (!position) {
+        // The tracker may be off or behind. A few lookups per tick keep booths
+        // working without turning every tick into a full position scan.
+        if (fallbacks >= 5) continue;
+        fallbacks += 1;
+        position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
+      } else {
+        if (distanceToBox(booth, position) > reach) continue;
+        position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? position;
+      }
       if (!position || distanceToBox(booth, position) > reach) continue;
-      const fresh = await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null);
-      if (fresh?.position) position = fresh.position;
     } else if (!position) {
       // This console's `playerlist` carries no position, and `posi` is a chat
       // command. Ask `server.printpos`, or every entry looks like "outside".
