@@ -22,7 +22,10 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 
 ## Spawn one entity
 
-`/spawn entity:<pick> [amount:1-10]`
+`/spawn` opens a picker panel. Pick a category, an entity and a count, then
+press **Spawn now**.
+
+`/spawn entity:<pick> [amount:1-10]` also works and skips the panel.
 
 - The picker lists NPCs, crates, vehicles, interactables and world objects
   (palm trees, ore nodes, Cargo Ship).
@@ -35,6 +38,8 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 
 `/spawn entity:<pick> name:<point> every:<minutes> [amount:1-10]`
 
+- Pick an entity in the panel and press **Repeat every…** to add one without
+  typing a command.
 - Spawns once now, then again every `every` minutes.
 - A point with no connected game server keeps its place and runs when the server
   returns.

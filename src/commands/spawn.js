@@ -3,10 +3,8 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { positionForUser } from '../services/player-pose.js';
-import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
-import { queueZoneCommand } from '../services/zones/zone-queue.js';
-import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint } from '../services/spawn-points.js';
+import { findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
+import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint, spawnEntityAtStaff } from '../services/spawn-points.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -50,8 +48,29 @@ export default {
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
 
-    if (ctx.option('list')) {
+    const entity = findSpawnEntity(ctx.option('entity'));
+    const name = ctx.option('name');
+    const every = ctx.option('every');
+    const wantsRemove = Boolean(ctx.option('remove'));
+    const wantsList = Boolean(ctx.option('list'));
+
+    // Bare `/spawn` opens a picker, so staff never have to type an entity id.
+    if (!entity && !wantsList && !wantsRemove && !name && !every) {
+      await ctx.panel('spawn');
+      return;
+    }
+
+    if (wantsList) {
       const points = await listSpawnPoints({ guildId: ctx.guildId });
+
+      // An empty list is a dead end. Show the picker, so the next step is clear.
+      if (points.length === 0 && !wantsRemove && !entity) {
+        await ctx.panel('spawn', {
+          notice: 'No saved spawns yet. Pick an entity below to spawn one, or press **Repeat every…** to add a timer.',
+        });
+        return;
+      }
+
       await ctx.reply({
         embeds: [
           buildEmbed({
@@ -71,11 +90,8 @@ export default {
       return;
     }
 
-    const name = ctx.option('name');
-    const every = ctx.option('every');
-
     // Removing touches the saved file only, so it works while the game server is offline.
-    if (ctx.option('remove')) {
+    if (wantsRemove) {
       if (!name) throw new ValidationError('Give the saved point name with `name:`.');
       const removed = await removeSpawnPoint({ guildId: ctx.guildId, name });
       await ctx.reply({
@@ -88,28 +104,19 @@ export default {
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-    const entity = findSpawnEntity(ctx.option('entity'));
     if (!entity) throw new ValidationError('Pick an entity from the suggestions.');
     if (name && !every) throw new ValidationError('Give `every:<minutes>` to repeat this spawn.');
     if (every && !name) throw new ValidationError('Give `name:<name>` to save this repeating spawn.');
     const amount = Math.max(1, Math.min(10, Number(ctx.option('amount')) || 1));
 
     // No coordinates are typed: the bot reads the staff member's live position.
-    const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection });
-    const command = buildEntitySpawnCommand({ shortname: entity.shortname, ...pose.position });
-
-    let spawned = 0;
-    let lastReply = '';
-    for (let index = 0; index < amount; index += 1) {
-      try {
-        lastReply = String((await queueZoneCommand(ctx.guildId, connection, command)) ?? '');
-        if (!entitySpawnSucceeded(lastReply)) break;
-        spawned += 1;
-      } catch (error) {
-        lastReply = error.message;
-        break;
-      }
-    }
+    const { pose, spawned, lastReply } = await spawnEntityAtStaff({
+      guildId: ctx.guildId,
+      userId: ctx.userId,
+      connection,
+      shortname: entity.shortname,
+      amount,
+    });
 
     // A refused spawn must not become a saved point that fails forever.
     if (name && spawned === 0) {

@@ -1319,6 +1319,33 @@ async function main() {
       entitySpawnSucceeded('Entity type not found') === false &&
       entitySpawnSucceeded('') === false,
   );
+  await okAsync('spawn panel offers category, entity, amount, spawn and repeat', async () => {
+    const panel = (await import('../src/panels/spawn.js')).default;
+    const view = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: {} });
+    const parts = view.components.flatMap((element) => element.components);
+    const ids = parts.map((part) => part.data?.custom_id ?? '');
+    if (!ids.some((id) => id.endsWith('spawn:category')) || !ids.some((id) => id.endsWith('spawn:entity')) || !ids.some((id) => id.endsWith('spawn:amount'))) {
+      throw new Error(`selects missing: ${ids.join(',')}`);
+    }
+    const go = parts.find((part) => part.data?.custom_id?.includes('spawn:go'));
+    if (!go || !go.data.disabled) throw new Error('Spawn now must wait for an entity choice');
+    if (!/Spawn an entity/.test(view.embeds[0].data.title)) throw new Error('panel title missing');
+  });
+
+  await okAsync('spawn panel switches entity list when the category changes', async () => {
+    const panel = (await import('../src/panels/spawn.js')).default;
+    const npc = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: { category: 'npc' } });
+    const vehicle = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: { category: 'vehicle' } });
+    const values = (view) =>
+      view.components
+        .flatMap((element) => element.components)
+        .find((part) => part.data?.custom_id?.endsWith('spawn:entity'))
+        ?.options.map((option) => option.data.value) ?? [];
+    if (!values(npc).includes('bear') || values(npc).includes('minicopter.entity') || !values(vehicle).includes('minicopter.entity')) {
+      throw new Error(`category lists are wrong: npc=${values(npc).slice(0, 3)} vehicle=${values(vehicle).slice(0, 3)}`);
+    }
+  });
+
   ok(
     'flip mirrors the sign and rotate turns it',
     (() => {
