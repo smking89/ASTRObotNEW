@@ -236,6 +236,7 @@ import {
   parseKitList,
 } from '../src/services/kit-service.js';
 import { getKitClaim, recordKitClaim } from '../src/db/repositories/kit-claims.js';
+import { settingOptionDescription } from '../src/ui/settings-view.js';
 import { autoPrice, priceMultipliers, quickSetupPreview } from '../src/services/shop-quick-setup.js';
 import { existsSync as badgeExists, readFileSync as readBadgeFile, readdirSync } from 'node:fs';
 import { openPanel } from '../src/core/panel-kit.js';
@@ -1099,6 +1100,22 @@ async function main() {
       '**Bob** took out a **Scientist**' &&
       npcDeathText({ victim: { name: 'bear (Bear)' }, killer: { name: 'Bob' } }) === '**Bob** hunted a **Bear**' &&
       npcDeathText({ victim: { name: 'bradleyapc' }, killer: { name: 'Bob' } }) === '**Bob** destroyed **Bradley APC**',
+  );
+  ok(
+    'setting picker shows names and values, never a type word or id',
+    (() => {
+      const channels = new Map([['1581189364069961848', { name: 'killfeed' }]]);
+      const roles = new Map([['300000000000000001', { name: 'VIP' }]]);
+      const ctx = { guild: { channels: { cache: channels }, roles: { cache: roles } } };
+      return (
+        settingOptionDescription({ ctx, field: { type: 'channel' }, value: '1581189364069961848' }) === '#killfeed' &&
+        settingOptionDescription({ ctx, field: { type: 'role' }, value: '300000000000000001' }) === '@VIP' &&
+        settingOptionDescription({ ctx, field: { type: 'number' }, value: 3 }) === '3' &&
+        settingOptionDescription({ ctx, field: { type: 'json' }, value: [3, 5, 10, 15, 20] }) === '3, 5, 10, 15, 20' &&
+        settingOptionDescription({ ctx, field: { type: 'boolean' }, value: true }) === 'On · click to switch' &&
+        settingOptionDescription({ ctx, field: { type: 'channel' }, value: '1581189364069960000' }) === 'not in this server'
+      );
+    })(),
   );
   ok(
     'kit bind matches one chat word',

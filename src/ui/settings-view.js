@@ -23,6 +23,43 @@ export function formatSettingValue(value, field = null) {
   return `\`${truncate(String(value), 200)}\``;
 }
 
+/** Names from the cached guild, so a picker never shows a raw id. */
+function cachedName(ctx, kind, id) {
+  if (!/^\d{17,20}$/.test(String(id ?? ''))) return null;
+  const cache = kind === 'role' ? ctx.guild?.roles?.cache : ctx.guild?.channels?.cache;
+  const item = cache?.get(String(id));
+  if (!item?.name) return null;
+  return kind === 'role' ? `@${item.name}` : `#${item.name}`;
+}
+
+/**
+ * One line under a setting name. It shows the real channel or role name and
+ * the value only: no `channel`, `number` or `json` type word, and no raw id.
+ */
+export function settingOptionDescription({ ctx, field, value }) {
+  if (value === null || value === undefined || value === '') return 'not set';
+  if (typeof value === 'boolean') return value ? 'On · click to switch' : 'Off · click to switch';
+
+  const ids = Array.isArray(value) ? value : [value];
+  const allIds = ids.length > 0 && ids.every((id) => /^\d{17,20}$/.test(String(id)));
+  if (allIds) {
+    for (const kind of [field.type === 'role' ? 'role' : field.type === 'channel' ? 'channel' : null, 'channel', 'role'].filter(Boolean)) {
+      const names = ids.map((id) => cachedName(ctx, kind, id));
+      if (names.every(Boolean)) return truncate(names.join(', '), 100);
+    }
+  }
+
+  if (allIds && (field.type === 'channel' || field.type === 'role')) return 'not in this server';
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return 'none';
+    return truncate(value.map((entry) => (typeof entry === 'object' ? JSON.stringify(entry) : String(entry))).join(', '), 100) || 'none';
+  }
+  if (typeof value === 'number') return truncate(formatNumber(value), 100);
+  if (typeof value === 'object') return truncate(JSON.stringify(value), 100);
+  return truncate(String(value), 100);
+}
+
 export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, intro = null, channelField = null, choiceField = null }) {
   const settings = ctx.guildConfig;
   const fields = section.fields.map((field) => ({
@@ -101,10 +138,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
         options: section.fields.map((field) => ({
           label: field.label,
           value: field.path,
-          description:
-            field.type === 'boolean'
-              ? `${getPath(settings, field.path) ? 'On' : 'Off'} · click to switch`
-              : truncate(`${field.type} · ${getPath(settings, field.path) ?? 'unset'}`, 100),
+          description: settingOptionDescription({ ctx, field, value: getPath(settings, field.path) }),
         })),
       }),
     ),
