@@ -32,12 +32,11 @@ import {
   buildSignEditPlan,
   buildSignProtectPlan,
   deriveSignYaw,
-  parseServerUptime,
   parseSpawnedEntityId,
-  serverRestarted,
   signZoneName,
   renderSignPreview,
 } from '../src/services/entity-signs.js';
+import { parseServerUptime, serverRestarted } from '../src/services/sign-rebuild-watch.js';
 import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
 import { repairFooterText, visibleFooter } from '../src/services/footer-repair.js';
 import { vipItemIdFromFooter } from '../src/services/vip-store-service.js';
@@ -1310,13 +1309,15 @@ async function main() {
     (() => {
       const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-loop-'));
       const service = new URL('../src/services/entity-signs.js', import.meta.url).href;
+      const watcher = new URL('../src/services/sign-rebuild-watch.js', import.meta.url).href;
       const guilds = new URL('../src/db/repositories/guilds.js', import.meta.url).href;
       const database = new URL('../src/db/index.js', import.meta.url).href;
       const script = `
         const wait = (ms) => new Promise((done) => setTimeout(done, ms));
         const { initDatabase } = await import(${JSON.stringify(database)});
         initDatabase();
-        const { saveEntitySign, startSignRebuildLoop } = await import(${JSON.stringify(service)});
+        const { saveEntitySign } = await import(${JSON.stringify(service)});
+        const { startSignRebuildLoop } = await import(${JSON.stringify(watcher)});
         const { patchGuildSetting } = await import(${JSON.stringify(guilds)});
         await saveEntitySign({ guildId: 'g1', name: 'test', text: 'I', shortname: 'stone-ore', spacing: 2, x: 0, y: 0, z: 0, ids: ['111'], pixels: [{ x: 1, y: 2, z: 3 }] });
         let uptime = 1000;
