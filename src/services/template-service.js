@@ -1,7 +1,14 @@
 import { ChannelType, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
 import { env } from '../config/env.js';
-import { KIT_ROLE_NAMES, OFFICIAL_STAFF_ROLES, STAFF_ROLE_NAMES } from '../config/server-templates.js';
+import {
+  CUSTOMER_CATEGORY_NAMES,
+  CUSTOMER_CHANNEL_NAMES,
+  KIT_ROLE_NAMES,
+  OFFICIAL_ONLY_CHANNELS,
+  OFFICIAL_STAFF_ROLES,
+  STAFF_ROLE_NAMES,
+} from '../config/server-templates.js';
 import { statsChannelBase } from './stats-channels.js';
 import { ensurePreviewIndex } from './preview-service.js';
 import { ensureUpdateIntro } from './changelog-service.js';
@@ -245,6 +252,46 @@ export async function wipeGuildStructure(guild, { reason = 'Template reinstall' 
   return { channelsDeleted, rolesDeleted, skipped, errors };
 }
 
+const customerChannelKeys = new Map(Object.entries(CUSTOMER_CHANNEL_NAMES).map(([name, next]) => [keyOf(name), next]));
+const customerCategoryKeys = new Map(Object.entries(CUSTOMER_CATEGORY_NAMES).map(([name, next]) => [keyOf(name), next]));
+const officialOnlyChannelKeys = new Set(OFFICIAL_ONLY_CHANNELS.map(keyOf));
+
+/**
+ * Turns an official layout into a customer layout. The invite, bot update and
+ * preview channels belong to the official guild only. Branded channel and
+ * category names become neutral names, panels that lived in a dropped channel
+ * are dropped, and a category left with no channel is removed.
+ */
+export function customerLayout(template) {
+  const channels = (template.channels ?? [])
+    .filter((entry) => !officialOnlyChannelKeys.has(keyOf(entry.name)))
+    .map((entry) => {
+      let next = entry;
+      const channelName = customerChannelKeys.get(keyOf(entry.name));
+      if (channelName) next = { ...next, name: channelName };
+      // A renamed category must keep its children: the parent name is a link.
+      const parentName = next.parentName ? customerCategoryKeys.get(keyOf(next.parentName)) : null;
+      if (parentName) next = { ...next, parentName };
+      return next;
+    });
+  const parents = new Set(channels.map((entry) => keyOf(entry.parentName)));
+  const categories = (template.categories ?? [])
+    .filter((entry) => parents.has(keyOf(customerCategoryKeys.get(keyOf(entry.name)) ?? entry.name)))
+    .map((entry) => {
+      const next = customerCategoryKeys.get(keyOf(entry.name));
+      return next ? { ...entry, name: next } : entry;
+    });
+  const panels = (template.panels ?? [])
+    .filter((entry) => String(entry?.type ?? '').toLowerCase() !== 'bot-previews')
+    .filter((entry) => !officialOnlyChannelKeys.has(keyOf(entry.channelName)))
+    .map((entry) => {
+      const next = customerChannelKeys.get(keyOf(entry.channelName));
+      return next ? { ...entry, channelName: next } : entry;
+    });
+
+  return { ...template, channels, categories, panels };
+}
+
 const applyLocks = new Map();
 
 export async function applyGuildTemplate(guild, template, options = {}) {
@@ -315,6 +362,9 @@ async function applyGuildTemplateUnlocked(
   const roleMap = new Map([[keyOf('@everyone'), guild.id]]);
   const roleKeys = new Set([keyOf('@everyone')]);
   const officialGuild = Boolean(env.discord.officialGuildId) && guild.id === env.discord.officialGuildId;
+  // A customer server gets its own layout: no invite, update or preview
+  // channels, and no AstroBot name on its channels or categories.
+  if (!officialGuild) template = customerLayout(template);
   // Official AstroBot staff roles belong to the developer guild only. Plan and
   // membership roles are part of every customer layout.
   const officialOnlyKeys = new Set(OFFICIAL_STAFF_ROLES.map(keyOf));
@@ -583,8 +633,10 @@ async function applyGuildTemplateUnlocked(
 
   // A fresh layout gets one previews index card. Panel posts only appear when
   // staff upload them with /preview, so an install never adds six blank posts.
-  await ensurePreviewIndex(guild).catch((error) => errors.push(`previews: ${error.message}`));
-  await ensureUpdateIntro(guild).catch((error) => errors.push(`updates: ${error.message}`));
+  if (officialGuild) {
+    await ensurePreviewIndex(guild).catch((error) => errors.push(`previews: ${error.message}`));
+    await ensureUpdateIntro(guild).catch((error) => errors.push(`updates: ${error.message}`));
+  }
 
   return {
     wiped,

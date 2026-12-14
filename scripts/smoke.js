@@ -127,6 +127,7 @@ import {
 import {
   applyGuildTemplate,
   captureGuildTemplate,
+  customerLayout,
   decodeTemplateSections,
   encodeTemplateSections,
   filterTemplateParts,
@@ -2461,6 +2462,39 @@ async function main() {
       broken === null &&
       missing === null &&
       nowhere === null
+    );
+  });
+
+  ok('customer layouts drop official channels and the AstroBot name', () => {
+    const layout = customerLayout({
+      categories: [{ name: 'AstroBot Operations' }, { name: 'Information' }],
+      channels: [
+        { name: 'add-astrobot', type: 0, parentName: 'Information' },
+        { name: 'bot-updates', type: 0, parentName: 'AstroBot Operations' },
+        { name: 'bot-previews', type: 0, parentName: 'AstroBot Operations' },
+        { name: 'astrobot-panel', type: 0, parentName: 'AstroBot Operations' },
+        { name: 'rules', type: 0, parentName: 'Information' },
+      ],
+      panels: [
+        { type: 'hub', channelName: 'astrobot-panel' },
+        { type: 'bot-previews', channelName: 'general' },
+        { type: 'invite', channelName: 'add-astrobot' },
+      ],
+    });
+
+    const names = layout.channels.map((entry) => entry.name);
+    const panels = layout.panels.map((entry) => `${entry.type}:${entry.channelName}`);
+    return (
+      names.length === 2 &&
+      names.includes('control-panel') &&
+      names.includes('rules') &&
+      !names.includes('add-astrobot') &&
+      !names.includes('bot-updates') &&
+      !names.includes('bot-previews') &&
+      layout.categories.length === 2 &&
+      layout.categories.some((entry) => entry.name === 'Server Operations') &&
+      panels.length === 1 &&
+      panels[0] === 'hub:control-panel'
     );
   });
 

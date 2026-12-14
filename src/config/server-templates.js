@@ -57,6 +57,31 @@ export const OFFICIAL_STAFF_ROLES = Object.freeze([
   'Support Team',
 ]);
 
+// Channels that only belong in the official AstroBot guild: the invite card,
+// bot update notes and panel previews. A customer layout never gets them.
+export const OFFICIAL_ONLY_CHANNELS = Object.freeze([
+  'add-astrobot',
+  'bot-updates',
+  'bot-previews',
+  'bot-proxies',
+]);
+
+// Branded names in the official layouts. A customer server gets the neutral
+// name, so its layout looks like that server and not like AstroBot.
+export const CUSTOMER_CHANNEL_NAMES = Object.freeze({
+  'astrobot-panel': 'control-panel',
+  'astrobot-staff': 'staff-panel',
+  'astro-staff': 'staff-panel',
+  'astro-features': 'features',
+  'astro-wiki': 'wiki',
+  'astro-rules': 'rules',
+});
+
+export const CUSTOMER_CATEGORY_NAMES = Object.freeze({
+  'astrobot operations': 'Server Operations',
+  'astro-staff': 'Staff',
+});
+
 // Plan and membership roles ship with every layout, including customer
 // servers. Only the AstroBot staff roles above stay in the developer guild.
 export const OFFICIAL_PLAN_ROLES = Object.freeze([
@@ -250,7 +275,7 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     types: [CHANNEL_TYPE.text],
     match: /player.profile|profiles/i,
     build: (parent) => ({
-      ...text('player-profiles', parent, 'AstroBot player identities and master profiles.'),
+      ...text('player-profiles', parent, 'Player identities and master profiles.'),
       overwrites: [
         {
           type: 'role',
@@ -350,7 +375,7 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     types: [CHANNEL_TYPE.text],
     match: /astrobot.panel|control.panel|bot.panel|panel/i,
     build: (parent) => ({
-      ...text('astrobot-panel', parent, 'AstroBot control panel — every action without a slash command.'),
+      ...text('astrobot-panel', parent, 'Server control panel — every action without a slash command.'),
       // Read-only for players; AstroBot posts with its own permissions.
       overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
     }),
