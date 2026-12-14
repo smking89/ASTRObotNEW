@@ -1227,6 +1227,26 @@ async function main() {
       !isNpc('Bob'),
   );
   ok(
+    'every spawn-list NPC is read as an NPC and gets a clean name',
+    [
+      ['bear', 'Bear'],
+      ['boar', 'Boar'],
+      ['chicken', 'Chicken'],
+      ['simpleshark', 'Shark'],
+      ['stag', 'Stag'],
+      ['wolf', 'Wolf'],
+    ].every(
+      ([shortname, label]) =>
+        parseLine(`Alice was killed by ${shortname}`).npc === true && isNpc(shortname) && npcLabel(shortname) === label,
+    ) &&
+      npcLabel('scarecrow') === 'Scarecrow' &&
+      npcLabel('tunneldweller') === 'Tunnel Dweller' &&
+      npcLabel('underwaterdweller') === 'Underwater Dweller' &&
+      npcLabel('polar bear') === 'Polar Bear' &&
+      !isNpc('ChickenWing') &&
+      npcDeathText({ victim: { name: 'Simpleshark' }, killer: { name: 'Alice' } }) === '**Alice** hunted a **Shark**',
+  );
+  ok(
     'NPC labels drop prefab ids',
     npcLabel('bear (Bear)') === 'Bear' &&
       npcLabel('scientistnpc_1234') === 'Scientist' &&

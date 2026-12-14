@@ -84,7 +84,17 @@ Console prefabs map to clean names: Tunnel Dweller, Underwater Dweller, Heavy
 Scientist, Scientist, Oil Rig Scientist, Cargo Scientist, Scarecrow, Bradley APC,
 Patrol Helicopter, Polar Bear, Bear, Wolf, Boar, Stag, Chicken, Shark.
 
+The console spawn list names every animal as `bear`, `boar`, `chicken`,
+`simpleshark`, `stag` and `wolf`. All six are in the map, and the test checks
+that each one is read as an NPC and gets a clean label.
+
 - A bare numeric entity id shows as **NPC**, never as the number.
+- Some NPCs die with only an id in the line, for example
+  `3552184 was killed by Zero0None0`. The console sends no prefab there, and no
+  console command turns an id back into a name (`entity.deleteentity` takes a
+  name, `global.ent who` needs you looking at the object). The bot shows **NPC**.
+  The in-game `SERVER` chat line is the game's own message and cannot be edited
+  by the bot.
 - Every NPC kill that no prefab matches writes the exact line:
 
 ```bash

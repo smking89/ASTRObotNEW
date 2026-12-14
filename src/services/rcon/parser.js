@@ -12,12 +12,16 @@ import { gridRef } from '../../utils/format.js';
  *   "Wall took 250 damage from Alice[7656...]"
  *   "Cargo Ship spawned" / "Supply Drop inbound"
  */
-export const NPC_PATTERN = /\b(heavy\s*scientist|scientist|bear|wolf|boar|stag|chicken|helicopter|patrol|bradley|tank|npc)\b/i;
+// Every NPC name from the console spawn list (bear, boar, chicken, simpleshark,
+// stag, wolf) plus the monument NPCs. A missing word here makes a shark read
+// as a player called "Shark".
+export const NPC_PATTERN =
+  /\b(heavy\s*scientist|scientist|polar\s*bear|bear|wolf|boar|stag|chicken|simpleshark|shark|scarecrow|murderer|tunnel\s*dweller|tunnel|underwater\s*dweller|underwater|dweller|helicopter|patrol|bradley|tank|npc)\b/i;
 // Console prefabs often carry an id: `scientist_1234`, `scientistnpc_2`,
 // `bradleyapc`. A leading NPC word with a separator, a digit or the end of the
 // name counts; a player name such as `ChickenWing` does not.
 export const NPC_PREFIX_PATTERN =
-  /^(?:heavy[ _-]?)?(?:scientist(?:npc)?|bradley(?:apc)?|patrol(?:helicopter)?|tunnel(?:dweller)?|bear|wolf|boar|stag|chicken|helicopter|tank|npc)(?:[ _-]?\d|[ _-]|$)/i;
+  /^(?:heavy[ _-]?)?(?:scientist(?:npc)?|bradley(?:apc)?|patrol(?:helicopter)?|tunnel(?:dweller)?|underwater(?:dweller)?|dweller|polar[ _-]?bear|simpleshark|shark|scarecrow|murderer|bear|wolf|boar|stag|chicken|helicopter|tank|npc)(?:[ _-]?\d|[ _-]|$)/i;
 export const STRUCTURE_PATTERN = /\b(wall|door|foundation|roof|floor|gate|turret|tc|cupboard|box|furnace|sleeping bag|bed)\b/i;
 
 const COORD_PATTERN = /\(?\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*\)?/;
