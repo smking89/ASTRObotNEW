@@ -120,6 +120,9 @@ The request expires after 5 minutes.
 | [ ] | Cancel an auction | Auction panel → pick a live auction → **Cancel**, type CANCEL | Coins returned to the high bidder, status `cancelled`, second cancel refused | `cancelAuction` |
 | [ ] | Custom zone syntax | `npm run rcon:listen -- --send 'zones.createcustomzone "probe" (500,100,500) 0 Sphere 2 0 0 0 0 0'` | `Successfully created zone`; delete it afterwards | Console docs |
 | [ ] | Dot-matrix sign (hidden) | Load `src/commands-disabled/sign` back, then `/sign create text:HI` | Console refuses after five nearby zones (`Max [5]`); no sign is saved | `src/services/zones/neon-signs.js` |
+| [ ] | Entity sign preview | `/sign preview:true text:Astro` | The dots show `ASTRO`, the count and the width, and nothing spawns | `src/services/entity-signs.js` |
+| [ ] | Entity sign build | `/sign text:KOBA name:koba` | Four letters go up in front of you, the reply gives the size, and `koba` is saved | `src/commands/sign.js` |
+| [ ] | Sign edit | `/sign edit:true name:koba text:Astro` | New dots go up, old dots go down, the name and Box zone stay | `swapSignDots` |
 | [ ] | Layered portal dome | Stand at the centre, `/dome create name:test radius:4 colors:#FFFFFF,#00FFFF,#0055FF`; then stand at the arrival spot and press **Gather POS here** | Three shells, one chat message on the outer shell, `portals.json` row with a destination | `src/services/zones/portal-domes.js` |
 | [ ] | Dome delete | `/dome delete name:test` | All shells removed via `zones.deletecustomzone`, row removed | `deleteDome` |
 | [ ] | Box booth | Stand on a foundation, `/booth create name:q1 color:cyan width:1 depth:1 height:1` | One Box zone, bottom flush with the floor, `booths.json` row | `src/services/zones/box-booths.js` |

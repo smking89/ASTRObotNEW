@@ -99,6 +99,13 @@ mountain sign, not a wall sign.
 entities instead of zones. Entity spawns do not use the five-zone limit, so a
 word fits.
 
+Two example signs:
+
+| Command | Result |
+| --- | --- |
+| `/sign text:Astro name:astro` | 5 letters, 78 dots, 84 m wide at spacing 3 |
+| `/sign text:KOBA name:koba flip:true` | 4 letters, 68 dots, 66 m wide, read from the far side |
+
 - Dot types: stone node, metal node, sulphur node, wood storage box, barrel.
 - Text: A-Z, 0-9 and basic punctuation, up to 12 characters.
 - Grid: the 5x7 font. Spacing is 1 to 5 m between dots (default 3).
@@ -110,9 +117,10 @@ word fits.
   (0, 90, 180, 270) to turn the whole sign. You do not type coordinates.
 - Every sign is saved by name (default: the text), with its dots. Use `name:` to
   choose one.
-- `/sign edit:true name:… text:…` changes the text of a saved sign. It stays at
-  the same place and keeps its name, dots and Box zone. The new dots go up
-  before the old ones go down.
+- `/sign edit:true name:astro text:KOBA` changes the text of a saved sign. It
+  stays at the same place and keeps its name and Box zone. The new dots go up
+  before the old ones go down. If the console refuses a dot, the new dots go
+  down again and the old sign stays.
 - `/sign rebuild:true name:…` puts a saved sign back after a restart, because a
   restart clears spawned entities.
 - A sign is protected by default. One Box zone covers the dots plus 4 m on
@@ -121,8 +129,8 @@ word fits.
 - `/sign remove` removes the Box zone too. If the zone stays, the reply gives the
   `/protect` command that removes it.
 - After a game-server start the Box zone comes back with the dots.
-- `/sign preview:true text:WELCOME` shows the dots as text and the dot count.
-  Nothing is spawned.
+- `/sign preview:true text:Astro` shows the dots as text and the dot count.
+  Nothing is spawned. `text:KOBA` is a second example.
 - `/sign autobuild:false` stops the automatic rebuild on this server.
   `/sign autobuild:true` turns it back on. The manual rebuild always works.
 - If some dots fail, the reply says the sign has gaps and gives the rebuild
@@ -130,7 +138,8 @@ word fits.
 - The bot also rebuilds signs by itself. It reads the server uptime every 2 min.
   A smaller uptime means the game server started again, so every saved sign goes
   back up. A bot restart alone does not rebuild anything.
-- `/sign list:true` shows the saved signs, their text and their dot count.
+- `/sign list:true` shows the saved signs (`astro`, `koba`), their text and
+  their dot count.
 - `/sign remove:true name:…` removes the sign without a restart. The bot runs
   `entid kill <id>` for each saved dot, then drops the saved row. Dots that the
   console refuses stay saved, so a second run can finish the job.
