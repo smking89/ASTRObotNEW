@@ -73,12 +73,16 @@ zones.createcustomzone "booth_queue1" (500,36.5,900) 90 Box (3,3,3) 0 0 0 0 0
 zones.editcustomzone "booth_queue1" showarea 1
 zones.editcustomzone "booth_queue1" color (0,255,255)
 zones.editcustomzone "booth_queue1" showchatmessage 1
-zones.editcustomzone "booth_queue1" entermessage "Welcome to queue1 [BOOTH:queue1]"
-zones.editcustomzone "booth_queue1" leavemessage "You left queue1 [BOOTH_LEAVE:queue1]"
+zones.editcustomzone "booth_queue1" entermessage "Welcome to queue1"
+zones.editcustomzone "booth_queue1" leavemessage "You left queue1"
 ```
 
-- The marker stays in the message because it is the trigger. Players read the
-  words before it: `Welcome to queue1` and `You left queue1`.
+- The chat lines hold only the words staff typed. There is no marker: a
+  position watch (`src/services/booth-watch.js`, every 2.5 s) finds players
+  inside a box and runs the entry, leave and return actions. It asks the server
+  only about players the tracker saw within 8 m of a box.
+- **Snap to 3 m grid** rounds the box centre to the nearest grid line on X and
+  Z; height and yaw stay.
 - `/booth destination name:queue1` needs no coordinates. It shows a panel;
   stand at the destination and press **Gather POS here**. x, y and z are still
   accepted for a target you cannot stand on. `clear:True` removes the target and
@@ -98,7 +102,7 @@ zones.editcustomzone "booth_queue1" leavemessage "You left queue1 [BOOTH_LEAVE:q
 ```text
 zones.createcustomzone "booth_queue1_back" (700,41.5,800) 0 Box (3,3,3) 0 0 0 0 0
 zones.editcustomzone "booth_queue1_back" color (0,255,255)
-zones.editcustomzone "booth_queue1_back" entermessage "Back to queue1 [BOOTH_BACK:queue1]"
+zones.editcustomzone "booth_queue1_back" entermessage "Back to queue1"
 ```
 
   The box is refused when it sits on the arrival point, or players would bounce

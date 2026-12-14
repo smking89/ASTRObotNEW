@@ -71,8 +71,8 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
   are whole 3 m tiles and are ignored when `size` is given.
 - A dome panel has **Messages**: enter text and leave text.
 - Type `{name}` for the booth or dome name.
-- The bot appends the trigger marker (`[BOOTH:name]`, `[PORTAL:name]`) itself,
-  so entry detection keeps working.
+- Booth messages carry no hidden marker. The bot watches live positions, so
+  players read only the words staff typed. A dome still uses `[PORTAL:name]`.
 - Blank text uses the default line.
 - A booth has two captured points. **Gather POS here** is where players arrive.
   **Return box here** is a box at your feet that sends players back to the booth.

@@ -4,6 +4,7 @@ import { RconManager } from './rcon/manager.js';
 import { startScheduler } from './scheduler-service.js';
 import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
+import { startBoothWatch } from './booth-watch.js';
 import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
 import { startQueueWatchdog } from './queue-watchdog.js';
@@ -265,6 +266,7 @@ export function startJobs(client) {
   const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
   const stopSpawnPoints = startSpawnPointLoop({ rconManager });
   const stopSignRebuild = startSignRebuildLoop({ rconManager });
+  const stopBoothWatch = startBoothWatch({ rconManager });
 
   const marketLoop = setInterval(() => {
     settleExpiredAuctions(client).catch((error) => log.warn('Marketplace auction settlement failed', error));
@@ -540,6 +542,7 @@ export function startJobs(client) {
       stopGameBroadcast();
       stopSpawnPoints();
       stopSignRebuild();
+      stopBoothWatch();
       stopPlaytime();
       stopStats();
       stopPositions();

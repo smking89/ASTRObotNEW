@@ -91,6 +91,7 @@ export function boothAdjustRows(booth) {
       button({ id: id('yaw', '-5'), label: 'Turn left 5°' }),
       button({ id: id('yaw', '5'), label: 'Turn right 5°' }),
     ),
+    row(button({ id: customId('tp', 'booth-snap', booth.name), label: 'Snap to 3 m grid' })),
   ];
 }
 
@@ -116,6 +117,7 @@ export function boothView({ booth, notice = null } = {}) {
   }
   lines.push(
     'The buttons below move the box 0.1 m or turn it 5° per press.',
+    '**Snap to 3 m grid** puts the box centre on the nearest grid line on X and Z.',
     '**Gather POS here** sets where players arrive.',
     '**Return box here** puts a box at your feet that sends players back to the booth.',
     '**Move booth here** puts the booth box where you stand now.',

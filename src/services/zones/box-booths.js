@@ -63,7 +63,7 @@ function escapeQuotes(value) {
 export function cleanBoothMessage(value) {
   return (
     String(value ?? '')
-      .replace(/\[BOOTH(?:_LEAVE)?:[^\]]*\]/gi, '')
+      .replace(/\[BOOTH(?:_LEAVE|_BACK)?:[^\]]*\]/gi, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80) || null
@@ -193,11 +193,10 @@ export function buildBoothCommands({
     `zones.editcustomzone "${zoneName}" showarea 1`,
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" showchatmessage 1`,
-    // The marker stays in the message because it is the trigger. The words
-    // before it are what players read, and the marker is written in black so it
-    // blends into the chat background instead of showing as `[BOOTH:name]`.
-    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(messages.enter)}<#000000>[BOOTH:${name}]"`,
-    `zones.editcustomzone "${zoneName}" leavemessage "${escapeQuotes(messages.leave)}<#000000>[BOOTH_LEAVE:${name}]"`,
+    // No trigger marker in the text. The bot watches player positions instead,
+    // so players read only the words staff typed.
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(messages.enter)}"`,
+    `zones.editcustomzone "${zoneName}" leavemessage "${escapeQuotes(messages.leave)}"`,
   ];
 
   return {
@@ -265,7 +264,7 @@ export function buildReturnBoxCommands({
     `zones.editcustomzone "${zoneName}" showarea 1`,
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" showchatmessage 1`,
-    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(enter)}<#000000>[BOOTH_BACK:${name}]"`,
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(enter)}"`,
   ];
 
   return { name, zoneName, geometry, color: rgbToHex(rgb), enter, commands };
@@ -452,6 +451,12 @@ export async function setBoothDestination({ guildId, connection, boothName, x, y
       'That spot is inside the booth. Stand where players should arrive, away from the booth, then press **Gather POS here** again.',
     );
   }
+  // An arrival point inside the return box would bounce a player straight back.
+  if (entry.returnBox && pointInBooth(entry.returnBox, point, 0.5)) {
+    throw new ValidationError(
+      'That spot is inside the return box, so players would bounce straight back. Pick an arrival point away from the return box.',
+    );
+  }
 
   const destination = `${Math.round(point.x * 100) / 100},${Math.round(point.y * 100) / 100},${Math.round(point.z * 100) / 100}`;
   entry.teleportData = destination;
@@ -459,15 +464,15 @@ export async function setBoothDestination({ guildId, connection, boothName, x, y
   entry.actionType = entry.kitName ? 'both' : 'teleport';
   await writeBooths(state);
 
-  // Older booths carry a bare marker. Rewrite both messages so players read a
-  // real enter and leave line. This runs once per destination change.
+  // Older booths may still carry a marker. Rewrite both lines so players read
+  // only the words.
   await refreshBoothMessages({ guildId, connection, booth: entry });
 
   log.info(`Booth ${entry.name} destination set to ${destination}.`);
   return entry;
 }
 
-/** Writes the friendly enter and leave text that still carries the marker. */
+/** Writes the clean enter and leave text (no marker) to the zone. */
 export async function refreshBoothMessages({ guildId, connection, booth }) {
   if (!connection?.connected) return null;
   const messages = boothMessages(booth);
@@ -475,8 +480,8 @@ export async function refreshBoothMessages({ guildId, connection, booth }) {
     guildId,
     connection,
     commands: [
-      `zones.editcustomzone "${booth.zoneName}" entermessage "${escapeQuotes(messages.enter)}<#000000>[BOOTH:${booth.name}]"`,
-      `zones.editcustomzone "${booth.zoneName}" leavemessage "${escapeQuotes(messages.leave)}<#000000>[BOOTH_LEAVE:${booth.name}]"`,
+      `zones.editcustomzone "${booth.zoneName}" entermessage "${escapeQuotes(messages.enter)}"`,
+      `zones.editcustomzone "${booth.zoneName}" leavemessage "${escapeQuotes(messages.leave)}"`,
     ],
   }).catch(() => null);
 }
@@ -767,6 +772,42 @@ export async function nudgeBoxBooth({ guildId, connection, boothName, dx = 0, dy
   return entry;
 }
 
+/** The building grid step: one foundation is 3 m. */
+export const BUILD_GRID_METERS = TILE_METERS;
+
+/** Rounds a coordinate to the nearest 3 m grid line. */
+export function snapToGrid(value) {
+  return Math.round(Number(value) / BUILD_GRID_METERS) * BUILD_GRID_METERS;
+}
+
+/**
+ * Moves the booth centre onto the nearest 3 m grid line on X and Z. Height and
+ * yaw stay as they are. `moved: false` means it was already on the grid.
+ */
+export async function snapBoxBooth({ guildId, connection, boothName }) {
+  const state = await readBooths();
+  const name = cleanBoothName(boothName);
+  const entry = state.booths.find((item) => String(item.guildId) === String(guildId) && item.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new ValidationError(`There is no booth named **${name}**.`);
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+  const nextX = round(snapToGrid(entry.x));
+  const nextZ = round(snapToGrid(entry.z));
+  if (nextX === entry.x && nextZ === entry.z) return { booth: entry, moved: false };
+
+  const failures = await runCommands({
+    guildId,
+    connection,
+    commands: [`zones.editcustomzone "${entry.zoneName}" position (${nextX},${entry.y},${nextZ})`],
+  });
+  if (failures.length > 0) throw new ValidationError(`The booth was not snapped: ${failures[0].slice(0, 200)}`);
+
+  Object.assign(entry, { x: nextX, z: nextZ });
+  await writeBooths(state);
+  log.info(`Booth ${entry.name} snapped to ${nextX},${entry.z}.`);
+  return { booth: entry, moved: true };
+}
+
 // --- Occupancy and entry actions -------------------------------------------
 // Live players only, in memory: the console messages say who entered, and a
 // restart rebuilds the list from the next enter message.
@@ -888,12 +929,20 @@ export function parseBoothMarker(value) {
 }
 
 /** Players the server reports inside the booth right now, with their point. */
-async function playersInsideBooth({ guildId, connection, booth }) {
+async function playersInsideBooth({ guildId, connection, booth, nearOnly = false }) {
   const players = (await fetchOnlinePlayers(connection).catch(() => null)) ?? [];
   const inside = [];
   for (const player of players) {
     let position = player.position ?? trackedPosition(guildId, player.name) ?? null;
-    if (!position) {
+    if (nearOnly) {
+      // The watch runs often, so it only asks the server about a player the
+      // position tracker saw near the box. The gate follows the box size, so a
+      // large booth has no blind corners.
+      const reach = Math.max(Number(booth.sizeX) || 0, Number(booth.sizeZ) || 0) / 2 + NEAR_METERS;
+      if (!position || distanceToBox(booth, position) > reach) continue;
+      const fresh = await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null);
+      if (fresh?.position) position = fresh.position;
+    } else if (!position) {
       // This console's `playerlist` carries no position, and `posi` is a chat
       // command. Ask `server.printpos`, or every entry looks like "outside".
       position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId })).position;
@@ -901,6 +950,15 @@ async function playersInsideBooth({ guildId, connection, booth }) {
     if (position && pointInBooth(booth, position)) inside.push({ gamertag: player.name, position });
   }
   return { players, inside };
+}
+
+/** Extra metres around the box that count as near for the watch gate. */
+const NEAR_METERS = 4;
+
+function distanceToBox(box, position) {
+  const dx = Number(position.x) - Number(box.x);
+  const dz = Number(position.z) - Number(box.z);
+  return Math.hypot(Number.isFinite(dx) ? dx : 0, Number.isFinite(dz) ? dz : 0);
 }
 
 /** Short pause so a just-moved player shows inside or outside on the next poll. */
@@ -1050,6 +1108,86 @@ async function handleBoothEntryUnlocked({ guildId, connection, boothName, leavin
   };
 }
 
+/**
+ * Watches every booth in a guild: entry, leave and the return box. The zone
+ * messages carry no marker, so this position sweep is the only trigger.
+ * A newcomer gets the booth action (teleport, kit, queue); a player who leaves
+ * frees their slot and their teleport guard; a player in the return box goes
+ * back to the booth once for each step in.
+ */
+export async function sweepBooths({ guildId, connection }) {
+  if (!connection?.connected) return { booths: 0, entries: 0 };
+  const booths = await listBooths({ guildId });
+  let entries = 0;
+
+  for (const booth of booths) {
+    const { inside } = await playersInsideBooth({ guildId, connection, booth, nearOnly: true });
+    const insideNow = new Set(inside.map((player) => player.gamertag.toLowerCase()));
+
+    for (const name of boothOccupants(guildId, booth.name)) {
+      if (insideNow.has(name.toLowerCase())) continue;
+      leave(guildId, booth.name, name);
+      recentTeleports.delete(guardKey(guildId, booth.name, name));
+    }
+
+    const newcomers = inside.filter(
+      (player) => !boothOccupants(guildId, booth.name).some((name) => name.toLowerCase() === player.gamertag.toLowerCase()),
+    );
+    for (const player of newcomers.slice(0, 5)) {
+      enter(guildId, booth.name, player.gamertag);
+      if (justTeleported(guildId, booth.name, player.gamertag)) {
+        await recordEntry(guildId, booth.name, {
+          handled: true,
+          reason: null,
+          action: 'returned',
+          gamertag: player.gamertag,
+          position: player.position,
+          source: 'watch',
+          at: Date.now(),
+        });
+        entries += 1;
+        continue;
+      }
+      const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
+      await recordEntry(guildId, booth.name, {
+        handled: true,
+        reason: null,
+        action,
+        gamertag: player.gamertag,
+        position: player.position,
+        source: 'watch',
+        at: Date.now(),
+      });
+      log.info(`Booth ${booth.name} entry ${player.gamertag}: ${action}`);
+      entries += 1;
+    }
+
+    if (!booth.returnBox) continue;
+    const { inside: back } = await playersInsideBooth({ guildId, connection, booth: booth.returnBox, nearOnly: true });
+    for (const player of back.slice(0, 5)) {
+      if (justTeleported(guildId, booth.name, player.gamertag)) continue;
+      const command = buildTeleportCommand({ gamertag: player.gamertag, x: booth.x, y: booth.y, z: booth.z });
+      // Set the guard first, so the next sweep sees the player inside the
+      // booth as "returned" and does not send them out again.
+      recentTeleports.set(guardKey(guildId, booth.name, player.gamertag), Date.now());
+      const reply = await queueZoneCommand(guildId, connection, command);
+      log.info(`Booth ${booth.name} return ${player.gamertag}: ${command} -> ${JSON.stringify(String(reply ?? '').slice(0, 200))}`);
+      await recordEntry(guildId, booth.name, {
+        handled: true,
+        reason: null,
+        action: 'returned-to-booth',
+        gamertag: player.gamertag,
+        position: player.position,
+        source: 'return-box',
+        at: Date.now(),
+      });
+      entries += 1;
+    }
+  }
+
+  return { booths: booths.length, entries };
+}
+
 /** Reads the console's own view of a booth zone. Null when the zone is missing. */
 export function parseBoothInfo(reply) {
   const text = String(reply ?? '');
@@ -1106,7 +1244,8 @@ export async function diagnoseBooth({ guildId, connection, boothName }) {
     check(String(info.type).toLowerCase() === 'box', 'Zone type is Box', info.type ?? null);
     check(String(info.showArea) === 'True', 'Show area is on', info.showArea ?? null);
     check(String(info.showChatMessage) === 'True', 'Chat message is on', info.showChatMessage ?? null);
-    check(String(info.enterMessage ?? '').includes(`[BOOTH:${booth.name}]`), 'Enter message is the booth marker', info.enterMessage ?? null);
+    const expectedEnter = boothMessages(booth).enter;
+    check(String(info.enterMessage ?? '').trim() === expectedEnter, 'Enter message matches the saved text', info.enterMessage ?? null);
   }
 
   const kitName = booth.kitName ?? (booth.actionType === 'kit' ? booth.actionData : null);

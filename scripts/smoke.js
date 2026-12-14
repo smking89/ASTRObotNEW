@@ -79,6 +79,12 @@ import {
   boothDestination,
   buildReturnBoxCommands,
   parseMetres,
+  snapToGrid,
+  snapBoxBooth,
+  placeReturnBoxHere,
+  handleBoothReturn,
+  sweepBooths,
+  setBoothStyle,
   setBoothDestination,
   clearBoothDestination,
   handleBoothEntry,
@@ -5316,7 +5322,8 @@ async function main() {
     backPlan.zoneName === 'booth_q1_back' &&
       backPlan.commands[0].includes('(700,41.5,800) 0 Box (3,3,3)') &&
       backPlan.commands.some((command) => command.includes('color (255,0,0)')) &&
-      backPlan.commands.some((command) => command.includes('entermessage "Back to q1<#000000>[BOOTH_BACK:q1]"')),
+      backPlan.commands.some((command) => command.includes('entermessage "Back to q1"')) &&
+      !backPlan.commands.some((command) => command.includes('BOOTH_BACK')),
   );
   ok(
     'back marker is read as a return, not a leave',
@@ -5331,13 +5338,15 @@ async function main() {
   );
   const boothPlan = buildBoothCommands({ boothName: 'q1', playerX: 500, playerY: 35, playerZ: 900, color: '#00FFFF', actionType: 'queue' });
   ok(
-    'booth plan is a Box with chat entry and exit',
+    'booth plan is a Box with clean chat lines and no marker',
     boothPlan.commands[0].includes('Box (3,3,3)') &&
-      boothPlan.commands.some((command) => command.includes('entermessage "Welcome to q1<#000000>[BOOTH:q1]"')) &&
-      boothPlan.commands.some((command) => command.includes('leavemessage "You left q1<#000000>[BOOTH_LEAVE:q1]"')) &&
-      // The tag still carries the marker, so entry detection reads the raw text.
-      parseBoothMarker(boothPlan.commands.find((command) => command.includes('entermessage'))?.match(/entermessage "(.*)"$/)?.[1])?.name === 'q1' &&
-      boothPlan.commands.some((command) => command.includes('leavemessage "You left q1 [BOOTH_LEAVE:q1]"')),
+      boothPlan.commands.some((command) => command.includes('entermessage "Welcome to q1"')) &&
+      boothPlan.commands.some((command) => command.includes('leavemessage "You left q1"')) &&
+      !boothPlan.commands.some((command) => command.includes('BOOTH') || command.includes('<#000000>')),
+  );
+  ok(
+    'grid snap rounds the booth to the 3 m grid',
+    snapToGrid(100.4) === 99 && snapToGrid(100.6) === 102 && snapToGrid(-4.4) === -3,
   );
   const domePlan = buildDomeCommands({ domeName: 'smoke', x: 0, y: 50, z: 0, baseRadius: 5, colors: ['#FFFFFF', '#00FFFF', '#0055FF'], ringStep: 2, portal: { name: 'smoke' } });
   ok(
@@ -5466,8 +5475,72 @@ async function main() {
         throw new Error('combined booth sent no teleport command');
       }
 
+      // --- return path, teleport guard, sweep, snap and style ---------------
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'rd', playerX: 100, playerY: 10, playerZ: 100 });
+      await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'rd', x: 300, y: 12, z: 300 });
+      const withBack = await placeReturnBoxHere({
+        guildId: 'smoke-booth',
+        connection: fake,
+        boothName: 'rd',
+        playerX: 320,
+        playerY: 12,
+        playerZ: 320,
+      });
+      if (withBack.returnBox?.zoneName !== 'booth_rd_back') throw new Error('return box was not saved');
+
+      zoneCommands.length = 0;
+      online = [{ displayname: 'SmokePlayer', posi: '(320,13,320)' }];
+      const backRun = await handleBoothReturn({ guildId: 'smoke-booth', connection: fake, boothName: 'rd' });
+      const backTeleports = zoneCommands.filter(
+        (command) => command.startsWith('global.teleportpos (') && command.includes('"SmokePlayer"'),
+      );
+      if (backRun.entries.length !== 1 || backTeleports.length !== 1 || !backTeleports[0].includes('(100,11.5,100)')) {
+        throw new Error(`return box did not send the player back: ${backTeleports.join(' | ')}`);
+      }
+
+      // The guard stops the booth from sending the returned player out again.
+      online = [{ displayname: 'SmokePlayer', posi: '(100,11,100)' }];
+      const afterReturn = await handleBoothEntry({ guildId: 'smoke-booth', connection: fake, boothName: 'rd' });
+      const bounced = zoneCommands.filter((command) => command.includes('global.teleportpos') && command.includes('300,12,300'));
+      if (afterReturn.action !== 'returned' || bounced.length !== 0) {
+        throw new Error(`the return guard failed: ${afterReturn.action}`);
+      }
+
+      // Walking out frees the slot, and the sweep runs the return box again.
+      online = [];
+      await sweepBooths({ guildId: 'smoke-booth', connection: fake });
+      if (boothOccupants('smoke-booth', 'rd').length !== 0) throw new Error('sweep did not clear the booth after a leave');
+      online = [{ displayname: 'SmokePlayer', posi: '(320,13,320)' }];
+      zoneCommands.length = 0;
+      const swept = await sweepBooths({ guildId: 'smoke-booth', connection: fake });
+      if (swept.entries < 1 || !zoneCommands.some((command) => command.startsWith('global.teleportpos (') && command.includes('(100,11.5,100)'))) {
+        throw new Error('sweep did not run the return box');
+      }
+
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid', playerX: 100.4, playerY: 10, playerZ: 100.6 });
+      const snapped = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
+      if (!snapped.moved || snapped.booth.x !== 99 || snapped.booth.z !== 102) {
+        throw new Error(`snap failed: ${snapped.booth.x},${snapped.booth.z}`);
+      }
+      const again = await snapBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
+      if (again.moved) throw new Error('a second snap moved a booth already on the grid');
+
+      const styled = await setBoothStyle({
+        guildId: 'smoke-booth',
+        connection: fake,
+        boothName: 'grid',
+        color: 'orange',
+        sizeMetres: '2.7x4x3',
+      });
+      if (styled.color !== '#ff8c00' || styled.sizeX !== 2.7 || styled.sizeZ !== 4 || styled.sizeY !== 3 || styled.y !== 11.5) {
+        throw new Error(`style failed: ${styled.color} ${styled.sizeX}x${styled.sizeZ}x${styled.sizeY} y=${styled.y}`);
+      }
+
+      online = [];
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'both' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'rd' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
       if ((await readBooths()).booths.length !== 0) throw new Error('delete did not clear booths.json');
     } finally {
       await rm(boothsFilePath(), { force: true }).catch(() => null);

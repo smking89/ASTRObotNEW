@@ -4,7 +4,7 @@ import { PermissionError, ValidationError } from '../core/errors.js';
 import { colourWordFor } from '../config/colour-words.js';
 import { runtime } from '../core/runtime.js';
 import { getHome } from '../db/repositories/homes.js';
-import { boothMessages, findBooth, nudgeBoxBooth, setBoothMessages, setBoothStyle } from '../services/zones/box-booths.js';
+import { boothMessages, findBooth, nudgeBoxBooth, setBoothMessages, setBoothStyle, snapBoxBooth } from '../services/zones/box-booths.js';
 import { domeMessages, findDome, setDomeMessages } from '../services/zones/portal-domes.js';
 import { customId, modal } from '../ui/components.js';
 import {
@@ -63,6 +63,20 @@ export default {
       await teleportToBooth({ guildId: ctx.guildId, userId: ctx.userId, connection, boothName });
       const booth = await findBooth({ guildId: ctx.guildId, boothName });
       return ctx.update(boothView({ booth, notice: `Teleported you to **${boothName}**.` }));
+    }
+
+    if (action === 'booth-snap') {
+      if (!hasAccess(ctx.grants, ACCESS.RESTRICTED)) throw new PermissionError('Restricted', { message: 'Only staff can snap a booth.' });
+      if (!boothName) throw new ValidationError('That button has no booth name. Run `/tp booth` again.');
+      const { booth, moved } = await snapBoxBooth({ guildId: ctx.guildId, connection, boothName });
+      return ctx.update(
+        boothView({
+          booth,
+          notice: moved
+            ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. If your map grid is offset, use the 0.1 m buttons.`
+            : `**${booth.name}** is already on the 3 m grid.`,
+        }),
+      );
     }
 
     if (action === 'booth-nudge') {
