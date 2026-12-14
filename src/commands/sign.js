@@ -23,6 +23,9 @@ import {
 } from '../services/entity-signs.js';
 import { deleteProtectBox } from '../services/zones/protect-boxes.js';
 import { patchGuildSetting } from '../db/repositories/guilds.js';
+import { createLogger } from '../core/logger.js';
+
+const log = createLogger('sign');
 
 export default {
   data: new SlashCommandBuilder()
@@ -62,6 +65,22 @@ export default {
           { name: '90°', value: '90' },
           { name: '180°', value: '180' },
           { name: '270°', value: '270' },
+        ),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('neon')
+        .setDescription('Glow: colour the Box around the sign like a neon frame.')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Cyan', value: 'cyan' },
+          { name: 'Magenta', value: 'magenta' },
+          { name: 'Green', value: 'green' },
+          { name: 'Gold', value: 'gold' },
+          { name: 'Red', value: 'red' },
+          { name: 'Purple', value: 'purple' },
+          { name: 'Blue', value: 'blue' },
+          { name: 'White', value: 'white' },
         ),
     )
     .addBooleanOption((option) =>
@@ -294,7 +313,8 @@ export default {
       rotate: Number(ctx.option('rotate')) || 0,
     });
 
-    const result = await spawnEntitySign({ connection, shortname: pixel.shortname, plan });
+    const result = await spawnEntitySign({ guildId: ctx.guildId, connection, shortname: pixel.shortname, plan });
+    log.info(`Sign "${plan.text}" from ${pixel.shortname}: ${result.spawned}/${plan.pixels.length} dots, ${result.failed} failed.`);
     let saved = null;
     if (result.spawned > 0 && result.ids.length > 0) {
       saved = await saveEntitySign({
@@ -317,11 +337,14 @@ export default {
     // Protection is on unless the staff member says no. The sign stays useful
     // without it, so a refused box is reported, not thrown.
     let protectNote = null;
-    if (saved && ctx.option('protect') !== false) {
+    const neon = ctx.option('neon') ? String(ctx.option('neon')) : null;
+    if (saved && (ctx.option('protect') !== false || neon)) {
       try {
-        const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved });
+        const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved, color: neon, neon: Boolean(neon) });
         saved = (await updateEntitySign({ guildId: ctx.guildId, name: saved.name, patch: { protect } })) ?? saved;
-        protectNote = `Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) keeps players out.`;
+        protectNote = neon
+          ? `Neon \`${neon}\` panel: Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) glows behind the dots.`
+          : `Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) keeps players out.`;
       } catch (error) {
         protectNote = `The Box zone failed: ${error.message.slice(0, 160)}. The sign is still there. Try \`/protect\`.`;
       }

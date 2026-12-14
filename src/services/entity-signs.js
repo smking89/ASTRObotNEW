@@ -4,6 +4,7 @@ import { ValidationError } from '../core/errors.js';
 import { entitySpawnSucceeded } from '../config/entities.js';
 import { env } from '../config/env.js';
 import { createJsonStore } from './zones/zone-store.js';
+import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
 import { ensureProtectBox } from './zones/protect-boxes.js';
 import { FONT_5X7, GLYPH_HEIGHT, GLYPH_WIDTH, LETTER_GAP } from './zones/font-5x7.js';
 
@@ -106,31 +107,42 @@ export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip 
   return { text: clean, spacing: gap, columns, rows: GLYPH_HEIGHT, flip: Boolean(flip), rotate: turn, pixels };
 }
 
-/** Spawns every pixel, four commands at a time. Returns the count and errors. */
-export async function spawnEntitySign({ connection, shortname, plan }) {
+/**
+ * Spawns every pixel, one command at a time. A burst of four parallel spawns
+ * made the console drop replies, so each dot waits its turn in the shared zone
+ * queue and gets one retry.
+ */
+export async function spawnEntitySign({ guildId = null, connection, shortname, plan }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
   let spawned = 0;
   const ids = [];
   const failures = [];
-  for (let index = 0; index < plan.pixels.length; index += 4) {
-    const chunk = plan.pixels.slice(index, index + 4);
-    await Promise.all(
-      chunk.map(async (point) => {
-        try {
-          const reply = await connection.request(`entity.spawn ${shortname} ${point.x},${point.y},${point.z}`, 6000);
-          if (entitySpawnSucceeded(reply)) {
-            spawned += 1;
-            const id = parseSpawnedEntityId(reply);
-            if (id) ids.push(id);
-          } else {
-            failures.push(String(reply ?? 'no reply'));
-          }
-        } catch (error) {
-          failures.push(error.message);
-        }
-      }),
-    );
+  const send = (point) => {
+    const command = `entity.spawn ${shortname} ${point.x},${point.y},${point.z}`;
+    return guildId
+      ? queueZoneCommand(guildId, connection, command).then((reply) => zoneReplyText(reply))
+      : connection.request(command, 6000);
+  };
+
+  for (const point of plan.pixels) {
+    let lastReply = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        lastReply = await send(point);
+      } catch (error) {
+        lastReply = error.message;
+      }
+      if (entitySpawnSucceeded(lastReply)) break;
+    }
+    if (entitySpawnSucceeded(lastReply)) {
+      spawned += 1;
+      const id = parseSpawnedEntityId(lastReply);
+      if (id) ids.push(id);
+    } else {
+      failures.push(String(lastReply || 'no reply'));
+      log.warn(`Sign dot failed at ${point.x},${point.y},${point.z}: ${String(lastReply).slice(0, 160)}`);
+    }
   }
   return { spawned, ids, failed: failures.length, firstError: failures[0] ?? null };
 }
@@ -358,9 +370,41 @@ export function buildSignProtectPlan({ pixels, baseY = 0, name = 'sign', margin 
   };
 }
 
+/**
+ * Glowing panel behind a sign: one Box zone, 1 m bigger than the dots on each
+ * side and set 1.6 m behind them, so the dots stay readable in front of the
+ * light. The console allows one thick box, not a thin sheet.
+ */
+export function buildNeonBackdropPlan({ pixels, baseY = 0, name = 'sign', yaw = 0 }) {
+  if (!Array.isArray(pixels) || pixels.length === 0) {
+    throw new ValidationError('The sign needs dots before it can glow.');
+  }
+  const xs = pixels.map((point) => Number(point.x));
+  const ys = pixels.map((point) => Number(point.y));
+  const zs = pixels.map((point) => Number(point.z));
+  const clamp = (value) => Math.min(200, Math.max(3, Math.round(value)));
+  const radians = ((Number(yaw) || 0) * Math.PI) / 180;
+  const forward = { x: Math.sin(radians), z: Math.cos(radians) };
+  return {
+    name: signZoneName(name),
+    center: {
+      x: round((Math.min(...xs) + Math.max(...xs)) / 2 - forward.x * 1.6),
+      z: round((Math.min(...zs) + Math.max(...zs)) / 2 - forward.z * 1.6),
+    },
+    baseY: round(Math.min(...ys) - 1),
+    size: {
+      x: clamp(Math.max(...xs) - Math.min(...xs) + 2),
+      y: clamp(Math.max(...ys) - Math.min(...ys) + 2),
+      z: 3,
+    },
+  };
+}
+
 /** One Box zone over a sign, so players cannot build inside it or break it. */
-export async function protectSign({ guildId, connection, row }) {
-  const plan = buildSignProtectPlan({ pixels: row.pixels, baseY: row.y, name: row.name });
+export async function protectSign({ guildId, connection, row, color = null, neon = false }) {
+  const plan = neon
+    ? buildNeonBackdropPlan({ pixels: row.pixels, baseY: row.y, name: row.name, yaw: row.yaw ?? 0 })
+    : buildSignProtectPlan({ pixels: row.pixels, baseY: row.y, name: row.name });
   const entry = await ensureProtectBox({
     guildId,
     connection,
@@ -371,8 +415,18 @@ export async function protectSign({ guildId, connection, row }) {
     width: plan.size.x,
     height: plan.size.y,
     depth: plan.size.z,
+    // A neon colour turns the box into a glowing frame around the sign.
+    ...(color ? { color } : {}),
   });
-  return { name: entry.name, zoneName: entry.zoneName, center: entry.center, size: entry.size, baseY: plan.baseY };
+  return {
+    name: entry.name,
+    zoneName: entry.zoneName,
+    center: entry.center,
+    size: entry.size,
+    baseY: plan.baseY,
+    ...(color ? { color: String(color) } : {}),
+    ...(neon ? { neon: true } : {}),
+  };
 }
 
 /**
@@ -386,7 +440,7 @@ export async function swapSignDots({ connection, row, plan, extra = {}, now = ()
     throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
   }
 
-  const spawned = await spawnEntitySign({ connection, shortname: row.shortname, plan });
+  const spawned = await spawnEntitySign({ guildId: row.guildId, connection, shortname: row.shortname, plan });
   // All or nothing: one refused dot would leave a sign with a hole and no way
   // back, so the new dots go down and the old sign stays.
   if (spawned.spawned === 0 || spawned.failed > 0) {
@@ -428,7 +482,7 @@ export async function rebuildSignRow({ connection, row, now = () => Date.now() }
   let protectError = null;
   if (row.protect?.name) {
     try {
-      await protectSign({ guildId: row.guildId, connection, row });
+      await protectSign({ guildId: row.guildId, connection, row, color: row.protect?.color ?? null, neon: Boolean(row.protect?.neon) });
     } catch (error) {
       protectError = error.message;
       log.warn(`Sign ${row.name} is back, but its protect box is not: ${error.message}`);
