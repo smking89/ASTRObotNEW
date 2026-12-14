@@ -65,7 +65,7 @@ export default {
       },
       {
         name: `Pro · ${PLAN_CATALOG.pro.priceLabels.monthly} or ${PLAN_CATALOG.pro.priceLabels.yearly}`,
-        value: '1 Discord server · 3 Rust/RCON servers · full games + jackpot/raffle · full telemetry · 90-day analytics + CSV · 25 tasks',
+        value: '1 Discord server · 3 Rust/RCON servers · full games + jackpot/raffle · full telemetry · auto events + zones · 90-day analytics + CSV · 25 tasks',
         inline: false,
       },
       {

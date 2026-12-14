@@ -172,7 +172,7 @@ export class TelemetryRouter {
     // War score and auto event kills follow the kill itself, not the killfeed
     // display settings. A safe zone stops both, so a spawn area cannot be
     // farmed for a war score.
-    if (!event.npc) {
+    if (!event.npc && !killerIsStaff) {
       const safeZone = killerCoords ? safeZoneAt(event.guildId, killerCoords) : null;
       if (!safeZone) scoreWarKill(killer?.teamId, victim?.teamId);
       if (!safeZone && killer?.userId) recordAutoEventKill(event.guildId, killer.userId);

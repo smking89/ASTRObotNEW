@@ -116,15 +116,22 @@ async function postJoinCard(client, event) {
   }
 }
 
-/** Pays the top killer, closes the event and records the win. */
+/**
+ * Pays the top killer, closes the event and records the win. The row is claimed
+ * first, so a second call, a racing tick or a restart cannot pay twice. A
+ * payment that fails leaves the event `unpaid` for the retry pass.
+ */
 export async function closeAutoEvent(event, { client = null, now = Date.now() } = {}) {
+  const claimed = getDb()
+    .prepare("UPDATE auto_events SET status = 'closing' WHERE id = ? AND status = 'open'")
+    .run(event.id);
+  if (Number(claimed.changes ?? 0) === 0) return null;
+
   const rows = autoEventEntries(event.id);
   const winner = rows.find((entry) => Number(entry.kills) > 0) ?? null;
+  getDb().prepare('UPDATE auto_events SET winner_id = ? WHERE id = ?').run(winner?.user_id ?? null, event.id);
 
-  getDb()
-    .prepare("UPDATE auto_events SET status = 'done', winner_id = ? WHERE id = ? AND status = 'open'")
-    .run(winner?.user_id ?? null, event.id);
-
+  let paid = true;
   if (winner) {
     try {
       addPlayerStat(event.guild_id, winner.user_id, 'competition_wins', 1);
@@ -135,6 +142,7 @@ export async function closeAutoEvent(event, { client = null, now = Date.now() } 
       try {
         credit({ guildId: event.guild_id, userId: winner.user_id, amount: event.prize, kind: 'event_prize', respectCap: false });
       } catch (error) {
+        paid = false;
         log.warn(`event prize failed for ${winner.user_id}: ${error.message}`);
       }
     }
@@ -148,6 +156,8 @@ export async function closeAutoEvent(event, { client = null, now = Date.now() } 
       occurredAt: now,
     });
   }
+
+  getDb().prepare('UPDATE auto_events SET status = ? WHERE id = ?').run(paid ? 'done' : 'unpaid', event.id);
 
   const channel = await channelFor(client, event);
   if (channel?.isTextBased?.()) {
@@ -170,10 +180,24 @@ export async function closeAutoEvent(event, { client = null, now = Date.now() } 
   return winner;
 }
 
-/** Closes every event whose time is up. */
+/** Closes every event whose time is up, then retries a failed prize. */
 export async function tickAutoEvents({ client = null, now = Date.now() } = {}) {
   const due = getDb().prepare("SELECT * FROM auto_events WHERE status = 'open' AND ends_at <= ?").all(now).map(hydrate);
   for (const event of due) await closeAutoEvent(event, { client, now });
+
+  const unpaid = getDb().prepare("SELECT * FROM auto_events WHERE status = 'unpaid'").all().map(hydrate);
+  for (const event of unpaid) {
+    if (!event.winner_id || event.prize <= 0) {
+      getDb().prepare("UPDATE auto_events SET status = 'done' WHERE id = ?").run(event.id);
+      continue;
+    }
+    try {
+      credit({ guildId: event.guild_id, userId: event.winner_id, amount: event.prize, kind: 'event_prize', respectCap: false });
+      getDb().prepare("UPDATE auto_events SET status = 'done' WHERE id = ? AND status = 'unpaid'").run(event.id);
+    } catch (error) {
+      log.warn(`event prize retry failed for ${event.winner_id}: ${error.message}`);
+    }
+  }
   return due.length;
 }
 
@@ -200,6 +224,11 @@ export async function createDueAutoEvents({ client = null, now = Date.now() } = 
 
     const slot = lastDueSlot(config, now);
     if (Number(config.lastAutoEventAt) >= slot) continue;
+    // One open event per guild, whatever the settings say.
+    const open = getDb()
+      .prepare("SELECT 1 AS found FROM auto_events WHERE guild_id = ? AND status IN ('open', 'closing') LIMIT 1")
+      .get(guild.id);
+    if (open) continue;
 
     const event = createAutoEvent({
       guildId: guild.id,

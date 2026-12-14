@@ -2571,7 +2571,7 @@ async function main() {
   });
 
   await okAsync('an auto event pays the top killer and writes a competition win', async () => {
-    const { createAutoEvent, getAutoEvent, joinAutoEvent, recordAutoEventKill, tickAutoEvents } = await import(
+    const { closeAutoEvent, createAutoEvent, getAutoEvent, joinAutoEvent, recordAutoEventKill, tickAutoEvents } = await import(
       '../src/services/auto-event-service.js'
     );
     const { getAccount } = await import('../src/db/repositories/players.js');
@@ -2592,6 +2592,9 @@ async function main() {
     const stored = getAutoEvent(event.id);
     const winner = getAccount(guildId, winnerId);
     const again = await tickAutoEvents({ client: null, now: Number(event.ends_at) + 5_000 });
+    // A second close of the same row must not pay or count again.
+    const doubleClose = await closeAutoEvent(stored, { now: Number(event.ends_at) + 6_000 });
+    const afterDouble = getAccount(guildId, winnerId);
     const planOk =
       PLAN_CATALOG.basic.features.autoEvents === false &&
       PLAN_CATALOG.basic.features.zones === false &&
@@ -2604,7 +2607,9 @@ async function main() {
       stored.status === 'done' &&
       stored.winner_id === winnerId &&
       stranger === null &&
-      Number(winner.competition_wins) >= 1 &&
+      Number(winner.competition_wins) === 1 &&
+      Number(afterDouble.competition_wins) === 1 &&
+      doubleClose === null &&
       again === 0 &&
       planOk
     );
