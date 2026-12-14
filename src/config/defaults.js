@@ -443,6 +443,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     warsEnabled: true,
     // Where war declarations and ends are posted. Null uses #wars.
     warChannelId: null,
+    // Where the daily competition leaders card is posted. Null uses #competitions.
+    competitionChannelId: null,
     friendlyFireProtection: true,
   },
 

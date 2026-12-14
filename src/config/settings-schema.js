@@ -479,6 +479,11 @@ export const CONFIG_SECTIONS = Object.freeze({
       number('clan.createCost', 'Creation cost', { min: 0, max: 1_000_000 }),
       boolean('clan.warsEnabled', 'Wars enabled'),
       channel('clan.warChannelId', 'War feed channel', 'Where war declarations and ended wars are posted. Leave unset to use a #wars channel.'),
+      channel(
+        'clan.competitionChannelId',
+        'Competition channel',
+        'Where the daily competition leaders card is posted. Leave unset to use a #competitions channel.',
+      ),
       boolean('clan.friendlyFireProtection', 'Friendly fire protection'),
     ],
   },

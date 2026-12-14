@@ -1,4 +1,5 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
+import { endWar, getTeam, listExpiredWars, WAR_LENGTH_MS } from '../db/repositories/teams.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { createLogger } from '../core/logger.js';
@@ -27,22 +28,25 @@ function warChannel(guildId, guild) {
  * Posts war news to the war channel. A missing channel, a missing permission
  * or a send error never stops the war itself.
  */
-export async function postWarFeed({ guildId, guild, team, opponent, ended = false }) {
+export async function postWarFeed({ guildId, guild, team, opponent, ended = false, expired = false, score = null }) {
   const channel = warChannel(guildId, guild);
   if (!channel?.isTextBased?.()) return null;
 
   const other = opponent ? `**${opponent.name}** [${opponent.tag}]` : 'the other team';
-  const description = ended
-    ? `**${team.name}** [${team.tag}] ended the war with ${other}.`
-    : `**${team.name}** [${team.tag}] declared war on ${other}.`;
+  const description = expired
+    ? `The war between **${team.name}** [${team.tag}] and ${other} reached ${WAR_LENGTH_MS / 86_400_000} days. Final score **${score ?? '0-0'}**.`
+    : ended
+      ? `**${team.name}** [${team.tag}] ended the war with ${other}.`
+      : `**${team.name}** [${team.tag}] declared war on ${other}.`;
+  const title = expired ? '🏳️ War ended after 7 days' : ended ? '🏳️ War ended' : '⚔️ War declared';
 
   try {
     return await channel.send({
       embeds: [
         buildEmbed({
-          title: ended ? '🏳️ War ended' : '⚔️ War declared',
+          title,
           description,
-          color: ended ? COLORS.neutral : COLORS.warning,
+          color: ended || expired ? COLORS.neutral : COLORS.warning,
           footer: 'AstroBot · team wars',
         }),
       ],
@@ -52,4 +56,24 @@ export async function postWarFeed({ guildId, guild, team, opponent, ended = fals
     log.warn(`war news not posted in channel ${channel.id ?? '?'}: ${error.message}`);
     return null;
   }
+}
+
+/**
+ * Closes every war past the seven day limit and posts the result. Runs on a
+ * timer, so a war never stays active forever.
+ */
+export async function expireWars(client, { now = Date.now() } = {}) {
+  let closed = 0;
+  for (const war of listExpiredWars(now)) {
+    const team = getTeam(war.team_id);
+    const opponent = getTeam(war.opponent_team_id);
+    endWar(war.id, now);
+    closed += 1;
+
+    const guild = client?.guilds?.cache?.get(String(war.guild_id)) ?? null;
+    if (!guild || !team) continue;
+    await postWarFeed({ guildId: war.guild_id, guild, team, opponent, ended: true, expired: true, score: war.score });
+  }
+  if (closed > 0) log.info(`Closed ${closed} expired war(s).`);
+  return closed;
 }

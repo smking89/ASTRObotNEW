@@ -2495,6 +2495,56 @@ async function main() {
     );
   });
 
+  await okAsync('a kill scores the active war and an old war is posted once', async () => {
+    const { activeWarFor, createTeam, createWar, getWar, scoreWarKill, WAR_LENGTH_MS } = await import('../src/db/repositories/teams.js');
+    const { expireWars } = await import('../src/services/war-feed.js');
+    const guildId = `${GUILD}2`;
+    const team = createTeam({ guildId, name: 'Score Team', tag: 'ST', ownerId: `${GUILD}1` });
+    const rival = createTeam({ guildId, name: 'Score Rival', tag: 'SR', ownerId: `${GUILD}2` });
+    const war = createWar({ guildId, teamId: team.id, opponentTeamId: rival.id });
+
+    // A team outside this war cannot score in it.
+    const outsider = createTeam({ guildId, name: 'Score Outsider', tag: 'SO', ownerId: `${GUILD}3` });
+    const outsiderScore = scoreWarKill(outsider.id, rival.id);
+    scoreWarKill(team.id, rival.id);
+    scoreWarKill(rival.id, team.id);
+    scoreWarKill(rival.id, team.id);
+    const scored = getWar(war.id);
+
+    // Make the war old, then let the sweep post and close it once.
+    getDb()
+      .prepare('UPDATE team_wars SET started_at = ? WHERE id = ?')
+      .run(Date.now() - WAR_LENGTH_MS - 60_000, war.id);
+    const sent = [];
+    const channel = {
+      id: 'wars-channel',
+      name: 'wars',
+      isTextBased: () => true,
+      send: async (payload) => {
+        sent.push(payload);
+        return { id: `war-${sent.length}` };
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, { id: guildId, channels: { cache: new Map([['wars-channel', channel]]) } }]]) },
+    };
+    const closed = await expireWars(client);
+    const closedAgain = await expireWars(client);
+    const expired = getWar(war.id);
+    const message = sent[0]?.embeds?.[0]?.data ?? {};
+
+    return (
+      outsiderScore === null &&
+      scored.score === '1-2' &&
+      closed === 1 &&
+      closedAgain === 0 &&
+      sent.length === 1 &&
+      String(message.description).includes('1-2') &&
+      expired.status === 'ended' &&
+      activeWarFor(team.id) === null
+    );
+  });
+
   ok('customer layouts drop official channels and the AstroBot name', () => {
     const layout = customerLayout({
       categories: [{ name: 'AstroBot Operations' }, { name: 'Information' }],

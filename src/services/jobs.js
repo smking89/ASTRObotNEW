@@ -13,6 +13,8 @@ import { runShopMaintenance } from './shop-maintenance.js';
 import { checkAllCirculation } from './circulation-service.js';
 import { announceServerOnline, tickWipes } from './wipe-service.js';
 import { refreshLeaderboards } from './leaderboard-feed.js';
+import { expireWars } from './war-feed.js';
+import { refreshCompetitionBoards } from './competition-feed.js';
 import { runLeaderboardPayouts } from './leaderboard-payouts.js';
 import { startGlobalKillfeedLoop } from './global-killfeed-service.js';
 import { startCrashLoop } from './crash-loop.js';
@@ -309,6 +311,28 @@ export function startJobs(client) {
     refreshLeaderboards({ client }).catch((error) => log.warn('Leaderboard refresh failed', error));
   }, 20_000);
   firstLeaderboardRefresh.unref?.();
+
+  // Wars end by themselves after seven days: close them and post the score.
+  const warExpiryLoop = setInterval(() => {
+    expireWars(client).catch((error) => log.warn('War expiry failed', error));
+  }, 15 * 60_000);
+  warExpiryLoop.unref?.();
+
+  const firstWarExpiry = setTimeout(() => {
+    expireWars(client).catch((error) => log.warn('War expiry failed', error));
+  }, 90_000);
+  firstWarExpiry.unref?.();
+
+  // The competitions channel gets one leaders card per day, edited in place.
+  const competitionLoop = setInterval(() => {
+    refreshCompetitionBoards(client).catch((error) => log.warn('Competition board failed', error));
+  }, 24 * 3_600_000);
+  competitionLoop.unref?.();
+
+  const firstCompetitionBoard = setTimeout(() => {
+    refreshCompetitionBoards(client).catch((error) => log.warn('Competition board failed', error));
+  }, 5 * 60_000);
+  firstCompetitionBoard.unref?.();
 
   // Prize periods: start baselines on first sight, settle once a period elapses.
   const payoutLoop = setInterval(() => {

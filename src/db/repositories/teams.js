@@ -147,6 +147,32 @@ export function getWar(warId) {
   return getDb().prepare('SELECT * FROM team_wars WHERE id = ?').get(warId) ?? null;
 }
 
+/**
+ * Counts one kill in the active war between these teams. The score stays a
+ * simple `a-b` text: a is the declaring team, b the opponent.
+ */
+export function scoreWarKill(teamId, victimTeamId, now = Date.now()) {
+  if (!teamId || !victimTeamId || String(teamId) === String(victimTeamId)) return null;
+  const war = activeWarFor(teamId, now);
+  if (!war) return null;
+  const opponentId = String(war.team_id) === String(teamId) ? war.opponent_team_id : war.team_id;
+  if (String(opponentId) !== String(victimTeamId)) return null;
+
+  const [a, b] = String(war.score ?? '0-0')
+    .split('-')
+    .map((value) => Number(value) || 0);
+  const score = String(war.team_id) === String(teamId) ? `${a + 1}-${b}` : `${a}-${b + 1}`;
+  getDb().prepare('UPDATE team_wars SET score = ? WHERE id = ?').run(score, war.id);
+  return { ...war, score };
+}
+
+/** Active wars that reached the seven day limit. */
+export function listExpiredWars(now = Date.now()) {
+  return getDb()
+    .prepare("SELECT * FROM team_wars WHERE status = 'active' AND started_at <= ?")
+    .all(now - WAR_LENGTH_MS);
+}
+
 export function activeWarFor(teamId, now = Date.now()) {
   const war =
     getDb()

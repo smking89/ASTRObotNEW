@@ -1,6 +1,6 @@
 import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { getLinkByGamertag } from '../../db/repositories/links.js';
-import { getTeamForUser } from '../../db/repositories/teams.js';
+import { getTeamForUser, scoreWarKill } from '../../db/repositories/teams.js';
 import { getAccount } from '../../db/repositories/players.js';
 import { totalBounty } from '../../db/repositories/bounties.js';
 import { gridRef, truncate } from '../../utils/format.js';
@@ -233,6 +233,9 @@ export async function dispatchKillfeed({ client, event, serverLabel, killerCoord
     killer: resolveIdentity(event.guildId, event.killer?.name),
     victim: resolveIdentity(event.guildId, event.victim?.name),
   };
+
+  // A confirmed kill between two teams at war counts for the score.
+  if (!event.npc) scoreWarKill(identity.killer?.teamId, identity.victim?.teamId);
 
   const content = event.npc
     ? npcDeathText(event)
