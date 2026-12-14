@@ -1,5 +1,5 @@
 import { ButtonStyle } from 'discord.js';
-import { getTeamForUser, listMembers, memberCount, pendingInvitesFor, activeWarFor } from '../db/repositories/teams.js';
+import { activeWarFor, getTeam, getTeamForUser, listMembers, memberCount, pendingInvitesFor } from '../db/repositories/teams.js';
 import { COLORS, EMOJI } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
@@ -7,6 +7,15 @@ import { relativeTimestamp, truncate } from '../utils/format.js';
 import { clanRank } from '../services/clan-service.js';
 import { listClanBadges } from '../services/badge-service.js';
 import { badgeAttachment, badgeImage, iconAttachment, iconUrl } from '../ui/badge-assets.js';
+
+/** "vs Name [TAG] · 2-1", always written from the viewing team's side. */
+function warLine(war, team) {
+  const mine = String(war.team_id) === String(team.id);
+  const rival = getTeam(mine ? war.opponent_team_id : war.team_id);
+  const [a, b] = String(war.score ?? '0-0').split('-');
+  const score = mine ? `${a}-${b}` : `${b}-${a}`;
+  return `vs **${rival?.name ?? 'another team'}** [${rival?.tag ?? '?'}] · ${score}`;
+}
 
 /** /team fallback panel. */
 export default {
@@ -73,7 +82,7 @@ export default {
       fields: [
         { name: 'Rank', value: `**${rank?.label ?? 'Member'}**`, inline: true },
         { name: 'Members', value: `${memberCount(team.id)}`, inline: true },
-        { name: 'War', value: war ? `vs ${war.opponent_team_id}` : 'None', inline: true },
+        { name: 'War', value: war ? warLine(war, team) : 'None', inline: true },
         {
           name: 'Roster',
           value: truncate(

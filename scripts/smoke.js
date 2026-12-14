@@ -2528,6 +2528,9 @@ async function main() {
     const client = {
       guilds: { cache: new Map([[guildId, { id: guildId, channels: { cache: new Map([['wars-channel', channel]]) } }]]) },
     };
+    // A read must not close the war: the sweep owns the close and the card.
+    const readAfterExpiry = activeWarFor(team.id);
+    const statusAfterRead = getWar(war.id).status;
     const closed = await expireWars(client);
     const closedAgain = await expireWars(client);
     const expired = getWar(war.id);
@@ -2536,6 +2539,8 @@ async function main() {
     return (
       outsiderScore === null &&
       scored.score === '1-2' &&
+      readAfterExpiry === null &&
+      statusAfterRead === 'active' &&
       closed === 1 &&
       closedAgain === 0 &&
       sent.length === 1 &&

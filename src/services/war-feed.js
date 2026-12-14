@@ -65,14 +65,23 @@ export async function postWarFeed({ guildId, guild, team, opponent, ended = fals
 export async function expireWars(client, { now = Date.now() } = {}) {
   let closed = 0;
   for (const war of listExpiredWars(now)) {
+    const guild = client?.guilds?.cache?.get(String(war.guild_id)) ?? null;
+    // A guild outside the cache is retried on the next sweep, so the result
+    // card is never lost.
+    if (!guild) continue;
+
     const team = getTeam(war.team_id);
     const opponent = getTeam(war.opponent_team_id);
+    if (!team) {
+      endWar(war.id, now);
+      closed += 1;
+      continue;
+    }
+
+    // Post first: a card that cannot be sent is retried before the war closes.
+    await postWarFeed({ guildId: war.guild_id, guild, team, opponent, ended: true, expired: true, score: war.score });
     endWar(war.id, now);
     closed += 1;
-
-    const guild = client?.guilds?.cache?.get(String(war.guild_id)) ?? null;
-    if (!guild || !team) continue;
-    await postWarFeed({ guildId: war.guild_id, guild, team, opponent, ended: true, expired: true, score: war.score });
   }
   if (closed > 0) log.info(`Closed ${closed} expired war(s).`);
   return closed;

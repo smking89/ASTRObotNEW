@@ -1,8 +1,9 @@
 import { ChannelType } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
-import { leaderboardBoard } from './leaderboard-service.js';
+import { listHistoryEntries } from '../db/repositories/history.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
+import { relativeTimestamp } from '../utils/format.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('competitions');
@@ -27,35 +28,31 @@ function competitionChannel(guildId, guild) {
 }
 
 /**
- * Draws the competition leaders card once per guild and edits it in place.
- * Competition wins come from the player stats the bot already records.
+ * Posts or refreshes the competitions card from the event results the bot
+ * already records. The card is a real feed, not an empty leaderboard: it lists
+ * the last five event winners with the time of each win.
  */
-export async function refreshCompetitionBoards(client, { limit = 10 } = {}) {
+export async function refreshCompetitionBoards(client, { limit = 5 } = {}) {
   let refreshed = 0;
   for (const guild of client?.guilds?.cache?.values?.() ?? []) {
     const channel = competitionChannel(guild.id, guild);
     if (!channel?.isTextBased?.()) continue;
 
     try {
-      const board = await leaderboardBoard({
-        guild,
-        guildId: guild.id,
-        metric: 'competition_wins',
-        limit,
-        title: 'Competition leaders',
-        eyebrow: 'ASTROBOT',
-      });
+      const entries = listHistoryEntries({ guildId: guild.id, categories: ['event'], limit });
+      const lines = entries.map(
+        (entry) => `• **${entry.title}** — ${entry.summary} (${relativeTimestamp(entry.occurredAt, 'R')})`,
+      );
+
       const payload = {
         embeds: [
           buildEmbed({
-            title: '🏆 Competition leaders',
+            title: '🏆 Competition results',
             color: COLORS.brand,
-            description: 'Most competition wins on this server. The card refreshes once a day.',
-            image: 'attachment://leaderboard.png',
+            description: lines.join('\n') || 'No competition results yet. Event winners appear here.',
             footer: COMPETITION_MARKER,
           }),
         ],
-        files: [board.attachment],
         allowedMentions: { parse: [] },
       };
 
@@ -67,7 +64,7 @@ export async function refreshCompetitionBoards(client, { limit = 10 } = {}) {
       else await channel.send(payload);
       refreshed += 1;
     } catch (error) {
-      log.warn(`competition board failed for ${guild.id}: ${error.message}`);
+      log.warn(`competition card failed for ${guild.id}: ${error.message}`);
     }
   }
   return refreshed;

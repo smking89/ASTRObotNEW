@@ -174,17 +174,15 @@ export function listExpiredWars(now = Date.now()) {
 }
 
 export function activeWarFor(teamId, now = Date.now()) {
-  const war =
+  // A war older than the limit is not active. This read never writes: the
+  // expiry sweep is the only place that closes a war and posts the result.
+  return (
     getDb()
-      .prepare("SELECT * FROM team_wars WHERE status = 'active' AND (team_id = ? OR opponent_team_id = ?)")
-      .get(teamId, teamId) ?? null;
-  if (!war) return null;
-
-  // A war older than the limit is over. Ending it here keeps a stale row from
-  // blocking the next war and needs no timer.
-  if (Number(war.started_at) + WAR_LENGTH_MS > now) return war;
-  endWar(war.id, now);
-  return null;
+      .prepare(
+        "SELECT * FROM team_wars WHERE status = 'active' AND started_at > ? AND (team_id = ? OR opponent_team_id = ?)",
+      )
+      .get(now - WAR_LENGTH_MS, teamId, teamId) ?? null
+  );
 }
 
 export function endWar(warId, now = Date.now()) {

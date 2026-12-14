@@ -9,6 +9,7 @@ import { expectedDeathPenalty, settleKill } from '../economy-service.js';
 import { awardXp } from '../progression-service.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../../db/repositories/players.js';
 import { isNpc } from './parser.js';
+import { scoreWarKill } from '../../db/repositories/teams.js';
 import { isStaffMember } from '../staff-service.js';
 import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
@@ -165,6 +166,9 @@ export class TelemetryRouter {
     } else if (victim?.userId && isNpc(event.killer?.name)) {
       recordPveDeath(event.guildId, victim.userId);
     }
+
+    // The war score follows the kill itself, not the killfeed display settings.
+    if (!event.npc) scoreWarKill(killer?.teamId, victim?.teamId);
 
     await dispatchKillfeed({ client: this.client, event, serverLabel: server.label, killerCoords });
 
