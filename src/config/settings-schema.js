@@ -367,6 +367,7 @@ export const CONFIG_SECTIONS = Object.freeze({
       channel('staff.panelChannelId', 'Application panel channel'),
       channel('staff.reviewChannelId', 'Review channel'),
       channel('channels.broadcasts', 'Broadcast channel'),
+      channel('channels.botLogs', 'Bot log channel', 'Restart, shutdown and deploy notes. Leave empty to use a channel named bot-logs.'),
       roleList('staff.recruiterRoleIds', 'Recruiter roles'),
       roleList('staff.coOwnerRoleIds', 'Co-Owner roles (server analytics and owner tools)'),
     ],

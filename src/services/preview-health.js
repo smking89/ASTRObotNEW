@@ -43,7 +43,7 @@ export function previewHealthIssues(messages, { guildId, channelId }) {
   }
 
   for (const entry of PREVIEW_PANELS) {
-    const post = messages.find((message) => footerOf(message).startsWith(`AstroBot preview · ${entry.type}`));
+    const post = messages.find((message) => footerStarts(footerOf(message), `AstroBot preview · ${entry.type}`));
     if (!post) {
       issues.push(`${entry.label}: no preview post.`);
       continue;
@@ -82,7 +82,7 @@ export async function checkPreviewHealth({ client, notify = true } = {}) {
       let autoFixed = 0;
 
       // Rebuilding the index is safe and always leaves a valid list of links.
-      const hasPost = messages.some((message) => footerOf(message).startsWith('AstroBot preview · '));
+      const hasPost = messages.some((message) => footerStarts(footerOf(message), 'AstroBot preview · '));
       if (hasPost && issues.some(isIndexIssue)) {
         try {
           await rebuildPreviewIndex(channel, guild.id);

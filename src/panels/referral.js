@@ -53,12 +53,10 @@ export default {
         { name: 'Invite reward', value: formatCoins(bonus), inline: true },
         { name: 'Redeemer reward', value: formatCoins(Math.floor(bonus / 2)), inline: true },
       ],
-      footer: 'Rewards are paid to your wallet · referrals panel',
     });
 
     embed.setColor(code ? CARD.accent : CARD.accent2);
     embed.setAuthor({ name });
-    embed.setFooter({ text: `Rewards are paid to your wallet · ${settings.economy.currency ?? 'coins'}` });
     embed.setImage('attachment://leaderboard.png');
 
     const controls = [

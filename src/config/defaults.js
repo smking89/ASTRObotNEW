@@ -35,6 +35,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     joins: null,
     raids: null,
     modLog: null,
+    // Restart, shutdown and deploy notes. Empty means a channel whose name
+    // matches bot-logs or dev-logs.
+    botLogs: null,
     staffApps: null,
     broadcasts: null,
     tickets: null,

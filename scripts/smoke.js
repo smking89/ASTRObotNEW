@@ -6154,6 +6154,22 @@ async function main() {
       },
     )?.id === 'logs' && pickBotLogChannel(noStaffGuild) === null,
   );
+  ok(
+    'a saved bot log channel wins over the channel name',
+    pickBotLogChannel(
+      {
+        id: 'logs',
+        channels: {
+          cache: new Collection([
+            ['staff', pickChannel('staff', 'staff-chat')],
+            ['logs', pickChannel('logs', 'bot-logs')],
+            ['quiet', pickChannel('quiet', 'staff-notes')],
+          ]),
+        },
+      },
+      { channels: { botLogs: 'quiet' } },
+    )?.id === 'quiet',
+  );
 
   const { buildEmbed: makeEmbed } = await import('../src/ui/embeds.js');
   const { getCopyright } = await import('../src/config/branding.js');

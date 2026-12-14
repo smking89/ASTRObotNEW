@@ -34,8 +34,24 @@ export function pickStaffChannel(guild, settingsOverride = undefined) {
 // A channel for bot notices, such as #bot-logs or #dev-logs.
 const BOT_LOG_NAME = /(^|[\s_-])(bot|dev|developer|debug)[\s_-]*logs?($|[\s_-])/i;
 
-/** The bot log channel. Restart, shutdown and deploy notes belong there. */
-export function pickBotLogChannel(guild) {
+/**
+ * The bot log channel. Restart, shutdown and deploy notes belong there.
+ * The saved setting wins; a channel named bot-logs is the default.
+ */
+export function pickBotLogChannel(guild, settingsOverride = undefined) {
+  let settings = settingsOverride;
+  if (settings === undefined) {
+    try {
+      settings = getGuildSettings(guild.id);
+    } catch {
+      // A guild without settings falls back to its channel names.
+    }
+  }
+  const configured = settings?.channels?.botLogs;
+  if (configured) {
+    const chosen = guild?.channels?.cache?.get?.(configured);
+    if (chosen?.isTextBased?.()) return chosen;
+  }
   return (
     [...(guild?.channels?.cache?.values?.() ?? [])].find(
       (channel) => channel?.isTextBased?.() && BOT_LOG_NAME.test(String(channel.name ?? '')),

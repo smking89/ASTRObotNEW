@@ -4,6 +4,7 @@ import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.j
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { button, customId, linkButton, row } from '../ui/components.js';
+import { decodeFooterNote, encodeFooterNote } from '../ui/embed-markers.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
 import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
@@ -21,37 +22,19 @@ export const ROLE_DAY_DEFAULT = 0;
 
 const DAY_MS = 86_400_000;
 
-// The card id rides in the footer as invisible characters, so the visible
-// footer stays one plain copyright line and the bot can still find its cards.
-const MARK_START = '\u2063';
-const MARK_ZERO = '\u200b';
-const MARK_ONE = '\u200c';
-
 /** Turns a kit id into invisible footer characters. */
 export function encodeVipItemId(id) {
-  const bits = [...String(id)]
-    .map((char) => char.charCodeAt(0).toString(2).padStart(8, '0'))
-    .join('');
-  return `${MARK_START}${[...bits].map((bit) => (bit === '1' ? MARK_ONE : MARK_ZERO)).join('')}${MARK_START}`;
+  return encodeFooterNote(id);
 }
 
 /**
- * The kit id inside a card footer. It does not name the brand, so a
- * white-label rename still finds the cards the bot posted before the rename.
- * Cards from an older version keep the plain `vip store · <id>` marker.
+ * The kit id inside a card footer, from the shared hidden marker. Cards from an
+ * older version keep the plain `vip store · <id>` marker.
  */
 export function vipItemIdFromFooter(text) {
-  const raw = String(text ?? '');
-  const hidden = raw.match(new RegExp(`${MARK_START}([${MARK_ZERO}${MARK_ONE}]+)${MARK_START}`));
-  if (hidden) {
-    const bits = [...hidden[1]].map((char) => (char === MARK_ONE ? '1' : '0')).join('');
-    let id = '';
-    for (let index = 0; index + 8 <= bits.length; index += 8) {
-      id += String.fromCharCode(Number.parseInt(bits.slice(index, index + 8), 2));
-    }
-    if (id) return id;
-  }
-  const legacy = raw.match(/vip store · ([A-Za-z0-9_-]+)/);
+  const id = decodeFooterNote(text);
+  if (id) return id;
+  const legacy = String(text ?? '').match(/vip store · ([A-Za-z0-9_-]+)/);
   return legacy ? legacy[1] : null;
 }
 
@@ -245,7 +228,7 @@ export function vipItemPayload({ guildId, item }) {
   });
   const footer = embed.data.footer ?? {};
   embed.setFooter({
-    text: `${footer.text ?? ''}${encodeVipItemId(item.id)}`,
+    text: `${footer.text ?? ''}${encodeFooterNote(item.id)}`,
     ...(footer.icon_url ? { iconURL: footer.icon_url } : {}),
   });
 
