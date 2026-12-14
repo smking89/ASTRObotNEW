@@ -1275,6 +1275,23 @@ async function main() {
       entitySpawnSucceeded('') === false,
   );
   ok(
+    'flip mirrors the sign and rotate turns it',
+    (() => {
+      const plain = buildEntitySignPlan({ text: 'HI', x: 0, y: 5, z: 0, yaw: 0, spacing: 2 });
+      const flipped = buildEntitySignPlan({ text: 'HI', x: 0, y: 5, z: 0, yaw: 0, spacing: 2, flip: true });
+      const turned = buildEntitySignPlan({ text: 'HI', x: 0, y: 5, z: 0, yaw: 0, spacing: 2, rotate: 90 });
+      const zs = turned.pixels.map((point) => point.z);
+      return (
+        flipped.flip === true &&
+        turned.rotate === 90 &&
+        flipped.pixels.every((point, index) => point.x === -plain.pixels[index].x && point.y === plain.pixels[index].y) &&
+        // A 90 degree turn puts the text along z instead of x.
+        turned.pixels.every((point) => point.x === 2) &&
+        Math.max(...zs) - Math.min(...zs) > 10
+      );
+    })(),
+  );
+  ok(
     'a spawned entity id is read from the console reply',
     parseSpawnedEntityId('server spawned woodbox_deployed[2494616] at (2000.00, 300.00, 2000.00)') === '2494616' &&
       parseSpawnedEntityId('Entity type not found') === null,

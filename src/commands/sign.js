@@ -42,6 +42,20 @@ export default {
     .addStringOption((option) =>
       option.setName('name').setDescription('Name for this sign, so you can remove it later (up to 20).').setRequired(false).setMaxLength(20),
     )
+    .addBooleanOption((option) => option.setName('flip').setDescription('Turn the text around, for a sign that reads from the far side.').setRequired(false))
+    .addStringOption((option) =>
+      option
+        .setName('rotate')
+        .setDescription('Turn the whole sign. Default 0.')
+        .setRequired(false)
+        .addChoices(
+          { name: '0°', value: '0' },
+          { name: '90°', value: '90' },
+          { name: '180°', value: '180' },
+          { name: '270°', value: '270' },
+        ),
+    )
+    .addBooleanOption((option) => option.setName('rebuild').setDescription('Spawn a saved sign again, for example after a restart.').setRequired(false))
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved sign and its entities by name.').setRequired(false))
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
   access: 'restricted',
@@ -69,6 +83,41 @@ export default {
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+    if (ctx.option('rebuild')) {
+      const name = ctx.option('name');
+      if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
+      const row = await takeEntitySign({ guildId: ctx.guildId, name });
+      if (!Array.isArray(row.pixels) || row.pixels.length === 0) {
+        await restoreEntitySign(row);
+        throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
+      }
+
+      const result = await spawnEntitySign({ connection, shortname: row.shortname, plan: { pixels: row.pixels } });
+      if (result.spawned === 0) {
+        await restoreEntitySign(row);
+        throw new ValidationError(`The server refused the sign${result.firstError ? `: ${result.firstError.slice(0, 200)}` : '.'}`);
+      }
+      await restoreEntitySign({ ...row, ids: result.ids, rebuiltAt: Date.now() });
+
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Sign rebuilt: ${row.name}`,
+            description: [
+              `${result.spawned} of ${row.pixels.length} dots back in the world.`,
+              result.failed ? `${result.failed} dot(s) failed${result.firstError ? `: \`${result.firstError.slice(0, 200)}\`` : ''}` : null,
+              `Position (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)}).`,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            color: COLORS.success,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     if (ctx.option('remove')) {
       const name = ctx.option('name');
@@ -117,6 +166,8 @@ export default {
       z: pose.position.z,
       yaw: pose.yaw ?? 0,
       spacing: Number(ctx.option('spacing')) || 3,
+      flip: Boolean(ctx.option('flip')),
+      rotate: Number(ctx.option('rotate')) || 0,
     });
 
     const result = await spawnEntitySign({ connection, shortname: pixel.shortname, plan });
@@ -132,6 +183,9 @@ export default {
         y: pose.position.y,
         z: pose.position.z,
         ids: result.ids,
+        pixels: plan.pixels,
+        flip: plan.flip,
+        rotate: plan.rotate,
       });
     }
 

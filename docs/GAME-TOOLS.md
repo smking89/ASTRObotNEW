@@ -105,7 +105,13 @@ word fits.
 - The sign is placed 2 m in front of the staff member, at their live position
   and facing angle. No coordinates are typed.
 - Limit: 140 entities per sign. Shorter text is safer for player frames.
-- Every sign is saved by name (default: the text). Use `name:` to choose one.
+- Direction: the text starts on your left when you face the sign. If a sign
+  reads the wrong way, add `flip:true` to turn the text around, or `rotate:`
+  (0, 90, 180, 270) to turn the whole sign. You do not type coordinates.
+- Every sign is saved by name (default: the text), with its dots. Use `name:` to
+  choose one.
+- `/sign rebuild:true name:…` puts a saved sign back after a restart, because a
+  restart clears spawned entities.
 - `/sign list:true` shows the saved signs, their text and their dot count.
 - `/sign remove:true name:…` removes the sign without a restart. The bot runs
   `entid kill <id>` for each saved dot, then drops the saved row. Dots that the

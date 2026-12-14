@@ -28,7 +28,7 @@ const round = (value) => Math.round(Number(value) * 100) / 100;
  * Turns text into entity points in front of the staff member.
  * The sign faces the player: columns run along the right vector and rows go up.
  */
-export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3 }) {
+export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip = false, rotate = 0 }) {
   const clean = String(text ?? '')
     .toUpperCase()
     .split('')
@@ -43,7 +43,8 @@ export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3 }) {
 
   const gap = Math.min(5, Math.max(1, Number(spacing) || 3));
   const columns = clean.length * GLYPH_WIDTH + Math.max(0, clean.length - 1) * LETTER_GAP;
-  const radians = ((Number(yaw) || 0) * Math.PI) / 180;
+  const turn = Number(rotate) || 0;
+  const radians = (((Number(yaw) || 0) + turn) * Math.PI) / 180;
   const right = { x: Math.cos(radians), z: -Math.sin(radians) };
   const forward = { x: Math.sin(radians), z: Math.cos(radians) };
 
@@ -56,11 +57,13 @@ export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3 }) {
       for (let col = 0; col < GLYPH_WIDTH; col += 1) {
         if (line[col] !== '#') continue;
         const gridCol = base + col - columns / 2 + 0.5;
+        // Flip turns the order around, for a sign that reads from the far side.
+        const side = flip ? -gridCol : gridCol;
         pixels.push({
           // 2 m in front of the player, so no pixel lands inside them.
-          x: round(Number(x) + right.x * gridCol * gap + forward.x * 2),
+          x: round(Number(x) + right.x * side * gap + forward.x * 2),
           y: round(Number(y) + 0.5 + row * gap),
-          z: round(Number(z) + right.z * gridCol * gap + forward.z * 2),
+          z: round(Number(z) + right.z * side * gap + forward.z * 2),
         });
       }
     }
@@ -71,7 +74,7 @@ export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3 }) {
       `That sign needs ${pixels.length} entities. The limit is ${MAX_SIGN_PIXELS}. Use shorter text, or a bigger spacing for a wider sign.`,
     );
   }
-  return { text: clean, spacing: gap, columns, rows: GLYPH_HEIGHT, pixels };
+  return { text: clean, spacing: gap, columns, rows: GLYPH_HEIGHT, flip: Boolean(flip), rotate: turn, pixels };
 }
 
 /** Spawns every pixel, four commands at a time. Returns the count and errors. */
@@ -157,7 +160,7 @@ function cleanSignName(value, fallback) {
 }
 
 /** Saves a sign record. A name that exists gets -2, -3, ... */
-export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, ids, now = () => Date.now() }) {
+export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, ids, pixels = [], flip = false, rotate = 0, now = () => Date.now() }) {
   if (!Array.isArray(ids) || ids.length === 0) throw new ValidationError('The sign has no saved entities.');
   return withStore(async () => {
     const data = await readEntitySigns();
@@ -177,6 +180,9 @@ export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, 
       y,
       z,
       ids,
+      pixels,
+      flip,
+      rotate,
       createdAt: now(),
     });
     await writeEntitySigns({ ...data, signs: rows });
