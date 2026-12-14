@@ -384,6 +384,25 @@ export async function createBoxBooth({
   return entry;
 }
 
+/** Renames the kit on every booth of this guild, so entry keeps giving a kit. */
+export async function renameBoothKit({ guildId, from, to }) {
+  const oldName = String(from ?? '').toLowerCase();
+  const state = await readBooths();
+  let changed = 0;
+  for (const booth of state.booths) {
+    if (String(booth.guildId) !== String(guildId)) continue;
+    const usesKit =
+      String(booth.kitName ?? '').toLowerCase() === oldName ||
+      (booth.actionType === 'kit' && String(booth.actionData ?? '').toLowerCase() === oldName);
+    if (!usesKit) continue;
+    if (booth.kitName) booth.kitName = to;
+    if (String(booth.actionData ?? '').toLowerCase() === oldName) booth.actionData = to;
+    changed += 1;
+  }
+  if (changed > 0) await writeBooths(state);
+  return changed;
+}
+
 export async function findBooth({ guildId, boothName }) {
   const name = String(boothName ?? '').toLowerCase();
   return (await readBooths()).booths.find((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name) ?? null;

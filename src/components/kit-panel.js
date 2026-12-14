@@ -4,7 +4,11 @@ import { customId, modal } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { bindMatches, DEFAULT_KIT_COMMAND, syncKitsFromServer } from '../services/kit-service.js';
+import { renameKitClaim } from '../db/repositories/kit-claims.js';
+import { renameBoothKit } from '../services/zones/box-booths.js';
+import { ZONE_FAILURE_PATTERN } from '../services/zones/zone-store.js';
+import { zoneReplyText } from '../services/zones/zone-queue.js';
+import { bindMatches, DEFAULT_KIT_COMMAND, renameKitInList, syncKitsFromServer } from '../services/kit-service.js';
 
 const findIndex = (kits, name) =>
   kits.findIndex((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase());
@@ -215,6 +219,55 @@ export default {
       const next = kits.map((entry, position) => (position === index ? { ...entry, roleId: null } : entry));
       patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
       return ctx.panel('kit-panel', { kit: kits[index].name, notice: 'Role cleared. Everyone may claim this kit.' });
+    }
+
+    if (action === 'rename') {
+      const index = requireIndex();
+      const kit = kits[index];
+      if (!ctx.isModal) {
+        return ctx.modal(
+          modal({
+            id: customId('kit', 'rename', kit.name),
+            title: `Rename ${kit.name}`.slice(0, 45),
+            fields: [
+              {
+                id: 'name',
+                label: 'New kit name (changes the game kit too)',
+                value: kit.name,
+                required: true,
+                maxLength: 40,
+              },
+            ],
+          }),
+        );
+      }
+
+      const result = renameKitInList(kits, kit.name, ctx.option('name'));
+      if (!result.changed) {
+        return ctx.panel('kit-panel', { kit: kit.name, notice: 'The name did not change.' });
+      }
+      const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now. The name must change in the game too.');
+
+      // The game keeps the kit contents. Only the name changes, on both sides.
+      const reply = await connection.request(`kit edit "${kit.name}" changename "${result.name}"`, 8000).catch((error) => {
+        throw new ValidationError(`The server did not rename the kit: ${error.message}`);
+      });
+      const text = zoneReplyText(reply);
+      // The kit plugin says "does not exist" when the game has no such kit.
+      if (text && (/does not exist|cannot/i.test(text) || ZONE_FAILURE_PATTERN.test(text))) {
+        throw new ValidationError(`The server did not rename the kit: ${text.slice(0, 200)}`);
+      }
+
+      patchGuildSetting(ctx.guildId, 'misc.kits', result.kits, { actorId: ctx.userId });
+      renameKitClaim({ guildId: ctx.guildId, from: kit.name, to: result.name });
+      const booths = await renameBoothKit({ guildId: ctx.guildId, from: kit.name, to: result.name });
+      return ctx.panel('kit-panel', {
+        kit: result.name,
+        notice: `Kit **${kit.name}** is now **${result.name}** in the game and here.${
+          booths ? ` ${booths} booth(s) now give the new name.` : ''
+        } Claim times and cooldowns are kept.`,
+      });
     }
 
     if (action === 'remove') {

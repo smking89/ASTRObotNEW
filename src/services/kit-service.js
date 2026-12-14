@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { env } from '../config/env.js';
 import { runtime } from '../core/runtime.js';
 import { transaction } from '../db/index.js';
 import { getLinkByGamertag } from '../db/repositories/links.js';
@@ -6,6 +9,7 @@ import { claimRewardDeliveryKey, hasRewardDeliveryKey, releaseRewardDeliveryKey 
 import { addItem, consumeItem } from '../db/repositories/inventory.js';
 import { balances, credit, debit } from './economy-service.js';
 import { createLogger } from '../core/logger.js';
+import { ValidationError } from '../core/errors.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { sendLogged } from './delivery-log.js';
 import { partnerKitExpired, partnerKitRemainingMinutes } from './partner-board.js';
@@ -117,6 +121,32 @@ export function kitCooldownMs(kit) {
   return Math.max(0, Number(kit?.cooldownMinutes) || 0) * 60_000;
 }
 
+/**
+ * Returns the kit list with one kit renamed. The game name and the AstroBot
+ * name must stay the same, so a clash or a bad name is refused here.
+ */
+export function renameKitInList(kits, from, to) {
+  const oldName = String(from ?? '').trim();
+  const newName = String(to ?? '')
+    .replaceAll('"', '')
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  if (!newName) throw new ValidationError('Type the new kit name.');
+  if (newName.length < 2) throw new ValidationError('A kit name needs at least 2 characters.');
+  const index = kits.findIndex((kit) => String(kit.name).toLowerCase() === oldName.toLowerCase());
+  if (index === -1) throw new ValidationError(`Kit **${oldName}** is not registered.`);
+  if (newName.toLowerCase() === oldName.toLowerCase()) return { kits, name: oldName, changed: false };
+  if (kits.some((kit, position) => position !== index && String(kit.name).toLowerCase() === newName.toLowerCase())) {
+    throw new ValidationError(`A kit named **${newName}** already exists.`);
+  }
+  return {
+    kits: kits.map((kit, position) => (position === index ? { ...kit, name: newName } : kit)),
+    name: newName,
+    changed: true,
+  };
+}
+
 /** "25 min" or "2 h 5 min". Rounds up, so a short wait never reads as 0. */
 export function kitCooldownText(ms) {
   const minutes = Math.max(1, Math.ceil(Number(ms) / 60_000));
@@ -170,21 +200,55 @@ export function serverCooldownMs(kit) {
   return Math.max(0, Number(kit?.serverCooldownMinutes) || 0) * 60_000;
 }
 
-// One timer per guild and kit: the whole server waits after any claim. The map
-// is in memory, so a bot restart clears a shared wait.
+// One timer per guild and kit: the whole server waits after any claim. Times
+// are saved, so a bot restart does not clear a shared wait.
 const serverClaims = new Map();
+let serverClaimsLoaded = false;
+const KIT_COOLDOWN_KEEP_MS = 30 * 24 * 60 * 60_000;
+
+function cooldownsFile() {
+  if (process.env.KIT_COOLDOWNS_FILE) return path.resolve(process.env.KIT_COOLDOWNS_FILE);
+  return path.join(path.dirname(path.resolve(env.databasePath)), 'kit-cooldowns.json');
+}
+
+/** Reads the saved shared wait once. Old rows are dropped. */
+export function loadServerClaims() {
+  if (serverClaimsLoaded) return serverClaims;
+  serverClaimsLoaded = true;
+  try {
+    const rows = JSON.parse(fs.readFileSync(cooldownsFile(), 'utf8'))?.claims ?? {};
+    const cutoff = Date.now() - KIT_COOLDOWN_KEEP_MS;
+    for (const [key, at] of Object.entries(rows)) {
+      if (Number(at) > cutoff) serverClaims.set(key, Number(at));
+    }
+  } catch {
+    // No file yet: no saved wait.
+  }
+  return serverClaims;
+}
+
+function saveServerClaims() {
+  try {
+    fs.writeFileSync(cooldownsFile(), JSON.stringify({ claims: Object.fromEntries(serverClaims) }));
+  } catch (error) {
+    log.warn('Could not save kit cooldowns', error);
+  }
+}
 
 /** Shared wait left for this kit, in milliseconds. */
 export function serverCooldownLeft(guildId, kit, windowMs = serverCooldownMs(kit), now = Date.now()) {
   if (!windowMs || windowMs <= 0) return 0;
+  loadServerClaims();
   const key = `${guildId}:${String(kit?.name ?? kit ?? '').toLowerCase()}`;
   const at = Number(serverClaims.get(key) ?? 0);
   return at ? Math.max(0, windowMs - (now - at)) : 0;
 }
 
-/** Starts the shared wait for this kit. */
+/** Starts the shared wait for this kit and saves it. */
 export function markServerClaim(guildId, kit, now = Date.now()) {
+  loadServerClaims();
   serverClaims.set(`${guildId}:${String(kit?.name ?? kit ?? '').toLowerCase()}`, now);
+  saveServerClaims();
 }
 
 /** Same player, same kit, at most once every 10 seconds. */

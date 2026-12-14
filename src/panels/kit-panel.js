@@ -138,6 +138,7 @@ export default {
               }),
             ),
             row(
+              button({ id: customId('kit', 'rename', selected.name), label: 'Rename kit', emoji: '✏️' }),
               button({
                 id: customId('kit', 'roleclear', selected.name),
                 label: 'Clear role',

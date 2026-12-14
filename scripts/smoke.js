@@ -229,6 +229,7 @@ import {
   findKitByBind,
   kitCooldownMs,
   markServerClaim,
+  renameKitInList,
   serverCooldownLeft,
   serverCooldownMs,
   kitCooldownText,
@@ -309,6 +310,8 @@ import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../
  * parsing, protection windows, every game engine and every panel render.
  */
 initDatabase({ path: ':memory:' });
+// Keep the smoke run out of the live kit cooldown file.
+process.env.KIT_COOLDOWNS_FILE = pathJoin(tmpdir(), `astro-kit-cooldowns-smoke-${process.pid}.json`);
 
 const GUILD = '100000000000000001';
 const ALICE = '200000000000000001';
@@ -1142,6 +1145,44 @@ async function main() {
       return (
         serverCooldownLeft('smoke-shared', kit, serverCooldownMs(kit), 1_000) === 1_800_000 &&
         serverCooldownLeft('smoke-shared', kit, serverCooldownMs(kit), 1_801_000) === 0
+      );
+    })(),
+  );
+  ok(
+    'server cooldown is saved to disk and read back',
+    (() => {
+      const kit = { name: 'Saved', serverCooldownMinutes: 15 };
+      markServerClaim('smoke-saved', kit, 2_000_000);
+      const rows = JSON.parse(fs.readFileSync(process.env.KIT_COOLDOWNS_FILE, 'utf8'))?.claims ?? {};
+      return Number(rows['smoke-saved:saved']) === 2_000_000;
+    })(),
+  );
+  ok(
+    'kit rename keeps fields and refuses a name in use',
+    (() => {
+      const kits = [
+        { name: 'vipkit', price: 100, roleId: 'r1', bind: '!vip' },
+        { name: 'freekit', price: 0 },
+      ];
+      const renamed = renameKitInList(kits, 'VIPKIT', 'Vip Kit');
+      const clash = (() => {
+        try {
+          renameKitInList(kits, 'vipkit', 'freekit');
+          return false;
+        } catch {
+          return true;
+        }
+      })();
+      const same = renameKitInList(kits, 'vipkit', ' vipkit ');
+      return (
+        renamed.name === 'Vip Kit' &&
+        renamed.changed === true &&
+        renamed.kits[0].price === 100 &&
+        renamed.kits[0].roleId === 'r1' &&
+        renamed.kits[1].name === 'freekit' &&
+        kits[0].name === 'vipkit' &&
+        clash &&
+        same.changed === false
       );
     })(),
   );

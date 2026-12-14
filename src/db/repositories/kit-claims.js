@@ -12,6 +12,17 @@ export function getKitClaim(guildId, userId, kitKey) {
   );
 }
 
+/** A renamed kit keeps its claim times, so a rename cannot reset a cooldown. */
+export function renameKitClaim({ guildId, from, to }) {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO kit_claims (guild_id, user_id, kit_key, last_claimed_at)
+     SELECT guild_id, user_id, ?, last_claimed_at FROM kit_claims WHERE guild_id = ? AND kit_key = ?
+     ON CONFLICT(guild_id, user_id, kit_key) DO UPDATE SET last_claimed_at = MAX(last_claimed_at, excluded.last_claimed_at)`,
+  ).run(keyOf(to), String(guildId), keyOf(from));
+  db.prepare('DELETE FROM kit_claims WHERE guild_id = ? AND kit_key = ?').run(String(guildId), keyOf(from));
+}
+
 export function recordKitClaim({ guildId, userId, kitKey, at = Date.now() }) {
   getDb()
     .prepare(
