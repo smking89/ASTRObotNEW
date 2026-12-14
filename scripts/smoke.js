@@ -95,6 +95,14 @@ import {
   boothsFilePath,
 } from '../src/services/zones/box-booths.js';
 import { boothDirectionOffset } from '../src/services/zones/box-booths.js';
+import {
+  buildOrpStateCommands,
+  buildOrpZoneCommands,
+  isOrpTrigger,
+  nextOrpState,
+  orpConfig,
+  orpSpacingError,
+} from '../src/services/orp-zones.js';
 import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
 import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
 import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
@@ -7021,6 +7029,67 @@ async function main() {
     panelIsCurrent({ found: true, hasButtons: true, stale: false }, false) === true &&
       panelIsCurrent({ found: true, hasButtons: true, stale: false }, true) === false,
     'refresh truth table failed',
+  );
+
+  ok(
+    'ORP dome moves online, pending, protected and then expires',
+    (() => {
+      const at = 1_000_000_000_000;
+      const fresh = nextOrpState({ state: 'online' }, { now: at, membersOnline: 0, activationMinutes: 15, expiresHours: 24 });
+      const back = nextOrpState({ state: 'protected', offlineSince: at - 3_600_000 }, { now: at, membersOnline: 1 });
+      const waiting = nextOrpState(
+        { state: 'pending', offlineSince: at - 5 * 60_000 },
+        { now: at, membersOnline: 0, activationMinutes: 15, expiresHours: 24 },
+      );
+      const ready = nextOrpState(
+        { state: 'pending', offlineSince: at - 16 * 60_000 },
+        { now: at, membersOnline: 0, activationMinutes: 15, expiresHours: 24 },
+      );
+      const gone = nextOrpState(
+        { state: 'protected', offlineSince: at - 25 * 3_600_000 },
+        { now: at, membersOnline: 0, activationMinutes: 15, expiresHours: 24 },
+      );
+      return (
+        fresh.state === 'pending' &&
+        fresh.offlineSince === at &&
+        back.state === 'online' &&
+        back.offlineSince === null &&
+        waiting.state === 'pending' &&
+        ready.state === 'protected' &&
+        gone.expired === true
+      );
+    })(),
+    'ORP state machine failed',
+  );
+  ok(
+    'ORP zone commands carry colour, damage and size',
+    (() => {
+      const config = { npcDamage: false, radiation: 0, buildingDamage: false };
+      const create = buildOrpZoneCommands({ zoneName: 'orp_1', x: 1, y: 2, z: 3, radius: 30, config });
+      const online = buildOrpStateCommands({ zoneName: 'orp_1', state: 'online', config });
+      const guarded = buildOrpStateCommands({ zoneName: 'orp_1', state: 'protected', config });
+      return (
+        create[0].includes('Sphere 30 0 0 0 1 0') &&
+        online.some((line) => line.includes('allowbuildingdamage 1')) &&
+        guarded.some((line) => line.includes('allowbuildingdamage 0')) &&
+        guarded.some((line) => line.includes('color'))
+      );
+    })(),
+    'ORP command plan failed',
+  );
+  ok(
+    'ORP refuses a dome inside the spacing rule',
+    orpSpacingError({ zones: [{ x: 0, z: 0, radius: 30, name: 'one' }], x: 10, z: 0, radius: 30, minDistance: 10 }) !== null &&
+      orpSpacingError({ zones: [{ x: 0, z: 0, radius: 10, name: 'one' }], x: 200, z: 0, radius: 10, minDistance: 10 }) === null,
+    'ORP spacing failed',
+  );
+  ok(
+    'ORP chat trigger takes only the set phrases',
+    isOrpTrigger('!orp') &&
+      isOrpTrigger('Can I Build Around Here?') &&
+      !isOrpTrigger('i need scrap') &&
+      orpConfig({ orpZone: { enabled: true, radius: 500 } }).radius === 100,
+    'ORP trigger failed',
   );
 
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });

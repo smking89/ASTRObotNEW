@@ -344,6 +344,19 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
       '🌐 **{server}** · **{killer}** [{killer_clan}] {verb} **{victim}** [{victim_clan}] · {distance}m · Grid {grid}',
   },
 
+  // Offline raid protection domes. A player makes one dome at their base; the
+  // bot follows each tracked member's online state and moves the dome on.
+  orpZone: {
+    enabled: false,
+    radius: 30,
+    minDistance: 10,
+    activationMinutes: 15,
+    expiresHours: 24,
+    npcDamage: false,
+    buildingDamage: false,
+    radiation: 0,
+  },
+
   orp: {
     zorpEnabled: true,
     zorpDamageReduction: 75,

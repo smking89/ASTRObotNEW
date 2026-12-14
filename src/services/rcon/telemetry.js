@@ -22,6 +22,7 @@ import { claimKitFromChat } from '../kit-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
 import { parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
+import { handleOrpChat } from '../orp-zones.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 
 const log = createLogger('telemetry');
@@ -457,6 +458,19 @@ export class TelemetryRouter {
       client: this.client,
       connection: this.rconManager.connectionFor(event.guildId),
     }).catch((error) => log.warn('Chat link check failed', error));
+
+    // In-game ORP trigger: `!orp` or the quick-chat phrase makes the dome.
+    await handleOrpChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+    })
+      .then((result) => {
+        if (result?.zone) log.info(`ORP dome from chat for ${event.player?.name}: ${result.zone.name}.`);
+        else if (result?.error && result.error !== 'no link') log.debug(`ORP chat trigger: ${result.error}`);
+      })
+      .catch((error) => log.warn('ORP chat trigger failed', error));
 
     // A kit bind is a chat word an owner set on a kit, for example `!starter`.
     await claimKitFromChat({

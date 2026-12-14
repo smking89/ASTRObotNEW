@@ -5,6 +5,7 @@ import { startScheduler } from './scheduler-service.js';
 import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
 import { startBoothWatch } from './booth-watch.js';
+import { runOrpCycle } from './orp-zones.js';
 import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
 import { startQueueWatchdog } from './queue-watchdog.js';
@@ -433,6 +434,14 @@ export function startJobs(client) {
     runAutoBounties({ client, rconManager }).catch((error) => log.warn('Auto bounty failed', error));
   }, 60_000);
   bountyLoop.unref?.();
+
+  // ORP domes: one pass a minute moves each dome online -> pending -> protected
+  // and deletes a dome that stayed offline past its limit.
+  const orpLoop = setInterval(() => {
+    runOrpCycle({ rconManager }).catch((error) => log.warn('ORP check failed', error));
+  }, 60_000);
+  orpLoop.unref?.();
+  log.info('ORP checks every 60s.');
 
   // Neon sign expiration: player signs clean themselves up so the map does not
   // fill with zone dots. 0 disables player expiry, handled by the stored value.
