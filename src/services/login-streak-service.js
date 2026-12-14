@@ -293,11 +293,20 @@ async function deliverMilestoneParts({ guildId, userId, milestone, member, deliv
  * claimed first, so a repeated sweep cannot pay twice. A failed part is kept
  * on the row and paid by the retry sweep.
  */
-export async function grantLoginStreakRewards({ guildId, userId, member = null, now = Date.now(), config = null }) {
+export async function grantLoginStreakRewards({
+  guildId,
+  userId,
+  member = null,
+  now = Date.now(),
+  config = null,
+  state: knownState = null,
+}) {
   const active = config ?? loginStreakConfig(getGuildSettings(guildId));
   if (!active.enabled) return { granted: [], state: null };
 
-  const state = loginStreakState(guildId, userId, { now, config: active });
+  // The sweep already read this state; a second read would scan the sessions
+  // table again for the same answer.
+  const state = knownState ?? loginStreakState(guildId, userId, { now, config: active });
   if (!state.countedToday || !state.streakStart) return { granted: [], state };
 
   const granted = [];
@@ -595,7 +604,7 @@ export async function runLoginStreakSweep(client, { now = Date.now() } = {}) {
       if (!config.milestones.some((entry) => state.streak >= entry.days)) continue;
 
       const member = await guild.members.fetch(row.user_id).catch(() => null);
-      const result = await grantLoginStreakRewards({ guildId: guild.id, userId: row.user_id, member, now, config });
+      const result = await grantLoginStreakRewards({ guildId: guild.id, userId: row.user_id, member, now, config, state });
       if (result.granted.length) results.push({ guildId: guild.id, userId: row.user_id, granted: result.granted });
     }
   }

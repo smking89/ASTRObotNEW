@@ -2464,6 +2464,41 @@ async function main() {
     );
   });
 
+  await okAsync('team panel refuses a second war for the same team', async () => {
+    const { createTeam, createWar, activeWarFor } = await import('../src/db/repositories/teams.js');
+    const panel = (await import('../src/components/team-panel.js')).default;
+    const guildId = `${GUILD}5`;
+    const leaderId = `${GUILD}6`;
+    const team = createTeam({ guildId, name: 'Astro Wolves', tag: 'AW', ownerId: leaderId });
+    const rival = createTeam({ guildId, name: 'Rust Raiders', tag: 'RR', ownerId: `${GUILD}4` });
+    createWar({ guildId, teamId: team.id, opponentTeamId: rival.id });
+
+    const ctx = {
+      args: ['war'],
+      guildId,
+      userId: leaderId,
+      guild: { id: guildId, channels: { cache: new Map() } },
+      isModal: true,
+      option: (name) => (name === 'opponent' ? 'RR' : null),
+      modal: () => {
+        throw new Error('the war modal must not open for a second war');
+      },
+      panel: async () => {
+        throw new Error('a second war must not be declared');
+      },
+    };
+
+    let refused = null;
+    try {
+      await panel.execute(ctx);
+    } catch (error) {
+      refused = error;
+    }
+
+    const wars = activeWarFor(team.id);
+    return refused instanceof ValidationError && /already at war/i.test(refused.message) && Boolean(wars);
+  });
+
   ok('closed ticket list filters by owner before the limit', () => {
     const guildId = `${GUILD}8`;
     for (let index = 0; index < 20; index += 1) {
