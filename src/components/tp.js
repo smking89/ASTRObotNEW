@@ -75,7 +75,7 @@ export default {
       const notice = result.savedGrid
         ? `Grid saved from **${boothName}**: X offset ${result.savedGrid.x}, Z offset ${result.savedGrid.z}. The box did not move. Later snaps follow this line.`
         : result.needsConfirm
-          ? `This box is **${jump.toFixed(1)} m** off the saved line. Press **Snap anyway** to move it that far, or **Use this booth as grid** if the box is already correct for this room.`
+          ? `This box is **${jump.toFixed(1)} m** off the saved line. Press **Snap anyway** to move it that far, **Center box on me** to put it at your feet, or **Use this booth as grid** if the box is already correct for this room.`
           : result.moved
             ? `Snapped to the 3 m grid: **(${booth.x}, ${booth.y}, ${booth.z})**. The box moved **${jump.toFixed(1)} m**.`
             : `**${booth.name}** is already on the 3 m grid.`;
@@ -89,7 +89,7 @@ export default {
       return ctx.update(
         boothView({
           booth: await findBooth({ guildId: ctx.guildId, boothName }),
-          notice: `Grid saved from **${boothName}**: X offset ${offset.x}, Z offset ${offset.z}. This box did not move. To centre this box, stand in the middle of the room and press **Move booth here**. **Snap to 3 m grid** follows this line for every booth.`,
+          notice: `Grid saved from **${boothName}**: X offset ${offset.x}, Z offset ${offset.z}. This box did not move. To centre this box, stand in the middle of the room and press **Center box on me**. **Snap to 3 m grid** follows this line for every booth.`,
         }),
       );
     }

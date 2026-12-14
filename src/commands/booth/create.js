@@ -112,7 +112,7 @@ export default {
           }),
           button({
             id: customId('tp', 'booth-move', booth.name),
-            label: 'Move booth here',
+            label: 'Center box on me',
             emoji: '📦',
           }),
           button({

@@ -68,13 +68,11 @@ export async function playerPose({ connection, gamertag, serverId = null, positi
  * Live position of the linked gamertag: `playerlist` first, then the tracked
  * point, then `server.printpos`. Returns the source so replies can show it.
  */
-export async function positionForUser({ guildId, userId, connection, withYaw = false }) {
-  const link = getLink(guildId, userId);
-  if (!link?.gamertag) throw new ValidationError('Link your console account with `/link` first.');
-
+/** Live position of one gamertag, read from the online list or the server. */
+export async function positionForGamertag({ guildId, connection, gamertag, who = null, withYaw = false }) {
   const players = await fetchOnlinePlayers(connection);
-  const match = findOnlinePlayer(players, link.gamertag);
-  if (!match) throw new ValidationError(`**${link.gamertag}** is not online. Join the server first.`);
+  const match = findOnlinePlayer(players, gamertag);
+  if (!match) throw new ValidationError(`**${gamertag}** is not online. Join the server first.`);
 
   // The poller may have a fresh point when `playerlist` carried no `posi`.
   const cached = match.position ? null : trackedPosition(guildId, match.name);
@@ -85,9 +83,27 @@ export async function positionForUser({ guildId, userId, connection, withYaw = f
   const pose = await playerPose({ connection, gamertag: match.name, serverId: match.serverId, position: known, withYaw });
   if (!pose.position) {
     log.warn(`No position for ${match.name} from playerlist, cache or server.printpos`);
-    throw new ValidationError('The server did not report your position. Stand still for a moment and try again, or give x, y and z.');
+    throw new ValidationError(
+      who === 'you'
+        ? 'The server did not report your position. Stand still for a moment and try again.'
+        : `The server did not report **${match.name}**'s position. Ask them to stand still, then try again.`,
+    );
   }
 
   const source = match.position ? 'playerlist' : cached ? 'tracked position' : 'server.printpos';
   return { position: pose.position, gamertag: match.name, yaw: pose.yaw, source };
+}
+
+/** Live position of another linked member, such as a spawn target. */
+export async function positionForLinkedUser({ guildId, connection, userId, withYaw = false }) {
+  const link = getLink(guildId, userId);
+  if (!link?.gamertag) throw new ValidationError('That member has no linked console account. Ask them to use `/link` first.');
+  return positionForGamertag({ guildId, connection, gamertag: link.gamertag, withYaw });
+}
+
+/** Live position of the linked gamertag for this member. */
+export async function positionForUser({ guildId, userId, connection, withYaw = false }) {
+  const link = getLink(guildId, userId);
+  if (!link?.gamertag) throw new ValidationError('Link your console account with `/link` first.');
+  return positionForGamertag({ guildId, connection, gamertag: link.gamertag, who: 'you', withYaw });
 }

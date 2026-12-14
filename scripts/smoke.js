@@ -28,7 +28,7 @@ import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/ser
 import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-broadcast.js';
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_ENTITIES } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
-import { everyMinutes, spawnAmount } from '../src/services/spawn-points.js';
+import { everyMinutes, spawnAmount, spawnEntityAtStaff } from '../src/services/spawn-points.js';
 import {
   buildEntitySignPlan,
   buildSignEditPlan,
@@ -1481,9 +1481,56 @@ async function main() {
     // A pick must keep the other choices: amount on the entity, entity on amount.
     const picked = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: { entity: 'bear', amount: 5 } });
     const pickedIds = picked.components.flatMap((element) => element.components).map((part) => part.data?.custom_id ?? '');
-    if (!pickedIds.some((id) => id.endsWith('spawn:category:npc:5'))) throw new Error('category pick lost the amount');
-    if (!pickedIds.some((id) => id.endsWith('spawn:entity:npc:5'))) throw new Error('entity pick lost the amount');
-    if (!pickedIds.some((id) => id.endsWith('spawn:amount:npc:5:bear'))) throw new Error('amount pick lost the entity');
+    if (!pickedIds.some((id) => id.endsWith('spawn:category:npc:5:none:me'))) throw new Error('category pick lost the amount');
+    if (!pickedIds.some((id) => id.endsWith('spawn:entity:npc:5:none:me'))) throw new Error('entity pick lost the amount');
+    if (!pickedIds.some((id) => id.endsWith('spawn:amount:npc:5:bear:me'))) throw new Error('amount pick lost the entity');
+  });
+
+  await okAsync('spawn panel can pick a linked member as the target', async () => {
+    upsertLink({ guildId: 'smoke-spawn', userId: '200000000000000009', platform: 'xbox', gamertag: 'TargetPlayer' });
+    const panel = (await import('../src/panels/spawn.js')).default;
+    const view = await panel.render({ ctx: { guildId: 'smoke-spawn' }, params: { entity: 'bear' } });
+    const parts = view.components.flatMap((element) => element.components);
+    const target = parts.find((part) => part.data?.custom_id?.includes('spawn:target'));
+    if (!target) throw new Error('no target select for a linked member');
+    const values = target.options.map((option) => option.data.value);
+    if (!values.includes('200000000000000009')) throw new Error(`target list missing: ${values.join(',')}`);
+    const picked = await panel.render({
+      ctx: { guildId: 'smoke-spawn' },
+      params: { entity: 'bear', target: '200000000000000009' },
+    });
+    const ids = picked.components.flatMap((element) => element.components).map((part) => part.data?.custom_id ?? '');
+    if (!ids.some((id) => id.endsWith('spawn:go:npc:1:bear:200000000000000009'))) {
+      throw new Error('the target is lost from the spawn button');
+    }
+  });
+
+  await okAsync('spawn uses the linked target position', async () => {
+    const target = '200000000000000010';
+    upsertLink({ guildId: 'smoke-spawn2', userId: target, platform: 'xbox', gamertag: 'TargetPlayer2' });
+    const sent = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        sent.push(command);
+        if (command === 'playerlist') return JSON.stringify([{ displayname: 'TargetPlayer2', posi: '(111,22,333)' }]);
+        return 'server spawned bear[1] at (111.00, 22.00, 333.00)';
+      },
+    };
+    const result = await spawnEntityAtStaff({
+      guildId: 'smoke-spawn2',
+      userId: '200000000000000011',
+      connection: fake,
+      shortname: 'bear',
+      amount: 1,
+      targetUserId: target,
+    });
+    if (result.spawned !== 1 || result.pose.position.x !== 111 || result.pose.gamertag !== 'TargetPlayer2') {
+      throw new Error(`target spawn used ${JSON.stringify(result.pose)}`);
+    }
+    if (!sent.some((command) => command.includes('entity.spawn bear 111,22,333'))) {
+      throw new Error(`spawn command used the wrong point: ${sent.join(' | ')}`);
+    }
   });
 
   await okAsync('spawn panel switches entity list when the category changes', async () => {

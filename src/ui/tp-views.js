@@ -140,10 +140,10 @@ export function boothView({ booth, notice = null } = {}) {
     '**Forward, Back, Left and Right** move the box 0.5 m the way it faces.',
     'The buttons below move the box 0.1 m or turn it 5° per press.',
     '**Snap to 3 m grid** puts the box centre on the nearest grid line on X and Z. A jump over 0.75 m usually means the line is wrong for this room.',
-    '**Use this booth as grid** only saves the line through this box. It does not move the box. To centre the box, stand in the middle of the room and press **Move booth here**. Then press **Use this booth as grid** so later booths follow the same line.',
+    '**Use this booth as grid** only saves the line through this box. It does not move the box. To centre the box, stand in the middle of the room and press **Center box on me**. Then press **Use this booth as grid** so later booths follow the same line.',
     '**Gather POS here** sets where players arrive.',
     '**Return box here** puts a box at your feet that sends players back to the booth.',
-    '**Move booth here** puts the booth box where you stand now. The return box stays where it is.',
+    '**Center box on me** puts the booth box exactly where you stand now. The return box stays where it is.',
     '**Messages** changes the enter text, the leave text, the colour and the size.',
   );
 
@@ -160,7 +160,7 @@ export function boothView({ booth, notice = null } = {}) {
           row(
             button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
             button({ id: customId('tp', 'booth-back', booth.name), label: 'Return box here', emoji: '🔁', style: ButtonStyle.Primary }),
-            button({ id: customId('tp', 'booth-move', booth.name), label: 'Move booth here', emoji: '📦' }),
+            button({ id: customId('tp', 'booth-move', booth.name), label: 'Center box on me', emoji: '📦' }),
             button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: '💬' }),
             button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
           ),

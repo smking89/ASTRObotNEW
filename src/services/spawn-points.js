@@ -5,7 +5,7 @@ import { ValidationError } from '../core/errors.js';
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity } from '../config/entities.js';
 import { createJsonStore } from './zones/zone-store.js';
 import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
-import { positionForUser } from './player-pose.js';
+import { positionForLinkedUser, positionForUser } from './player-pose.js';
 
 const log = createLogger('spawn-points');
 
@@ -129,13 +129,16 @@ export async function listSpawnPoints({ guildId }) {
  * Spawns one entity type at the linked player's live position. The caller gives
  * the amount; the console reply is returned so a refusal stays visible.
  */
-export async function spawnEntityAtStaff({ guildId, userId, connection, shortname, amount = 1 }) {
+export async function spawnEntityAtStaff({ guildId, userId, connection, shortname, amount = 1, targetUserId = null }) {
   const entity = findSpawnEntity(shortname);
   if (!entity) throw new ValidationError('Pick an entity from the list.');
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-  // No coordinates are typed: the bot reads the staff member's live position.
-  const pose = await positionForUser({ guildId, userId, connection });
+  // No coordinates are typed: the bot reads the staff member's live position,
+  // or the live position of the linked member staff picked.
+  const pose = targetUserId
+    ? await positionForLinkedUser({ guildId, connection, userId: targetUserId })
+    : await positionForUser({ guildId, userId, connection });
   const command = buildEntitySpawnCommand({ shortname: entity.shortname, ...pose.position });
   const runs = spawnAmount(amount);
 

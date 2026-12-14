@@ -14,25 +14,30 @@ export default {
   id: 'spawn',
   access: 'restricted',
   async execute(ctx) {
-    const [action, category = 'npc', amountArg = '1', entityArg = 'none'] = ctx.args;
+    // Every custom id is (action, category, amount, entity, target).
+    const [action, category = 'npc', amountArg = '1', entityArg = 'none', targetArg = 'me'] = ctx.args;
     const amount = clampAmount(amountArg);
-
-    if (action === 'category') return ctx.panel('spawn', { category: ctx.values?.[0] ?? category, amount });
-    if (action === 'entity') {
-      return ctx.panel('spawn', { category, entity: ctx.values?.[0] ?? null, amount });
-    }
-    if (action === 'amount') return ctx.panel('spawn', { category, entity: entityArg, amount: clampAmount(ctx.values?.[0]) });
-    if (action === 'refresh') {
-      return ctx.panel('spawn', { category, amount, entity: entityArg === 'none' ? null : entityArg });
-    }
-
+    const target = targetArg && targetArg !== 'me' ? String(targetArg) : null;
     const entity = findSpawnEntity(entityArg);
+    const keep = {
+      category,
+      amount,
+      entity: entity?.shortname ?? null,
+      target,
+    };
+
+    if (action === 'category') return ctx.panel('spawn', { ...keep, category: ctx.values?.[0] ?? category });
+    if (action === 'entity') return ctx.panel('spawn', { ...keep, entity: ctx.values?.[0] ?? null });
+    if (action === 'target') return ctx.panel('spawn', { ...keep, target: ctx.values?.[0] ?? null });
+    if (action === 'amount') return ctx.panel('spawn', { ...keep, amount: clampAmount(ctx.values?.[0]) });
+    if (action === 'refresh') return ctx.panel('spawn', keep);
+
     if (!entity) throw new ValidationError('Pick an entity on the panel first.');
 
     if (action === 'repeat' && !ctx.isModal) {
       return ctx.modal(
         modal({
-          id: customId('spawn', 'repeat', category, String(amount), entity.shortname),
+          id: customId('spawn', 'repeat', category, String(amount), entity.shortname, targetArg),
           title: 'Repeat this spawn',
           fields: [
             { id: 'name', label: 'Save the point as', placeholder: 'boat_run', required: true, maxLength: 20 },
@@ -51,17 +56,19 @@ export default {
       connection,
       shortname: entity.shortname,
       amount,
+      targetUserId: target,
     });
+
+    const at = `(${result.pose.position.x}, ${result.pose.position.y}, ${result.pose.position.z})`;
+    const who = result.pose.gamertag && target ? ` at **${result.pose.gamertag}**` : '';
 
     if (action === 'go') {
       return ctx.panel('spawn', {
-        category,
-        entity: entity.shortname,
-        amount,
+        ...keep,
         notice:
           result.spawned > 0
-            ? `Spawned **${result.spawned} × ${entity.name}** at (${result.pose.position.x}, ${result.pose.position.y}, ${result.pose.position.z}).`
-            : `The server refused **${entity.name}**: ${String(result.lastReply || 'no reply').slice(0, 150)}`,
+            ? `Spawned **${result.spawned} × ${entity.name}**${who} ${at}.`
+            : `The server refused **${entity.name}**${who}: ${String(result.lastReply || 'no reply').slice(0, 150)}`,
       });
     }
 
@@ -84,7 +91,7 @@ export default {
         embeds: [
           buildEmbed({
             title: `Repeating ${entity.name}`,
-            description: `**${saved.amount} × ${saved.entityName}** every **${saved.everyMinutes} min** as **${saved.name}**. Stop it with \`/spawn name:${saved.name} remove:True\`.`,
+            description: `**${saved.amount} × ${saved.entityName}** every **${saved.everyMinutes} min** as **${saved.name}**${who} ${at}. Stop it with \`/spawn name:${saved.name} remove:True\`.`,
             color: COLORS.success,
           }),
         ],
@@ -92,6 +99,6 @@ export default {
       });
     }
 
-    return ctx.panel('spawn', { category, entity: entity.shortname, amount });
+    return ctx.panel('spawn', keep);
   },
 };
