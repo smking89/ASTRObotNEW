@@ -1142,17 +1142,7 @@ async function handleBoothEntryUnlocked({ guildId, connection, boothName, leavin
   }
   if (newcomers.length === 0) return { handled: false, reason: 'outside', entries: [] };
 
-  const entries = [];
-  for (const player of newcomers.slice(0, 5)) {
-    enter(guildId, booth.name, player.gamertag);
-    // A player the return box just put here must stay, not bounce back out.
-    if (justTeleported(guildId, booth.name, player.gamertag)) {
-      entries.push({ gamertag: player.gamertag, position: player.position, source: 'playerlist', action: 'returned' });
-      continue;
-    }
-    const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
-    entries.push({ gamertag: player.gamertag, position: player.position, source: 'playerlist', action });
-  }
+  const entries = await runEntryActions({ guildId, connection, booth, inside: newcomers });
 
   return {
     handled: true,
@@ -1164,13 +1154,32 @@ async function handleBoothEntryUnlocked({ guildId, connection, boothName, leavin
 }
 
 /**
+ * Runs the booth action for each newcomer and marks them inside. Both the old
+ * chat path and the position watch use this, so the two paths cannot disagree.
+ */
+async function runEntryActions({ guildId, connection, booth, inside, source = 'playerlist' }) {
+  const entries = [];
+  for (const player of inside.slice(0, 5)) {
+    enter(guildId, booth.name, player.gamertag);
+    // A player the return box just put here must stay, not bounce back out.
+    if (justTeleported(guildId, booth.name, player.gamertag)) {
+      entries.push({ gamertag: player.gamertag, position: player.position, source, action: 'returned' });
+      continue;
+    }
+    const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
+    entries.push({ gamertag: player.gamertag, position: player.position, source, action });
+  }
+  return entries;
+}
+
+/**
  * Watches every booth in a guild: entry, leave and the return box. The zone
  * messages carry no marker, so this position sweep is the only trigger.
  * A newcomer gets the booth action (teleport, kit, queue); a player who leaves
  * frees their slot and their teleport guard; a player in the return box goes
  * back to the booth once for each step in.
  */
-export async function sweepBooths({ guildId, connection }) {
+export async function sweepBooths({ guildId, connection, seedOnly = false }) {
   if (!connection?.connected) return { booths: 0, entries: 0 };
   const booths = await listBooths({ guildId });
   let entries = 0;
@@ -1185,35 +1194,28 @@ export async function sweepBooths({ guildId, connection }) {
       recentTeleports.delete(guardKey(guildId, booth.name, name));
     }
 
+    // After a restart, players who were already inside must not get the kit
+    // again. The first tick only marks them as inside.
+    if (seedOnly) {
+      for (const player of inside.slice(0, 10)) enter(guildId, booth.name, player.gamertag);
+      continue;
+    }
+
     const newcomers = inside.filter(
       (player) => !boothOccupants(guildId, booth.name).some((name) => name.toLowerCase() === player.gamertag.toLowerCase()),
     );
-    for (const player of newcomers.slice(0, 5)) {
-      enter(guildId, booth.name, player.gamertag);
-      if (justTeleported(guildId, booth.name, player.gamertag)) {
-        await recordEntry(guildId, booth.name, {
-          handled: true,
-          reason: null,
-          action: 'returned',
-          gamertag: player.gamertag,
-          position: player.position,
-          source: 'watch',
-          at: Date.now(),
-        });
-        entries += 1;
-        continue;
-      }
-      const { action } = await runBoothAction({ guildId, connection, booth, gamertag: player.gamertag });
+    const fresh = await runEntryActions({ guildId, connection, booth, inside: newcomers, source: 'watch' });
+    for (const entry of fresh) {
       await recordEntry(guildId, booth.name, {
         handled: true,
         reason: null,
-        action,
-        gamertag: player.gamertag,
-        position: player.position,
+        action: entry.action ?? null,
+        gamertag: entry.gamertag,
+        position: entry.position ?? null,
         source: 'watch',
         at: Date.now(),
       });
-      log.info(`Booth ${booth.name} entry ${player.gamertag}: ${action}`);
+      log.info(`Booth ${booth.name} entry ${entry.gamertag}: ${entry.action}`);
       entries += 1;
     }
 

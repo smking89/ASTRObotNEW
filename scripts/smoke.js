@@ -5599,6 +5599,19 @@ async function main() {
         throw new Error(`the return guard failed: ${afterReturn.action}`);
       }
 
+      // The first sweep after a restart marks players inside without actions.
+      await createBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'seed', playerX: 10, playerY: 10, playerZ: 10 });
+      await setBoothDestination({ guildId: 'smoke-booth', connection: fake, boothName: 'seed', x: 50, y: 12, z: 50 });
+      online = [{ displayname: 'SmokePlayer', posi: '(10,11,10)' }];
+      zoneCommands.length = 0;
+      const seeded = await sweepBooths({ guildId: 'smoke-booth', connection: fake, seedOnly: true });
+      if (seeded.entries !== 0 || zoneCommands.some((command) => command.includes('global.teleportpos'))) {
+        throw new Error('the first sweep after a restart ran an entry action');
+      }
+      if (!boothOccupants('smoke-booth', 'seed').includes('SmokePlayer')) throw new Error('the seed sweep did not mark the player inside');
+      const afterSeed = await sweepBooths({ guildId: 'smoke-booth', connection: fake });
+      if (afterSeed.entries !== 0) throw new Error('a player already marked inside ran an action again');
+
       // Walking out frees the slot, and the sweep runs the return box again.
       online = [];
       await sweepBooths({ guildId: 'smoke-booth', connection: fake });
@@ -5633,6 +5646,7 @@ async function main() {
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'both' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'smoke' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'rd' });
+      await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'seed' });
       await deleteBoxBooth({ guildId: 'smoke-booth', connection: fake, boothName: 'grid' });
       if ((await readBooths()).booths.length !== 0) throw new Error('delete did not clear booths.json');
     } finally {

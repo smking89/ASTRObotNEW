@@ -7,6 +7,9 @@ const log = createLogger('positions');
 
 /** Latest player positions per guild, filled by the polling loop. */
 const cache = new Map();
+
+/** Printpos lookups per tick. Extra players wait for the next tick. */
+export const MAX_POSITION_LOOKUPS = 20;
 export const POSITION_TTL_MS = 15_000;
 
 function guildCache(guildId) {
@@ -67,9 +70,11 @@ export function startPositionTracker({ rconManager, intervalMs = 7000, maxAgeMs 
           // for each player once. Without this the cache stays empty and every
           // position reader (booths, kill distance) sees nothing.
           const located = [];
+          let lookups = 0;
           for (const player of players) {
             let position = player.position ?? null;
-            if (!position) {
+            if (!position && lookups < MAX_POSITION_LOOKUPS) {
+              lookups += 1;
               position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;
             }
             located.push({ ...player, position });

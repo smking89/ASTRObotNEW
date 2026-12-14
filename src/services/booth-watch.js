@@ -14,6 +14,9 @@ const log = createLogger('booth-watch');
 export function startBoothWatch({ rconManager = null, intervalMs = 2_500 } = {}) {
   if (!rconManager) return () => {};
   let running = false;
+  // On the first tick, mark who is already inside without running their entry
+  // action, so a restart does not hand out a kit again to a standing player.
+  let seedOnly = true;
   // Booths made before the marker left chat get their text rewritten once per
   // boot, so a server with many old booths cleans itself without staff clicks.
   const cleaned = new Set();
@@ -31,8 +34,9 @@ export function startBoothWatch({ rconManager = null, intervalMs = 2_500 } = {})
           cleaned.add(key);
           await refreshBoothMessages({ guildId: server.guild_id, connection, booth }).catch(() => null);
         }
-        await sweepBooths({ guildId: server.guild_id, connection });
+        await sweepBooths({ guildId: server.guild_id, connection, seedOnly });
       }
+      seedOnly = false;
     } catch (error) {
       log.warn(`Booth watch failed: ${error.message}`);
     } finally {

@@ -7,6 +7,15 @@ import { colourLabel } from '../config/colour-words.js';
 
 const number = (value) => Math.round(Number(value) * 100) / 100;
 
+/** One short line about the last entry attempt, so staff see the watch work. */
+function lastEntryText(entry) {
+  if (!entry?.at) return 'none yet';
+  const at = Math.floor(Number(entry.at) / 1000);
+  const who = entry.gamertag ? ` · ${entry.gamertag}` : '';
+  const what = entry.handled ? entry.action ?? 'handled' : entry.reason ?? 'no action';
+  return `${what}${who} · <t:${at}:R>`;
+}
+
 /** Shared panels for /tp home and /tp booth, so buttons can redraw them. */
 export function homeView({ home = null, notice = null } = {}) {
   const lines = [];
@@ -114,6 +123,7 @@ export function boothView({ booth, notice = null } = {}) {
       `Enter text: **${messages.enter}**`,
       `Leave text: **${messages.leave}**`,
       `Glow: **${colourLabel(booth.color)}** · **${booth.sizeX}×${booth.sizeZ}×${booth.sizeY} m** (width × depth × height)`,
+      `Last entry: **${lastEntryText(booth.lastEntry)}**`,
     );
   } else {
     lines.push('Booth not found.');
@@ -124,7 +134,7 @@ export function boothView({ booth, notice = null } = {}) {
     'If that line is off your foundation, move this booth by hand once, then press **Use this booth as grid**. Every later snap follows it.',
     '**Gather POS here** sets where players arrive.',
     '**Return box here** puts a box at your feet that sends players back to the booth.',
-    '**Move booth here** puts the booth box where you stand now.',
+    '**Move booth here** puts the booth box where you stand now. The return box stays where it is.',
     '**Messages** changes the enter text, the leave text, the colour and the size.',
   );
 
