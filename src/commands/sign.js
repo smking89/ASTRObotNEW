@@ -7,6 +7,7 @@ import { positionForUser } from '../services/player-pose.js';
 import {
   buildEntitySignPlan,
   buildSignEditPlan,
+  directionYaw,
   findEntitySign,
   listEntitySigns,
   protectSign,
@@ -22,7 +23,7 @@ import {
   updateEntitySign,
 } from '../services/entity-signs.js';
 import { deleteProtectBox } from '../services/zones/protect-boxes.js';
-import { patchGuildSetting } from '../db/repositories/guilds.js';
+import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('sign');
@@ -93,11 +94,64 @@ export default {
     .addBooleanOption((option) => option.setName('edit').setDescription('Change the text of a saved sign. It stays in the same place.').setRequired(false))
     .addBooleanOption((option) => option.setName('rebuild').setDescription('Spawn a saved sign again, for example after a restart.').setRequired(false))
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved sign and its entities by name.').setRequired(false))
+    .addStringOption((option) =>
+      option
+        .setName('direction')
+        .setDescription('Which way the sign faces: a compass point, or use rotate for 90° steps.')
+        .setRequired(false)
+        .addChoices(
+          { name: 'North', value: 'N' },
+          { name: 'North-east', value: 'NE' },
+          { name: 'East', value: 'E' },
+          { name: 'South-east', value: 'SE' },
+          { name: 'South', value: 'S' },
+          { name: 'South-west', value: 'SW' },
+          { name: 'West', value: 'W' },
+          { name: 'North-west', value: 'NW' },
+        ),
+    )
+    .addBooleanOption((option) =>
+      option.setName('players').setDescription('Staff: let players make their own signs. On or off.').setRequired(false),
+    )
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false)),
-  access: 'restricted',
+  access: 'player',
   cooldownMs: 10_000,
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
+
+    const staff = Boolean(ctx.grants?.has?.('restricted') || ctx.grants?.has?.('admin'));
+    const signSettings = getGuildSettings(ctx.guildId).entitySigns ?? {};
+
+    // Staff keep the switch: players only get signs when they turn it on.
+    if (ctx.option('players') != null) {
+      if (!staff) throw new ValidationError('Only staff can change who may make signs.');
+      const on = Boolean(ctx.option('players'));
+      patchGuildSetting(ctx.guildId, 'entitySigns.allowPlayers', on, { actorId: ctx.userId });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Player signs: ${on ? 'on' : 'off'}`,
+            description: on
+              ? 'Players can now use `/sign text:…` at their own position. Staff keep the remove, rebuild and protect options.'
+              : 'Only staff can make signs again. Saved signs stay in the world.',
+            color: on ? COLORS.success : COLORS.neutral,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (!staff && !signSettings.allowPlayers) {
+      throw new ValidationError('Only staff can make signs on this server.');
+    }
+
+    // Player signs are small and short, so one bad sign cannot flood the map.
+    if (!staff) {
+      const text = String(ctx.option('text') ?? '').trim();
+      if (!text) throw new ValidationError('Give the sign text, for example `/sign text:HI`.');
+      if (text.length > 8) throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
+    }
 
     if (ctx.option('autobuild') != null) {
       const on = Boolean(ctx.option('autobuild'));
@@ -300,14 +354,15 @@ export default {
     const pixel = SIGN_PIXELS[key];
     if (!pixel) throw new ValidationError('Pick a dot type from the list.');
 
-    // The sign faces the staff member. Yaw comes from the live server.
+    // The sign faces the direction staff pick, or the way the player looks.
     const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection, withYaw: true });
+    const yaw = directionYaw(ctx.option('direction')) ?? (pose.yaw ?? 0);
     const plan = buildEntitySignPlan({
       text,
       x: pose.position.x,
       y: pose.position.y,
       z: pose.position.z,
-      yaw: pose.yaw ?? 0,
+      yaw,
       spacing: Number(ctx.option('spacing')) || 3,
       flip: Boolean(ctx.option('flip')),
       rotate: Number(ctx.option('rotate')) || 0,
@@ -326,7 +381,7 @@ export default {
         x: pose.position.x,
         y: pose.position.y,
         z: pose.position.z,
-        yaw: pose.yaw ?? 0,
+        yaw,
         ids: result.ids,
         pixels: plan.pixels,
         flip: plan.flip,

@@ -75,7 +75,8 @@ export function startGameBroadcastLoop({ rconManager, intervalMs = 20_000, now =
           planLabel,
           serverName: settings.serverName || connection.label || '',
         });
-        const reply = await connection.request(`say "${text}"`, 6000).catch(() => null);
+        // No quotes: this console prints them as part of the line.
+        const reply = await connection.request(`say ${String(text).replaceAll('"', "'").slice(0, 220)}`, 6000).catch(() => null);
         log.info(`In-game ad for ${key}: ${text} -> ${JSON.stringify(String(reply ?? '').slice(0, 120))}`);
       }
     } catch (error) {

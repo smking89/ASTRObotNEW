@@ -17,6 +17,31 @@ const roleLabel = (roleId) => (roleId ? `<@&${roleId}>` : 'Everyone');
  * /kit-panel admin surface, built like the game kit editor: pick a kit from the
  * server, set a price and a role. No console command and no id is typed.
  */
+/**
+ * Triggers a kit can use, as a menu instead of a typed word. A chat word is
+ * `!name`; the quick-chat phrases are the stock console ones owners use.
+ */
+export function kitTriggerOptions(kit) {
+  const word = String(kit?.name ?? 'kit')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 20) || 'kit';
+  const choices = [
+    { label: 'No trigger', value: 'kit-trigger:none' },
+    { label: `Type !${word} in chat`, value: `kit-trigger:word:!${word}` },
+    { label: 'Quick chat: I need Wood', value: 'kit-trigger:phrase:I need Wood' },
+    { label: 'Quick chat: I need Stone', value: 'kit-trigger:phrase:I need Stone' },
+    { label: 'Quick chat: I need Metal Fragments', value: 'kit-trigger:phrase:I need Metal Fragments' },
+    { label: 'Quick chat: I need Scrap', value: 'kit-trigger:phrase:I need Scrap' },
+    { label: 'Quick chat: Can I Build Around Here?', value: 'kit-trigger:phrase:Can I Build Around Here?' },
+  ];
+  // Keep the saved trigger visible even when it is not one of the presets.
+  if (kit?.bind && !choices.some((choice) => choice.value.endsWith(`:${kit.bind}`))) {
+    choices.push({ label: `Saved: ${String(kit.bind).slice(0, 70)}`, value: `kit-trigger:saved:${kit.bind}`.slice(0, 100) });
+  }
+  return choices.map((choice) => ({ ...choice, default: kit?.bind ? choice.value.endsWith(`:${kit.bind}`) : choice.value === 'kit-trigger:none' }));
+}
+
 export default {
   id: 'kit-panel',
   async render({ ctx, params }) {
@@ -130,6 +155,15 @@ export default {
                 style: ButtonStyle.Danger,
               }),
               button({ id: customId('kit', 'list'), label: 'All kits', emoji: '↩️' }),
+            ),
+            row(
+              stringSelect({
+                id: customId('kit', 'bindpick', selected.name),
+                placeholder: selected.bind ? `Trigger: ${selected.bind}` : 'Pick a claim trigger',
+                min: 1,
+                max: 1,
+                options: kitTriggerOptions(selected),
+              }),
             ),
             row(
               roleSelect({

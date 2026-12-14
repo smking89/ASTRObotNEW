@@ -57,7 +57,8 @@ export function renderWipeMessage(template, vars = {}, mode = 'discord') {
 /** Rust console command used for in-game messages. */
 export function gameSayCommand(text) {
   const line = htmlToPlainText(text).replaceAll('"', "'").slice(0, 240);
-  return line ? `global.say "${line}"` : null;
+  // No quotes: the console prints them as part of the message.
+  return line ? `global.say ${line}` : null;
 }
 
 /** `restart 300` means wait at least five minutes before calling it online. */

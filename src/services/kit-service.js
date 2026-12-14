@@ -114,7 +114,18 @@ export async function serverKitNames({ connection }) {
 /** Default console command. The bot builds it, so an owner never types one. */
 export const DEFAULT_KIT_COMMAND = 'kit givetoplayer "{kit}" "{user}"';
 
-export const DEFAULT_COOLDOWN_MESSAGE = 'Kit **{kit}** is on cooldown. Try again in **{time}**.';
+// In-game chat colours: purple for a claim, green for a cooldown with the time
+// in red. The tags are stripped for Discord, which has no colour markup.
+// The console uses `<#RRGGBB>` tags, the same markup as the server's own chat
+// lines. Purple for a claim, green for a cooldown with the time in red.
+export const DEFAULT_CLAIM_MESSAGE = '<#A855F7>Kit {kit} is yours. Have fun!';
+export const DEFAULT_COOLDOWN_MESSAGE = '<#22C55E>Kit {kit} is on cooldown. Try again in <#EF4444>{time}';
+
+export function stripChatColors(text) {
+  return String(text ?? '')
+    .replace(/<#[0-9a-f]{6}>/gi, '')
+    .replace(/<\/?(?:b|i|color)(?:=[^>]*)?>/gi, '');
+}
 
 /** Per-kit cooldown in milliseconds. 0 and a missing value both mean none. */
 export function kitCooldownMs(kit) {
@@ -326,8 +337,9 @@ export async function claimKitFromChat({ guildId, gamertag, message, connection,
 
   const say = (line) => {
     if (!connection?.connected) return;
+    // No quotes: the console prints them as part of the chat line.
     const safe = String(line).replaceAll('"', "'").replaceAll(/\s+/g, ' ').slice(0, 220);
-    connection.request(`say "${safe}"`, 5000).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
+    connection.request(`say ${safe}`, 5000).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
   };
 
   const link = getLinkByGamertag(guildId, gamertag);
@@ -390,7 +402,7 @@ export async function claimKitFromChat({ guildId, gamertag, message, connection,
     recordKitClaim({ guildId, userId: link.user_id, kitKey: kit.name });
     markServerClaim(guildId, kit);
     say(
-      kitMessage(kit.claimMessage || '{user}: kit {kit} is yours.', {
+      kitMessage(kit.claimMessage || DEFAULT_CLAIM_MESSAGE, {
         kit: kit.name,
         user: gamertag,
         price: kit.price ? String(kit.price) : 'free',

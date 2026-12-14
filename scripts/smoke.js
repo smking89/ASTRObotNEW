@@ -34,6 +34,7 @@ import {
   buildSignEditPlan,
   buildSignProtectPlan,
   deriveSignYaw,
+  directionYaw,
   parseSpawnedEntityId,
   signZoneName,
   renderSignPreview,
@@ -244,6 +245,9 @@ import {
   renameServerClaim,
   serverCooldownLeft,
   serverCooldownMs,
+  DEFAULT_CLAIM_MESSAGE,
+  DEFAULT_COOLDOWN_MESSAGE,
+  stripChatColors,
   kitCooldownText,
   kitMessage,
   parseKitList,
@@ -1287,7 +1291,7 @@ async function main() {
       connection: fake,
     });
     if (noLink?.reason !== 'no-link') throw new Error(`no-link case failed: ${JSON.stringify(noLink)}`);
-    if (!sent.some((entry) => entry.startsWith('say "NoLinkSmokePlayer: link'))) throw new Error('no-link say is missing');
+    if (!sent.some((entry) => entry.startsWith('say NoLinkSmokePlayer: link'))) throw new Error('no-link say is missing');
     if (sent.some((entry) => entry.startsWith('kit givetoplayer'))) throw new Error('a kit was sent to an unlinked player');
 
     // 2. Linked player: the kit is sent, the claim starts the cooldown.
@@ -1296,7 +1300,8 @@ async function main() {
     const delivered = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!FREE', connection: fake });
     if (!delivered?.claimed || !delivered.result?.delivered) throw new Error(`delivery failed: ${JSON.stringify(delivered)}`);
     if (!sent.includes(`kit givetoplayer "bind-free" "${BIND_GAMER}"`)) throw new Error('delivery command is missing');
-    if (!sent.some((entry) => entry.startsWith(`say "${BIND_GAMER}: kit bind-free is yours.`))) {
+    if (!sent.some((entry) => entry.startsWith('<#A855F7>') || entry.startsWith('say <#A855F7>')) ||
+        !sent.some((entry) => entry.includes('Kit bind-free is yours'))) {
       throw new Error('claim say is missing');
     }
     const freeClaim = getKitClaim(BIND_GUILD, BIND_USER, 'bind-free');
@@ -4072,7 +4077,7 @@ async function main() {
 
     await tickWipes({ client, rconManager, now });
     if (!sent.some((payload) => String(payload.content).includes('**First** in 10m'))) throw new Error('custom Discord warning missing');
-    if (!commands.includes('global.say "First in 10m"')) throw new Error(`in-game warning missing: ${commands.join('|')}`);
+    if (!commands.includes('global.say First in 10m')) throw new Error(`in-game warning missing: ${commands.join('|')}`);
 
     const result = await executeWipe(profile, { client, rconManager, now: now + 6 * 60_000 });
     if (!result.awaitingOnline) throw new Error('wipe did not mark the server as awaiting online');
@@ -4084,7 +4089,7 @@ async function main() {
     const announced = await announceServerOnline({ connection, client, now: now + 7 * 60_000 });
     if (announced !== 1) throw new Error(`online announcement count ${announced}`);
     if (!sent.some((payload) => String(payload.content).includes('back online'))) throw new Error('online message missing');
-    if (!commands.some((command) => command.startsWith('global.say "') && command.includes('back online'))) throw new Error('in-game online message missing');
+    if (!commands.some((command) => command.startsWith('global.say ') && command.includes('back online'))) throw new Error('in-game online message missing');
 
     deleteWipeProfile(profile.id);
   });
@@ -7082,6 +7087,26 @@ async function main() {
     orpSpacingError({ zones: [{ x: 0, z: 0, radius: 30, name: 'one' }], x: 10, z: 0, radius: 30, minDistance: 10 }) !== null &&
       orpSpacingError({ zones: [{ x: 0, z: 0, radius: 10, name: 'one' }], x: 200, z: 0, radius: 10, minDistance: 10 }) === null,
     'ORP spacing failed',
+  );
+  ok(
+    'Sign direction turns compass points into yaw angles',
+    directionYaw('N') === 0 &&
+      directionYaw('NE') === 45 &&
+      directionYaw('E') === 90 &&
+      directionYaw('SW') === 225 &&
+      directionYaw('270') === 270 &&
+      directionYaw('n') === 0 &&
+      directionYaw(null) === null,
+    'sign direction failed',
+  );
+  ok(
+    'Kit messages carry chat colours that Discord strips',
+    stripChatColors(DEFAULT_CLAIM_MESSAGE).startsWith('Kit {kit} is yours') &&
+      DEFAULT_CLAIM_MESSAGE.startsWith('<#A855F7>') &&
+      DEFAULT_COOLDOWN_MESSAGE.startsWith('<#22C55E>') &&
+      DEFAULT_COOLDOWN_MESSAGE.includes('<#EF4444>{time}') &&
+      !stripChatColors(DEFAULT_COOLDOWN_MESSAGE).includes('<#'),
+    'kit colours failed',
   );
   ok(
     'ORP chat trigger takes only the set phrases',

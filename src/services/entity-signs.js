@@ -16,6 +16,17 @@ import { FONT_5X7, GLYPH_HEIGHT, GLYPH_WIDTH, LETTER_GAP } from './zones/font-5x
 
 const log = createLogger('entity-signs');
 
+/** North is +Z, east is +X, so a compass point is a plain yaw angle. */
+export const SIGN_DIRECTIONS = Object.freeze({ N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 });
+
+export function directionYaw(value) {
+  if (value == null || value === '') return null;
+  const key = String(value).trim().toUpperCase();
+  if (key in SIGN_DIRECTIONS) return SIGN_DIRECTIONS[key];
+  const angle = Number(key);
+  return Number.isFinite(angle) ? ((angle % 360) + 360) % 360 : null;
+}
+
 export const MAX_SIGN_PIXELS = 140;
 export const MAX_SIGN_TEXT = 12;
 

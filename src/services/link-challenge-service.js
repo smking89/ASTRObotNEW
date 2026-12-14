@@ -152,7 +152,7 @@ export async function completeLinkFromChat({ guildId, gamertag, message, client 
   if (connection?.connected) {
     const safeName = String(challenge.gamertag).replace(/"/g, '');
     connection
-      .request(`say "${safeName} linked to Discord."`, 5000)
+      .request(`say ${safeName} linked to Discord.`, 5000)
       .catch((error) => log.warn(`link say failed: ${error.message}`));
   }
   await notify(

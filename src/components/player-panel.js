@@ -3,11 +3,13 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getLink } from '../db/repositories/links.js';
 import { getKitClaim, recordKitClaim } from '../db/repositories/kit-claims.js';
 import {
+  DEFAULT_CLAIM_MESSAGE,
   DEFAULT_COOLDOWN_MESSAGE,
   kitCooldownMs,
   kitCooldownText,
   kitMessage,
   provideKit,
+  stripChatColors,
 } from '../services/kit-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
@@ -49,11 +51,13 @@ export default {
         const last = getKitClaim(ctx.guildId, ctx.userId, kit.name);
         const left = last ? cooldownMs - (Date.now() - Number(last.last_claimed_at)) : 0;
         if (left > 0) {
-          const description = kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
-            kit: kit.name,
-            user: `<@${ctx.userId}>`,
-            time: kitCooldownText(left),
-          });
+          const description = stripChatColors(
+            kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
+              kit: kit.name,
+              user: `<@${ctx.userId}>`,
+              time: kitCooldownText(left),
+            }),
+          );
           await ctx.reply({
             embeds: [buildEmbed({ description, color: COLORS.warning })],
             flags: MessageFlags.Ephemeral,
@@ -80,12 +84,14 @@ export default {
       // A refused kit costs nothing and must not start the cooldown.
       if (result.delivered || result.queued) recordKitClaim({ guildId: ctx.guildId, userId: ctx.userId, kitKey: kit.name });
 
-      const custom = kit.claimMessage && (result.delivered || result.queued)
-        ? kitMessage(kit.claimMessage, {
-            kit: kit.name,
-            user: `<@${ctx.userId}>`,
-            price: kit.price ? formatCoins(kit.price) : 'free',
-          })
+      const custom = result.delivered || result.queued
+        ? stripChatColors(
+            kitMessage(kit.claimMessage || DEFAULT_CLAIM_MESSAGE, {
+              kit: kit.name,
+              user: `<@${ctx.userId}>`,
+              price: kit.price ? formatCoins(kit.price) : 'free',
+            }),
+          )
         : null;
 
       return ctx.reply({

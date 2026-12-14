@@ -102,6 +102,23 @@ export default {
       });
     }
 
+    if (action === 'bindpick') {
+      const index = requireIndex();
+      const kit = kits[index];
+      const value = String(ctx.values?.[0] ?? '');
+      if (!value.startsWith('kit-trigger:')) throw new ValidationError('Pick a trigger from the menu.');
+      const [, mode, ...rest] = value.split(':');
+      const bind = mode === 'none' ? '' : rest.join(':').trim().slice(0, 48);
+      const clash = kits.find((entry, position) => position !== index && bind && bindMatches(entry.bind, bind));
+      if (clash) throw new ValidationError(`**${clash.name}** already uses \`${bind}\`.`);
+      const next = kits.map((entry, position) => (position === index ? { ...entry, bind: bind || null } : entry));
+      patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
+      return ctx.panel('kit-panel', {
+        kit: kit.name,
+        notice: bind ? `Players may type \`${bind}\` in game chat to claim **${kit.name}**.` : 'Trigger removed.',
+      });
+    }
+
     if (action === 'bind') {
       const index = requireIndex();
       const kit = kits[index];
@@ -172,7 +189,7 @@ export default {
               },
               {
                 id: 'claim',
-                label: 'Claim message (blank = default)',
+                label: 'Claim message (blank = purple default)',
                 placeholder: 'Kit {kit} is yours. Have fun!',
                 value: kit.claimMessage ?? '',
                 required: false,
@@ -181,7 +198,7 @@ export default {
               },
               {
                 id: 'cooldownmsg',
-                label: 'Cooldown message',
+                label: 'Cooldown message (blank = green, time red)',
                 placeholder: 'Kit {kit} is on cooldown. Try again in {time}.',
                 value: kit.cooldownMessage ?? '',
                 required: false,

@@ -254,6 +254,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   // saved signs back up unless staff turn that off.
   entitySigns: {
     autoRebuild: true,
+    // Players may build their own signs only when staff turn this on.
+    allowPlayers: false,
   },
 
   // Timed in-game ad through `say`. The owner picks the text and the minutes.
