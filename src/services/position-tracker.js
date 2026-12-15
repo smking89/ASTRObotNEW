@@ -51,7 +51,7 @@ export function trackedPosition(guildId, name, maxAgeMs = POSITION_TTL_MS) {
  * coordinates. It skips a server with no players and respects
  * `killfeed.playerTracking`, so an idle server sends no extra RCON traffic.
  */
-export function startPositionTracker({ rconManager, intervalMs = 7000, maxAgeMs = POSITION_TTL_MS } = {}) {
+export function startPositionTracker({ rconManager, intervalMs = 3000, maxAgeMs = POSITION_TTL_MS, refreshMs = 9000 } = {}) {
   if (!rconManager?.connections) return () => {};
 
   let running = false;
@@ -73,6 +73,10 @@ export function startPositionTracker({ rconManager, intervalMs = 7000, maxAgeMs 
           let lookups = 0;
           for (const player of players) {
             let position = player.position ?? null;
+            // A fresh point is reused, so one player costs a printpos about
+            // once every refreshMs instead of on every tick.
+            const known = trackedPosition(connection.guildId, player.name, refreshMs);
+            if (!position && known) position = { x: known.x, y: known.y, z: known.z };
             if (!position && lookups < MAX_POSITION_LOOKUPS) {
               lookups += 1;
               position = (await playerPose({ connection, gamertag: player.name, serverId: player.serverId }).catch(() => null))?.position ?? null;

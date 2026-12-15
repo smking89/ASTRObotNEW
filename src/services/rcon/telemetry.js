@@ -3,7 +3,7 @@ import { createLogger } from '../../core/logger.js';
 import { gridRef, trimRcon, truncate } from '../../utils/format.js';
 import { COLORS } from '../../config/constants.js';
 import { buildEmbed } from '../../ui/embeds.js';
-import { dispatchKillfeed, distanceBetween, resolveIdentity } from './killfeed.js';
+import { dispatchKillfeed, distanceBetween, gameChatKillText, resolveIdentity } from './killfeed.js';
 import { evaluateProtection, formatRaidAlert, parseZone } from './protection.js';
 import { expectedDeathPenalty, settleKill } from '../economy-service.js';
 import { awardXp } from '../progression-service.js';
@@ -193,6 +193,17 @@ export class TelemetryRouter {
       const safeZone = killerCoords ? safeZoneAt(event.guildId, killerCoords) : null;
       if (!safeZone) scoreWarKill(killer?.teamId, victim?.teamId);
       if (!safeZone && killer?.userId) recordAutoEventKill(event.guildId, killer.userId);
+    }
+
+    // Optional game chat line. The console prints quotes as text, so they go.
+    if (settings.killfeed.gameChat && (!event.npc || settings.killfeed.showNpc)) {
+      const line = gameChatKillText({ event, settings, identity: { killer, victim }, layout: settings.killfeed.gameChatLayout });
+      const connection = this.rconManager?.connectionFor?.(event.guildId);
+      if (line && connection?.request) {
+        connection
+          .request(`say ${line.replaceAll('"', "'")}`, 5000)
+          .catch((error) => log.warn(`Game chat kill line failed: ${error.message}`));
+      }
     }
 
     await dispatchKillfeed({ client: this.client, event, serverLabel: server.label, killerCoords });

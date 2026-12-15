@@ -333,6 +333,10 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     showNpc: false,
     // Poll playerlist for live coordinates, used for distance and grid.
     playerTracking: true,
+    // Post each kill to game chat with the server's `say` command.
+    gameChat: false,
+    gameChatLayout: '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>',
+    gameChatPveLayout: '<#60A5FA>{KillerPlayerName}<#> {verb} <#FFD166>{npcName}<#>',
     rewardCoins: 5,
     showBounties: true,
     shutdownMinStreak: 3,

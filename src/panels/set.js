@@ -71,6 +71,7 @@ export const QUICK_SECTIONS = {
       { path: 'killfeed.enabled', label: 'Killfeed enabled', type: 'boolean' },
       { path: 'killfeed.globalEnabled', label: 'Global killfeed enabled', type: 'boolean' },
       { path: 'killfeed.showNpc', label: 'Show NPC kills', type: 'boolean' },
+      { path: 'killfeed.gameChat', label: 'Killfeed in game chat', type: 'boolean' },
       { path: 'misc.orpAppearance.shieldColor', label: 'ORP shield color', type: 'color' },
       { path: 'misc.orpAppearance.showOnMap', label: 'ORP on map', type: 'boolean' },
     ],

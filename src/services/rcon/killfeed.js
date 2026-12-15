@@ -103,6 +103,42 @@ export function shownKillName(side, fallback = 'Unknown') {
   return truncate(raw, 40);
 }
 
+/**
+ * One coloured line for game chat. The console uses `<#RRGGBB>` tags, and a
+ * later tag changes the colour for the rest of the line.
+ */
+export function gameChatKillText({ event, settings, identity = {}, layout = null }) {
+  const config = settings?.killfeed ?? {};
+  const npcVictim = isNpc(event?.victim?.name) || isEntityId(event?.victim?.name);
+  const npcKiller = isNpc(event?.killer?.name) || isEntityId(event?.killer?.name);
+  const isPve = Boolean(event?.npc || npcVictim || npcKiller);
+
+  const template = String(
+    layout ?? (isPve ? config.gameChatPveLayout ?? DEFAULT_GAME_CHAT_PVE_LAYOUT : config.gameChatLayout ?? DEFAULT_GAME_CHAT_LAYOUT),
+  ).trim();
+  if (!template) return null;
+
+  const distance = event?.distance == null ? null : Number(event.distance);
+  const values = {
+    ...buildPlaceholders({ guildId: event?.guildId, event, settings, identity }),
+    verb: npcVictim && npcKiller ? 'killed' : npcKiller ? 'killed' : npcVictim ? npcKillVerb(npcLabel(event.victim?.name)) : pickVerb(config, distance),
+    weapon: String(event?.weapon ?? '').trim(),
+    npcName: npcLabel(npcVictim ? event?.victim?.name : event?.killer?.name),
+    Distance: event?.distance == null ? 'Mystery Box' : `${Math.round(Number(event.distance))}m`,
+  };
+
+  return applyPlaceholders(template, values)
+    .replace(/\s*·\s*(?:Mystery Box|)$/g, '')
+    .replaceAll(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 200);
+}
+
+/** Plain line for chat, used when a guild has no layout of its own. */
+export const DEFAULT_GAME_CHAT_LAYOUT =
+  '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>';
+export const DEFAULT_GAME_CHAT_PVE_LAYOUT = '<#60A5FA>{KillerPlayerName}<#> {verb} <#FFD166>{npcName}<#>';
+
 /** PvP red, PvE blue, suicide amber. */
 export function killfeedColor(event) {
   if (event?.suicide) return 0xfaa61a;
@@ -137,6 +173,10 @@ const NPC_PHRASES = [
   [/underwater/i, 'was drowned by an **Underwater Dweller**'],
   [/tunnel/i, 'was taken out by a **Tunnel Dweller**'],
   [/scarecrow|murderer/i, 'was taken out by a **Scarecrow**'],
+  [/autoturret|auto\s*turret/i, 'was shot by an **Auto Turret**'],
+  [/guntrap|gun\s*trap/i, 'was shot by a **Shotgun Trap**'],
+  [/flameturret/i, 'was burned by a **Flame Turret**'],
+  [/samsite/i, 'was shot down by a **SAM Site**'],
   [/scientist/i, 'was taken out by a **Scientist**'],
   [/polar\s*bear|polarbear/i, 'was mauled by a **Polar Bear**'],
   [/bear/i, 'was mauled by a **Bear**'],
@@ -156,6 +196,11 @@ const NPC_LABELS = [
   [/underwater/i, 'Underwater Dweller'],
   [/tunnel/i, 'Tunnel Dweller'],
   [/scarecrow|murderer/i, 'Scarecrow'],
+  [/autoturret|auto\s*turret/i, 'Auto Turret'],
+  [/guntrap|gun\s*trap/i, 'Shotgun Trap'],
+  [/flameturret/i, 'Flame Turret'],
+  [/samsite/i, 'SAM Site'],
+  [/scientistnpc_heavy|heavy\s*scientist|heavyscientist/i, 'Heavy Scientist'],
   [/scientist/i, 'Scientist'],
   [/bradley|apc/i, 'Bradley APC'],
   [/patrol|helicopter/i, 'Patrol Helicopter'],
@@ -206,7 +251,7 @@ export function npcLabel(name) {
 
 /** Verb for a player who kills an NPC. */
 function npcKillVerb(label) {
-  if (/bradley|apc|patrol|helicopter/i.test(label)) return 'destroyed';
+  if (/bradley|apc|patrol|helicopter|turret|trap|sam site/i.test(label)) return 'destroyed';
   if (/bear|wolf|boar|shark|stag|chicken/i.test(label)) return 'hunted';
   return 'took out';
 }

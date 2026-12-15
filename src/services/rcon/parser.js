@@ -16,12 +16,12 @@ import { gridRef } from '../../utils/format.js';
 // stag, wolf) plus the monument NPCs. A missing word here makes a shark read
 // as a player called "Shark".
 export const NPC_PATTERN =
-  /\b(heavy\s*scientist|scientist|polar\s*bear|bear|wolf|boar|stag|chicken|simpleshark|shark|scarecrow|murderer|tunnel\s*dweller|tunnel|underwater\s*dweller|underwater|dweller|helicopter|patrol|bradley|tank|npc)\b/i;
+  /\b(heavy\s*scientist|heavyscientist|scientistnpc|scientist|polar\s*bear|polarbear|bear|wolf|boar|stag|chicken|simpleshark|shark|scarecrow|murderer|tunnel\s*dweller|tunneldweller|tunnel|underwater\s*dweller|underwaterdweller|underwater|dweller|patrolhelicopter|helicopter|patrol|bradleyapc|bradley|tank|autoturret|auto\s*turret|guntrap|gun\s*trap|flameturret|samsite|scientistnpc_heavy|npc)\b/i;
 // Console prefabs often carry an id: `scientist_1234`, `scientistnpc_2`,
 // `bradleyapc`. A leading NPC word with a separator, a digit or the end of the
 // name counts; a player name such as `ChickenWing` does not.
 export const NPC_PREFIX_PATTERN =
-  /^(?:heavy[ _-]?)?(?:scientist(?:npc)?|bradley(?:apc)?|patrol(?:helicopter)?|tunnel(?:dweller)?|underwater(?:dweller)?|dweller|polar[ _-]?bear|simpleshark|shark|scarecrow|murderer|bear|wolf|boar|stag|chicken|helicopter|tank|npc)(?:[ _-]?\d|[ _-]|$)/i;
+  /^(?:heavy[ _-]?)?(?:scientist(?:npc)?|bradley(?:apc)?|patrol(?:helicopter)?|tunnel(?:dweller)?|underwater(?:dweller)?|dweller|polar[ _-]?bear|simpleshark|shark|scarecrow|murderer|bear|wolf|boar|stag|chicken|helicopter|autoturret|guntrap|flameturret|samsite|tank|npc)(?:[ _-]?\d|[ _-]|$)/i;
 export const STRUCTURE_PATTERN = /\b(wall|door|foundation|roof|floor|gate|turret|tc|cupboard|box|furnace|sleeping bag|bed)\b/i;
 
 const COORD_PATTERN = /\(?\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*\)?/;
@@ -47,9 +47,75 @@ export function extractCoordinates(line) {
   return { x, y, z, grid: gridRef(x, z) };
 }
 
+/**
+ * Item shortnames from the console, with the name a player knows.
+ * The death line may carry `rifle.ak`, `rifle.ak.item` or `AssaultRifle`.
+ */
+export const WEAPON_NAMES = new Map([
+  ['rifle.ak', 'AK-47'],
+  ['rifle.lr300', 'LR-300'],
+  ['rifle.bolt', 'Bolt Action Rifle'],
+  ['rifle.semiauto', 'Semi-Automatic Rifle'],
+  ['rifle.m39', 'M39 Rifle'],
+  ['rifle.semiauto.item', 'Semi-Automatic Rifle'],
+  ['lmg.m249', 'M249'],
+  ['hmlmg', 'HMLMG'],
+  ['smg.thompson', 'Thompson'],
+  ['smg.mp5', 'MP5'],
+  ['smg.2', 'Custom SMG'],
+  ['smg.ins', 'Vector'],
+  ['shotgun.pump', 'Pump Shotgun'],
+  ['shotgun.waterpipe', 'Waterpipe Shotgun'],
+  ['shotgun.doublebarrel', 'Double Barrel Shotgun'],
+  ['shotgun.spas12', 'SPAS-12'],
+  ['pistol.python', 'Python'],
+  ['pistol.semiauto', 'Semi-Automatic Pistol'],
+  ['pistol.revolver', 'Revolver'],
+  ['pistol.m92', 'M92 Pistol'],
+  ['pistol.eoka', 'Eoka'],
+  ['bow.hunting', 'Hunting Bow'],
+  ['bow.compound', 'Compound Bow'],
+  ['crossbow', 'Crossbow'],
+  ['spear.wooden', 'Wooden Spear'],
+  ['spear.stone', 'Stone Spear'],
+  ['spear.salvaged', 'Salvaged Spear'],
+  ['salvaged.sword', 'Salvaged Sword'],
+  ['salvaged.cleaver', 'Salvaged Cleaver'],
+  ['mace', 'Mace'],
+  ['rock', 'Rock'],
+  ['torch', 'Torch'],
+  ['snowballgun', 'Snowball Gun'],
+  ['grenade.beancan', 'Beancan Grenade'],
+  ['grenade.f1', 'F1 Grenade'],
+  ['explosive.satchel', 'Satchel Charge'],
+  ['explosive.timed', 'Timed Explosive'],
+  ['ammo.rocket.basic', 'Rocket'],
+  ['autoturret', 'Auto Turret'],
+  ['guntrap', 'Shotgun Trap'],
+  ['flameturret', 'Flame Turret'],
+  ['samsite', 'SAM Site'],
+]);
+
+/** Reads a shortname such as `rifle.ak` and returns `AK-47`. */
+export function weaponDisplayName(raw) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (!value) return null;
+  const direct = WEAPON_NAMES.get(value);
+  if (direct) return direct;
+  // Some builds append `.item`, `.world` or a skin suffix.
+  const parts = value.split('.');
+  for (let take = parts.length; take >= 2; take -= 1) {
+    const hit = WEAPON_NAMES.get(parts.slice(0, take).join('.'));
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export function prettyWeapon(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return 'Unknown';
+  const known = weaponDisplayName(value);
+  if (known) return known;
   const cleaned = value
     .replace(/^.*\./, '')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
