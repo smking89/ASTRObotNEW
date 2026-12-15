@@ -218,6 +218,7 @@ Two example signs:
   spacing so the dots overlap and blend.
 - Player signs are capped: 8 letters per line, 1-3 m spacing, at most 80 dots
   and 2 saved signs per player. Players cannot make neon signs or Box zones.
+  Permission errors show before the server connection check.
 - The sign is placed 2 m in front of the staff member, at their live position
   and facing angle. No coordinates are typed.
 - Limit: 140 entities per sign. Shorter text is safer for player frames.

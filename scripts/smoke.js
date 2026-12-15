@@ -5837,6 +5837,57 @@ async function main() {
     (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'cyan' }); return false; } catch { return true; } })() &&
       (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'red,green,blue,cyan,magenta,white' }); return false; } catch { return true; } })(),
   );
+  await okAsync('sign permissions run before the connection check in order', async () => {
+    const command = registry.commands.get('sign');
+    const previousRcon = runtime.rconManager;
+    runtime.rconManager = null;
+    const run = async ({ grants, options = {} }) => {
+      const ctx = makeCtx();
+      ctx.grants = new Set(grants);
+      ctx.userId = BOB;
+      ctx.interaction.user.id = BOB;
+      ctx.option = (name) => (name in options ? options[name] : null);
+      ctx.reply = async () => null;
+      let error = null;
+      try {
+        await command.execute(ctx);
+      } catch (caught) {
+        error = caught;
+      }
+      return error?.message ?? '';
+    };
+    try {
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
+      const off = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI' } });
+      const removeOff = await run({ grants: [ACCESS.PLAYER], options: { remove: true, name: 'HI' } });
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', true, { actorId: ALICE });
+      const neon = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue' } });
+      const neonNoText = await run({ grants: [ACCESS.PLAYER], options: { colors: 'red,blue' } });
+      const neonSpacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue', spacing: 2 } });
+      const spacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', spacing: 4 } });
+      const protect = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', protect: true } });
+      const edit = await run({ grants: [ACCESS.PLAYER], options: { edit: true, name: 'HI', text: 'YO' } });
+      const toggle = await run({ grants: [ACCESS.PLAYER], options: { players: true } });
+      const staffNeon = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red,blue' } });
+      const okAll =
+        off.includes('Only staff can make signs') &&
+        removeOff.includes('not connected') &&
+        neon.includes('Only staff can make neon signs') &&
+        neonNoText.includes('Only staff can make neon signs') &&
+        neonSpacing.includes('Only staff can make neon signs') &&
+        spacing.includes('Player signs use spacing 1-3 m') &&
+        protect.includes('Only staff can protect a sign') &&
+        edit.includes('Only staff can edit saved signs') &&
+        toggle.includes('Only staff can change who may make signs') &&
+        staffNeon.includes('not connected');
+      if (!okAll) {
+        throw new Error(JSON.stringify({ off, removeOff, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon }));
+      }
+    } finally {
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
+      runtime.rconManager = previousRcon;
+    }
+  });
   const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });
   ok(
     'qr code is 25x25 with a quiet zone and becomes 14 block rows',

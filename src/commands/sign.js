@@ -238,11 +238,49 @@ export default {
       throw new ValidationError('Only staff can make signs on this server.');
     }
 
-    // Staff checks run before the connection check, so offline replies still
-    // name the real problem.
+    // Permission and input checks run before the connection check, so offline
+    // replies still name the real problem.
     if (ctx.option('edit') && !staff) throw new ValidationError('Only staff can edit saved signs.');
     if (ctx.option('rebuild') && !staff) throw new ValidationError('Only staff can rebuild saved signs.');
     if (ctx.option('clear') && !staff) throw new ValidationError('Only staff can clear every sign.');
+    if (!staff && !ctx.option('remove') && ctx.option('colors')) {
+      throw new ValidationError('Only staff can make neon signs. Leave `colors` empty for a small sign.');
+    }
+    if (ctx.option('colors') && ctx.option('spacing') != null) {
+      throw new ValidationError('Neon signs have a fixed dot spacing. Leave `spacing` empty, or build an entity sign without `colors`.');
+    }
+
+    const action = ['edit', 'rebuild', 'clear', 'remove'].some((name) => Boolean(ctx.option(name)));
+    const text = ctx.option('text');
+    if (!action && !text) {
+      throw new ValidationError('Give the sign text, or use `remove:true` with a name.');
+    }
+
+    // Player signs are small and short, so one bad sign cannot flood the map.
+    if (!staff && !ctx.option('remove')) {
+      if (String(text).trim().length > 8) {
+        throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
+      }
+      if (String(ctx.option('text2') ?? '').trim().length > 8) {
+        throw new ValidationError('Player signs hold up to 8 letters per line. Ask staff for a longer sign.');
+      }
+      const wantedSpacing = Number(ctx.option('spacing'));
+      if (Number.isFinite(wantedSpacing) && wantedSpacing > MAX_PLAYER_SPACING) {
+        throw new ValidationError(`Player signs use spacing 1-${MAX_PLAYER_SPACING} m. Ask staff for a bigger sign.`);
+      }
+      if (ctx.option('protect') === true) {
+        throw new ValidationError('Only staff can protect a sign with a Box zone.');
+      }
+      const mine = (await listEntitySigns({ guildId: ctx.guildId })).filter(
+        (row) => String(row.ownerDiscordId ?? '') === String(ctx.userId),
+      );
+      if (mine.length >= MAX_PLAYER_SIGNS) {
+        const names = mine.map((row) => `\`${row.name}\``).join(', ');
+        throw new ValidationError(
+          `You already have ${MAX_PLAYER_SIGNS} saved signs (${names}). Remove one with \`/sign remove:true name:<name>\` before you build another.`,
+        );
+      }
+    }
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -520,44 +558,9 @@ export default {
       return;
     }
 
-    const text = ctx.option('text');
-    if (!text) throw new ValidationError('Give the sign text, or use `remove:true` with a name.');
-
-    // Player signs are small and short, so one bad sign cannot flood the map.
-    if (!staff) {
-      if (ctx.option('colors')) {
-        throw new ValidationError('Only staff can make neon signs. Leave `colors` empty for a small sign.');
-      }
-      if (String(text).trim().length > 8) {
-        throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
-      }
-      if (String(ctx.option('text2') ?? '').trim().length > 8) {
-        throw new ValidationError('Player signs hold up to 8 letters per line. Ask staff for a longer sign.');
-      }
-      const wantedSpacing = Number(ctx.option('spacing'));
-      if (Number.isFinite(wantedSpacing) && wantedSpacing > MAX_PLAYER_SPACING) {
-        throw new ValidationError(`Player signs use spacing 1-${MAX_PLAYER_SPACING} m. Ask staff for a bigger sign.`);
-      }
-      if (ctx.option('protect') === true) {
-        throw new ValidationError('Only staff can protect a sign with a Box zone.');
-      }
-      const mine = (await listEntitySigns({ guildId: ctx.guildId })).filter(
-        (row) => String(row.ownerDiscordId ?? '') === String(ctx.userId),
-      );
-      if (mine.length >= MAX_PLAYER_SIGNS) {
-        const names = mine.map((row) => `\`${row.name}\``).join(', ');
-        throw new ValidationError(
-          `You already have ${MAX_PLAYER_SIGNS} saved signs (${names}). Remove one with \`/sign remove:true name:<name>\` before you build another.`,
-        );
-      }
-    }
-
     // A colour list makes a neon sign from small zones. Without it the sign is
     // made from real game entities, as before.
     if (ctx.option('colors')) {
-      if (ctx.option('spacing') != null) {
-        throw new ValidationError('Neon signs have a fixed dot spacing. Leave `spacing` empty, or build an entity sign without `colors`.');
-      }
       const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection, withYaw: true });
       const yaw = directionYaw(ctx.option('direction')) ?? (pose.yaw ?? 0);
       const entry = await createNeonSign({
