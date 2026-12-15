@@ -53,8 +53,9 @@ press **Spawn now**.
 The **Kit Builder** panel sets a kit up without a command string:
 
 1. Press **Register kit** and pick a kit that exists on the server.
-2. Press **Trigger phrase**. Type `!starter`, or a quick-chat line such as
-   `I need Wood - I Need`.
+2. Pick a trigger from the menu: **No trigger**, or a quick chat such as
+   **I need Wood**. Rust Console has no chat commands, so a typed `!word` is
+   not offered and is refused if typed into **Trigger phrase**.
 3. Press **Cooldown & messages**. Set the player cooldown, the shared server
    cooldown, and the claim and cooldown text.
 4. Pick one Discord role if only some members may claim it.

@@ -28,8 +28,10 @@ export default {
   async execute(ctx) {
     const [action] = ctx.args;
     const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
-    // Select menus carry the kit name in their value; buttons carry it in args.
-    const kitName = String(ctx.values?.[0] ?? ctx.args[1] ?? '').trim();
+    // A button carries the kit name in its custom id. A select menu carries the
+    // chosen value in `values`, so the id comes first: `bindpick` and `role`
+    // send a trigger or a role id, not the kit name.
+    const kitName = String(ctx.args?.[1] ?? ctx.values?.[0] ?? '').trim();
 
     const requireIndex = () => {
       const index = findIndex(kits, kitName);
@@ -115,7 +117,7 @@ export default {
       patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
       return ctx.panel('kit-panel', {
         kit: kit.name,
-        notice: bind ? `Players may type \`${bind}\` in game chat to claim **${kit.name}**.` : 'Trigger removed.',
+        notice: bind ? `Players may use the quick chat \`${bind}\` to claim **${kit.name}**.` : 'Trigger removed.',
       });
     }
 
@@ -130,8 +132,8 @@ export default {
             fields: [
               {
                 id: 'bind',
-                label: 'Chat word or quick-chat phrase (blank removes it)',
-                placeholder: 'I need Wood - I Need',
+                label: 'Quick-chat phrase (blank removes it)',
+                placeholder: 'I need Wood',
                 value: kit.bind ?? '',
                 required: false,
                 maxLength: 48,
@@ -141,16 +143,17 @@ export default {
         );
       }
 
-      // A bind is a typed word (`!starter`) or a quick-chat phrase
-      // (`I need Wood - I Need`). Case and spacing do not matter.
+      // A bind is a quick-chat phrase (`I need Wood - I Need`). Case and
+      // spacing do not matter. Rust Console has no chat commands, so a typed
+      // `!word` is refused.
       const bind = String(ctx.option('bind') ?? '')
         .replaceAll(/\s+/g, ' ')
         .trim()
         .slice(0, 48);
-      if (bind.startsWith('!') && !/^![a-z0-9_-]{1,23}$/i.test(bind)) {
-        throw new ValidationError('A word bind starts with **!** and uses letters, numbers, _ or -. Example: `!starter`.');
+      if (bind.startsWith('!')) {
+        throw new ValidationError('Rust Console has no chat commands. Use a quick chat instead, for example `I need Wood`.');
       }
-      if (bind && !bind.startsWith('!') && bind.length < 4) {
+      if (bind && bind.length < 4) {
         throw new ValidationError('A quick-chat bind needs at least 4 characters. Example: `I need Wood`.');
       }
       const clash = kits.find((entry, position) => position !== index && bindMatches(entry.bind, bind));
@@ -160,7 +163,7 @@ export default {
       patchGuildSetting(ctx.guildId, 'misc.kits', next, { actorId: ctx.userId });
       return ctx.panel('kit-panel', {
         kit: kit.name,
-        notice: bind ? `Players may type \`${bind}\` in game chat to claim **${kit.name}**.` : 'Bind removed.',
+        notice: bind ? `Players may use the quick chat \`${bind}\` to claim **${kit.name}**.` : 'Bind removed.',
       });
     }
 
