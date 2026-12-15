@@ -5704,12 +5704,27 @@ async function main() {
   );
   ok('zone gradient walks between two colours', new Set([0, 1, 2, 3].map((i) => gradientColor([[255, 255, 255], [0, 0, 255]], i, 4, 'vertical').join(','))).size > 2);
   ok('5x7 font renders text and rejects unknown glyphs', textToPixels('AB').pixels.length > 20 && textToPixels('\u2603').text === '');
-  const signPlan = buildSignCommands({ signName: 'smoke', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: ['cyan'], gradientMode: 'solid' });
+  const signPlan = buildSignCommands({ signName: 'smoke', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'cyan,magenta', random: () => 0 });
   ok(
-    'sign plan uses a Sphere, showarea and no chat message',
+    'neon sign creates each dot away and moves it into the letter',
     signPlan.commands[0].includes('Sphere 1.05') &&
-      signPlan.commands.some((command) => command.includes('showarea 1')) &&
-      signPlan.commands.some((command) => command.includes('showchatmessage 0')),
+      signPlan.commands[0].includes('(-40,0,0)') &&
+      signPlan.commands[1].includes('position (') &&
+      signPlan.commands.some((command) => command.includes('showchatmessage 0')) &&
+      signPlan.commands.some((command) => command.includes('color (0,255,255)')) &&
+      signPlan.dots.length > 10,
+  );
+  const twoLine = buildSignCommands({ signName: 'smoke2', text: 'A', text2: 'B', anchor: { x: 0, y: 0, z: 0 }, colors: 'cyan,red', random: () => 0.9 });
+  ok(
+    'neon sign lower line adds dots and uses the second colour',
+    twoLine.dots.length > signPlan.dots.length &&
+      twoLine.dots.some((dot) => dot.color === '#ff0000') &&
+      twoLine.height > signPlan.height,
+  );
+  ok(
+    'neon sign needs 2 to 5 colours',
+    (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'cyan' }); return false; } catch { return true; } })() &&
+      (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'red,green,blue,cyan,magenta,white' }); return false; } catch { return true; } })(),
   );
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);

@@ -33,23 +33,25 @@ zones.listcustomzones
 - `src/services/zones/neon-signs.js`: sign geometry, spawning, deleting, `signs.json`, expiry sweep.
 - `src/services/zones/portal-domes.js`: 1-3 shell domes, `portals.json`, portal enter message and teleport.
 - `/dome create|delete|list`; `/booth create|nudge|delete|list`; `/notifications` for auction DM opt-out.
-- `/sign ...` is **hidden** in `src/commands-disabled/sign` because the console refuses the dots.
+- `/sign colors:…` builds a neon sign from small zones (create away, then move). `/sign` without
+  colours builds a dot sign from real game entities.
 - Settings live in guild settings under `signs.*` (this bot has no `config.json`; SQLite is the config store).
 
-## Blocker: dot-matrix signs
+## Dot-matrix signs: create away, then move
 
-The dot-matrix design cannot run on this console build. One 5x7 letter needs 11-20 dots, and the
-server allows only **five zones near each other**. Even at 4 m dot spacing a single glyph was
-refused at the sixth dot. Spreading the dots far enough apart makes a single letter tens of metres
-wide, so it is no longer a readable sign.
+The console refuses a sixth zone near five others: `Too many zones nearby! Max [5]`. The rule is
+about density, not a total count. Live tests on 15 December 2026:
 
-`/sign create` still builds the exact command plan, rate-limits it and cleans up after a refusal,
-but the server rejects it with `Too many zones nearby! Max [5]`. Player signs cannot work until
-the console raises that limit.
+- Ten dots in a line 4 m apart: all created.
+- A 6x5 grid at 2.05 m spacing: five created, the sixth refused.
+- Twelve dots created 4 m apart, then moved with `position` into a 2.05 m grid: all twelve moved,
+  and `zones.customzoneinfo` showed the new positions.
 
-The `/sign` commands are therefore **hidden**: the folder is `src/commands-disabled/sign`, which the
-loader does not read. Move it back to `src/commands` to try again. The expiry sweep and saved
-settings stay in place, so existing rows (if any) still clean up.
+So a dot is created 40 m from the sign and then moved into its letter. `position` is not checked.
+`/sign colors:cyan,magenta text:NUKE` uses this: 2-5 colours, one random colour per dot, dots
+1.68 m apart so they overlap and blend, and an optional lower line with `text2`.
+
+A dot cannot be smaller than 1.05 m, so a letter is about 8 x 12 m. A short word is a large sign.
 
 ## Domes
 

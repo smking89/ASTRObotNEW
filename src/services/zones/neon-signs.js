@@ -3,30 +3,41 @@ import { env } from '../../config/env.js';
 import { createLogger } from '../../core/logger.js';
 import { ValidationError } from '../../core/errors.js';
 import { textToPixels } from './font-5x7.js';
-import { gradientColor, parseColorList, rgbToHex, rgbTuple } from './colors.js';
+import { parseColor, rgbToHex, rgbTuple } from './colors.js';
 import { createJsonStore, removeZones, runZoneCommands } from './zone-store.js';
 
 const log = createLogger('neon-signs');
 
 /**
- * Floating neon signs built from tiny Sphere custom zones.
+ * Neon signs built from small Sphere custom zones.
  *
- * The owner console refuses a zone radius of 1 or less ("Input a size greater
- * than 1"), so a dot is 1.05 m at scale 1 and the spacing is 2.05x the radius.
- * A five-letter word is therefore a large floating sign, not a small label.
- * The dot count is capped and every command is rate-limited.
+ * The console refuses a sixth zone near five others, so a dot cannot be created
+ * in its letter position. Each dot is created 40 m away and then moved into the
+ * letter with `position`, which the console does not check. Live test on
+ * Astro 3X: 12 dots created 4 m apart and moved into a 2.05 m grid, all
+ * accepted, and `zones.customzoneinfo` showed the new positions.
+ *
+ * The console refuses a sphere radius of 1 or less ("Input a size greater than
+ * 1"), so one dot is 1.05 m and a letter is about 8 x 12 m. Dots overlap by
+ * 20%, so two colours blend where they meet.
  */
 
-export const MIN_DOT_RADIUS = 1.05;
-export const DOT_RADIUS_PER_SCALE = 0.15;
-export const DOT_SPACING_FACTOR = 2.05;
-/** One dot needs create + showarea + color + chat-off: four commands. */
-export const COMMANDS_PER_DOT = 4;
-export const MAX_DOTS = 260;
+export const DOT_RADIUS = 1.05;
+/** Spacing is 2 x radius x this, so 1.68 m and a 20% overlap. */
+export const DOT_OVERLAP = 0.8;
+export const DOT_SPACING = DOT_RADIUS * 2 * DOT_OVERLAP;
+/** Rows of dots between the upper and the lower line. */
+export const LINE_GAP_ROWS = 2;
+/** How far from the sign a dot is created before it is moved into place. */
+export const STAGING_DISTANCE = 40;
+export const MIN_COLORS = 2;
+export const MAX_COLORS = 5;
+export const MAX_DOTS = 200;
 export const MAX_SIGN_ZONE_NAME = 48;
 export const MAX_SIGN_NAME = 20;
-
-const GRADIENTS = new Set(['solid', 'horizontal', 'vertical']);
+export const MAX_SIGN_TEXT = 12;
+/** One dot needs create + move + colour + chat-off: four commands. */
+export const COMMANDS_PER_DOT = 4;
 
 const signStore = createJsonStore({
   file: () => path.join(path.dirname(path.resolve(env.databasePath)), 'signs.json'),
@@ -49,13 +60,12 @@ export function cleanSignName(value) {
   return name;
 }
 
-export function dotRadiusFor(scale = 1) {
-  const numeric = Number(scale) || 1;
-  return Math.max(MIN_DOT_RADIUS, DOT_RADIUS_PER_SCALE * numeric);
-}
-
 export function zoneNameFor(signName, index) {
   return `sign_${signName}_${String(index).padStart(4, '0')}`.slice(0, MAX_SIGN_ZONE_NAME);
+}
+
+function round(value) {
+  return Math.round(Number(value) * 100) / 100;
 }
 
 /** Rotates a horizontal offset around the Y axis so the sign faces `yaw`. */
@@ -68,74 +78,99 @@ export function dotPosition({ anchor, yaw, offsetX, offsetY }) {
   };
 }
 
-function round(value) {
-  return Math.round(Number(value) * 100) / 100;
+/** Where a dot waits before it is moved into the sign. */
+export function stagingPoint(anchor) {
+  const x = Number(anchor?.x) || 0;
+  return {
+    x: round(x + (x >= 0 ? -STAGING_DISTANCE : STAGING_DISTANCE)),
+    y: round(Number(anchor?.y) || 0),
+    z: round(Number(anchor?.z) || 0),
+  };
 }
 
-function normaliseGradient(mode) {
-  const value = String(mode ?? 'solid').toLowerCase();
-  return GRADIENTS.has(value) ? value : 'solid';
-}
-
-export function resolveGradientColors(colorsInput) {
-  const colors = Array.isArray(colorsInput) ? colorsInput.map((entry) => parseColorList(entry, { max: 1, fallback: 'white' })[0]) : parseColorList(colorsInput, { max: 3 });
-  return colors.length > 0 ? colors : [[255, 255, 255]];
+/** 2 to 5 colours, separated by commas. */
+export function resolvePalette(colors) {
+  const parts = Array.isArray(colors) ? colors : String(colors ?? '').split(/[;,]/);
+  const list = parts.map((part) => String(part).trim()).filter(Boolean);
+  if (list.length < MIN_COLORS) {
+    throw new ValidationError(
+      `Give ${MIN_COLORS} to ${MAX_COLORS} colours, separated by commas, for example \`cyan,magenta\`.`,
+    );
+  }
+  if (list.length > MAX_COLORS) {
+    throw new ValidationError(`Use ${MAX_COLORS} colours or fewer.`);
+  }
+  return list.map(parseColor);
 }
 
 /**
  * Builds the command list for one sign without sending anything. Exported so
  * tests can check the geometry, colours and command syntax without a server.
+ * `random` is injectable so a test gets the same colours every run.
  */
-export function buildSignCommands({ signName, text, anchor, yaw = 0, colors = ['cyan'], gradientMode = 'solid', scale = 1 }) {
-  const pixels = textToPixels(text);
-  if (!pixels.text) throw new ValidationError('The sign text is empty.');
-  if (pixels.pixels.length === 0) throw new ValidationError('The sign text has no readable characters.');
-  if (pixels.pixels.length > MAX_DOTS) {
-    throw new ValidationError(`That text needs ${pixels.pixels.length} zones. The limit is ${MAX_DOTS}. Use fewer characters.`);
-  }
+export function buildSignCommands({ signName, text, text2 = null, anchor, yaw = 0, colors, random = Math.random }) {
+  const upper = textToPixels(text);
+  if (!upper.text) throw new ValidationError('The sign text is empty.');
+  if (upper.pixels.length === 0) throw new ValidationError('The sign text has no readable characters.');
 
-  const radius = dotRadiusFor(scale);
-  const spacing = radius * DOT_SPACING_FACTOR;
-  const palette = resolveGradientColors(colors);
-  const mode = normaliseGradient(gradientMode);
+  const lower = text2 ? textToPixels(text2) : null;
+  if (lower && lower.pixels.length === 0) throw new ValidationError('The lower line has no readable characters.');
+
+  const width = Math.max(upper.width, lower?.width ?? 0);
+  const height = upper.height + (lower ? LINE_GAP_ROWS + lower.height : 0);
+  const palette = resolvePalette(colors);
   const name = cleanSignName(signName);
   const anchorPoint = { x: Number(anchor.x) || 0, y: Number(anchor.y) || 0, z: Number(anchor.z) || 0 };
+  const spacing = DOT_SPACING;
+  const staging = stagingPoint(anchorPoint);
 
   const commands = [];
   const zoneNames = [];
   const dots = [];
 
-  for (const [index, pixel] of pixels.pixels.entries()) {
-    const offsetX = (pixel.col - (pixels.width - 1) / 2) * spacing;
-    const offsetY = ((pixels.height - 1) / 2 - pixel.row) * spacing;
-    const position = dotPosition({ anchor: anchorPoint, yaw, offsetX, offsetY });
-    const color =
-      mode === 'horizontal'
-        ? gradientColor(palette, pixel.col, pixels.width, 'horizontal')
-        : mode === 'vertical'
-          ? gradientColor(palette, pixel.row, pixels.height, 'vertical')
-          : palette[0];
-    const zoneName = zoneNameFor(name, index + 1);
+  const placeLine = (line, rowOffset) => {
+    const colOffset = (width - line.width) / 2;
+    for (const pixel of line.pixels) {
+      const col = pixel.col + colOffset;
+      const row = pixel.row + rowOffset;
+      const offsetX = (col - (width - 1) / 2) * spacing;
+      const offsetY = ((height - 1) / 2 - row) * spacing;
+      const position = dotPosition({ anchor: anchorPoint, yaw, offsetX, offsetY });
+      const color = palette[Math.min(palette.length - 1, Math.floor(random() * palette.length))];
+      const zoneName = zoneNameFor(name, dots.length + 1);
 
-    // PvP, NPC damage, radiation, building damage and building are all off, and
-    // no chat message is sent. The dot is a light, not a rule change.
-    commands.push(
-      `zones.createcustomzone "${zoneName}" (${position.x},${position.y},${position.z}) ${round(yaw)} Sphere ${round(radius)} 0 0 0 0 0`,
-      `zones.editcustomzone "${zoneName}" showarea 1`,
-      `zones.editcustomzone "${zoneName}" color ${rgbTuple(color)}`,
-      `zones.editcustomzone "${zoneName}" showchatmessage 0`,
+      // PvP, NPC damage, radiation, building damage and building are all off.
+      // The dot is a light, not a rule change, so its chat message is off too.
+      commands.push(
+        `zones.createcustomzone "${zoneName}" (${staging.x},${staging.y},${staging.z}) 0 Sphere ${DOT_RADIUS} 0 0 0 0 0`,
+        `zones.editcustomzone "${zoneName}" position (${position.x},${position.y},${position.z})`,
+        `zones.editcustomzone "${zoneName}" color ${rgbTuple(color)}`,
+        `zones.editcustomzone "${zoneName}" showchatmessage 0`,
+      );
+      zoneNames.push(zoneName);
+      dots.push({ zoneName, position, color: rgbToHex(color) });
+    }
+  };
+
+  placeLine(upper, 0);
+  if (lower) placeLine(lower, upper.height + LINE_GAP_ROWS);
+
+  if (dots.length > MAX_DOTS) {
+    throw new ValidationError(
+      `That sign needs ${dots.length} zones. The limit is ${MAX_DOTS}. Use shorter text, or a lower line only.`,
     );
-    zoneNames.push(zoneName);
-    dots.push({ zoneName, position, color: rgbToHex(color) });
   }
 
   return {
     signName: name,
-    text: pixels.text,
-    radius,
+    text: upper.text,
+    text2: lower?.text ?? null,
+    radius: DOT_RADIUS,
     spacing,
-    gradientMode: mode,
+    width,
+    height,
     colors: palette.map(rgbToHex),
+    staging,
     zoneNames,
     dots,
     commands,
@@ -151,24 +186,26 @@ export async function createNeonSign({
   connection,
   signName,
   text,
+  text2 = null,
   anchor,
   yaw = 0,
-  colors = ['cyan'],
-  gradientMode = 'solid',
-  scale = 1,
+  colors,
   ownerDiscordId = null,
   isAdmin = false,
   expiresAt = null,
+  random = Math.random,
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
   const state = await readSigns();
   const name = cleanSignName(signName);
-  const existing = state.signs.find((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase());
+  const existing = state.signs.find(
+    (entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase(),
+  );
   if (existing) throw new ValidationError(`A sign named **${existing.name}** already exists on this server. Delete it first.`);
 
-  const plan = buildSignCommands({ signName: name, text, anchor, yaw, colors, gradientMode, scale });
+  const plan = buildSignCommands({ signName: name, text, text2, anchor, yaw, colors, random });
   const failures = await runZoneCommands({ guildId, connection, commands: plan.commands });
 
   if (failures.length > 0) {
@@ -180,13 +217,16 @@ export async function createNeonSign({
     name: plan.signName,
     guildId: String(guildId),
     text: plan.text,
+    text2: plan.text2,
     anchor: { x: Number(anchor.x), y: Number(anchor.y), z: Number(anchor.z) },
     yaw: Number(yaw) || 0,
-    scale: Number(scale) || 1,
-    colors: plan.colors,
-    gradientMode: plan.gradientMode,
     radius: plan.radius,
+    spacing: plan.spacing,
+    width: plan.width,
+    height: plan.height,
+    colors: plan.colors,
     zoneNames: plan.zoneNames,
+    dots: plan.dots,
     ownerDiscordId: ownerDiscordId ? String(ownerDiscordId) : null,
     isAdmin: Boolean(isAdmin),
     createdAt: now(),
@@ -195,7 +235,7 @@ export async function createNeonSign({
 
   state.signs.push(entry);
   await writeSigns(state);
-  log.info(`Created sign ${entry.name} (${entry.zoneNames.length} zones) for guild ${guildId}.`);
+  log.info(`Created neon sign ${entry.name} (${entry.zoneNames.length} zones) for guild ${guildId}.`);
   return entry;
 }
 
@@ -203,11 +243,40 @@ async function deleteZoneNames({ guildId, connection, zoneNames }) {
   return removeZones({ guildId, connection, zoneNames });
 }
 
+/**
+ * Puts a saved sign back after a game-server start. Zones do not survive a
+ * restart, so every dot is created again and moved to its saved position with
+ * its saved colour. Leftover zones with the same names go first.
+ */
+export async function rebuildNeonSign({ guildId, connection, row }) {
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const dots = Array.isArray(row?.dots) ? row.dots : [];
+  if (dots.length === 0) throw new ValidationError('This saved sign has no dot list, so it cannot be rebuilt. Build it again.');
+
+  await deleteZoneNames({ guildId, connection, zoneNames: row.zoneNames ?? [] }).catch(() => null);
+
+  const staging = stagingPoint(row.anchor);
+  const commands = [];
+  for (const dot of dots) {
+    commands.push(
+      `zones.createcustomzone "${dot.zoneName}" (${staging.x},${staging.y},${staging.z}) 0 Sphere ${row.radius ?? DOT_RADIUS} 0 0 0 0 0`,
+      `zones.editcustomzone "${dot.zoneName}" position (${dot.position.x},${dot.position.y},${dot.position.z})`,
+      `zones.editcustomzone "${dot.zoneName}" color ${rgbTuple(parseColor(dot.color))}`,
+      `zones.editcustomzone "${dot.zoneName}" showchatmessage 0`,
+    );
+  }
+
+  const failures = await runZoneCommands({ guildId, connection, commands });
+  return { dots: dots.length, failures };
+}
+
 /** Deletes every sub-zone of a sign and removes it from signs.json. */
 export async function deleteNeonSign({ guildId, connection, signName, ownerDiscordId = null, isAdmin = false }) {
   const state = await readSigns();
   const name = cleanSignName(signName);
-  const index = state.signs.findIndex((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase());
+  const index = state.signs.findIndex(
+    (entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase(),
+  );
   if (index === -1) throw new ValidationError(`There is no sign named **${name}** on this server.`);
 
   const entry = state.signs[index];
@@ -231,15 +300,17 @@ export async function deleteNeonSign({ guildId, connection, signName, ownerDisco
 export async function listSigns({ guildId = null, ownerDiscordId = null } = {}) {
   const state = await readSigns();
   return state.signs
-    .filter((entry) => (guildId == null || String(entry.guildId) === String(guildId)))
-    .filter((entry) => (ownerDiscordId == null || String(entry.ownerDiscordId ?? '') === String(ownerDiscordId)));
+    .filter((entry) => guildId == null || String(entry.guildId) === String(guildId))
+    .filter((entry) => ownerDiscordId == null || String(entry.ownerDiscordId ?? '') === String(ownerDiscordId));
 }
 
 export async function findSign({ guildId, signName }) {
   const name = cleanSignName(signName);
   const state = await readSigns();
   return (
-    state.signs.find((entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase()) ?? null
+    state.signs.find(
+      (entry) => String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === name.toLowerCase(),
+    ) ?? null
   );
 }
 
@@ -248,7 +319,8 @@ export async function forgetSign({ guildId, signName }) {
   const state = await readSigns();
   const before = state.signs.length;
   state.signs = state.signs.filter(
-    (entry) => !(String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === String(signName).toLowerCase()),
+    (entry) =>
+      !(String(entry.guildId) === String(guildId) && entry.name.toLowerCase() === String(signName).toLowerCase()),
   );
   if (state.signs.length !== before) await writeSigns(state);
   return before - state.signs.length;
@@ -289,7 +361,7 @@ export async function sweepExpiredSigns({ rconManager, now = () => Date.now(), o
   return { removed, skipped, due: due.length };
 }
 
-/** Test helper: where the file lives (also shown in /sign info for staff). */
+/** Test helper: where the file lives (also shown in `/sign info` for staff). */
 export function signsFilePath() {
   return signStore.path();
 }

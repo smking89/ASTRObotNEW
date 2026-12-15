@@ -22,6 +22,13 @@ import {
   takeEntitySign,
   updateEntitySign,
 } from '../services/entity-signs.js';
+import {
+  createNeonSign,
+  deleteNeonSign,
+  findSign as findNeonSign,
+  listSigns as listNeonSigns,
+  rebuildNeonSign,
+} from '../services/zones/neon-signs.js';
 import { deleteProtectBox } from '../services/zones/protect-boxes.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { clearServerZones, listServerZones } from '../services/zones/zone-cleanup.js';
@@ -32,7 +39,7 @@ const log = createLogger('sign');
 export default {
   data: new SlashCommandBuilder()
     .setName('sign')
-    .setDescription('Build a sign from real game entities. Remove a bad sign by name. Staff only.')
+    .setDescription('Build a sign from game entities, or a neon sign from small zones with colors. Staff only.')
     .setDMPermission(false)
     .addStringOption((option) =>
       option.setName('text').setDescription('Letters, numbers and basic punctuation (up to 12).').setRequired(false).setMaxLength(12),
@@ -71,19 +78,17 @@ export default {
     )
     .addStringOption((option) =>
       option
-        .setName('neon')
-        .setDescription('Glow: colour the Box around the sign like a neon frame.')
+        .setName('colors')
+        .setDescription('Neon sign: 2 to 5 colours, comma separated (cyan,magenta). Builds the sign from small zones.')
         .setRequired(false)
-        .addChoices(
-          { name: 'Cyan', value: 'cyan' },
-          { name: 'Magenta', value: 'magenta' },
-          { name: 'Green', value: 'green' },
-          { name: 'Gold', value: 'gold' },
-          { name: 'Red', value: 'red' },
-          { name: 'Purple', value: 'purple' },
-          { name: 'Blue', value: 'blue' },
-          { name: 'White', value: 'white' },
-        ),
+        .setMaxLength(80),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('text2')
+        .setDescription('Neon sign: a second line under the first (up to 12).')
+        .setRequired(false)
+        .setMaxLength(12),
     )
     .addBooleanOption((option) =>
       option.setName('protect').setDescription('Put one Box zone around the sign, so players cannot build there or break it. Default yes.').setRequired(false),
@@ -197,19 +202,26 @@ export default {
     }
 
     if (ctx.option('list')) {
-      const rows = await listEntitySigns({ guildId: ctx.guildId });
+      const [rows, neonRows] = await Promise.all([
+        listEntitySigns({ guildId: ctx.guildId }),
+        listNeonSigns({ guildId: ctx.guildId }),
+      ]);
+      const lines = [
+        ...rows.map(
+          (row) =>
+            `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})` +
+            (row.protect ? ' · protected' : ' · no Box zone'),
+        ),
+        ...neonRows.map(
+          (row) =>
+            `**${row.name}** · neon "${row.text}${row.text2 ? ` / ${row.text2}` : ''}" · ${row.zoneNames?.length ?? 0} zones · ${(row.colors ?? []).join(' ')}`,
+        ),
+      ];
       await ctx.reply({
         embeds: [
           buildEmbed({
-            title: `Saved signs (${rows.length})`,
-            description:
-              rows
-                .map(
-                  (row) =>
-                    `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})` +
-                    (row.protect ? ' · protected' : ' · no Box zone'),
-                )
-                .join('\n') || 'No saved signs. Build one with `/sign text:WELCOME name:welcome`.',
+            title: `Saved signs (${lines.length})`,
+            description: lines.join('\n') || 'No saved signs. Build one with `/sign text:WELCOME name:welcome`.',
             color: COLORS.brand,
           }),
         ],
@@ -280,7 +292,29 @@ export default {
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const row = await findEntitySign({ guildId: ctx.guildId, name });
-      if (!row) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+      if (!row) {
+        const neonRow = await findNeonSign({ guildId: ctx.guildId, signName: name });
+        if (!neonRow) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+        const result = await rebuildNeonSign({ guildId: ctx.guildId, connection, row: neonRow });
+        await ctx.reply({
+          embeds: [
+            buildEmbed({
+              title: `Neon sign rebuilt: ${neonRow.name}`,
+              description: [
+                `${result.dots} dot zone(s) back in the world.`,
+                result.failures.length
+                  ? `${result.failures.length} command(s) failed: \`${result.failures[0].slice(0, 200)}\``
+                  : null,
+              ]
+                .filter(Boolean)
+                .join('\n'),
+              color: result.failures.length ? COLORS.neutral : COLORS.success,
+            }),
+          ],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
 
       // Old dots are removed first, so a rebuild never doubles the sign.
       const result = await rebuildSignRow({ connection, row });
@@ -317,6 +351,16 @@ export default {
       let entities = 0;
       let zones = 0;
       const stuck = [];
+      const neonRows = await listNeonSigns({ guildId: ctx.guildId });
+      let neonZones = 0;
+      for (const saved of neonRows) {
+        try {
+          const removed = await deleteNeonSign({ guildId: ctx.guildId, connection, signName: saved.name, isAdmin: true });
+          neonZones += removed.zoneNames?.length ?? 0;
+        } catch (error) {
+          stuck.push(`${saved.name} (${error.message.slice(0, 80)})`);
+        }
+      }
       for (const saved of rows) {
         const row = await takeEntitySign({ guildId: ctx.guildId, name: saved.name });
         const result = await removeSignEntities({ connection, ids: row.ids });
@@ -353,12 +397,15 @@ export default {
       await ctx.reply({
         embeds: [
           buildEmbed({
-            title: `Signs cleared (${rows.length})`,
+            title: `Signs cleared (${rows.length + neonRows.length})`,
             description: [
               `${entities} dot(s) removed with \`entid kill\` · ${zones} Box zone(s) removed.`,
+              neonZones ? `${neonZones} neon dot zone(s) removed.` : null,
               orphans ? `${orphans} leftover sign zone(s) removed too.` : null,
               stuck.length ? `Still there: ${stuck.join(', ')}. Run the command again.` : null,
-              rows.length === 0 && orphans === 0 ? 'There were no saved signs or leftover sign zones on this server.' : null,
+              rows.length === 0 && neonRows.length === 0 && orphans === 0
+                ? 'There were no saved signs or leftover sign zones on this server.'
+                : null,
             ]
               .filter(Boolean)
               .join('\n'),
@@ -373,6 +420,30 @@ export default {
     if (ctx.option('remove')) {
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
+
+      // A neon sign is a set of zones, not entities, so it has its own delete.
+      const neonRow = await findNeonSign({ guildId: ctx.guildId, signName: name });
+      if (neonRow) {
+        const removed = await deleteNeonSign({
+          guildId: ctx.guildId,
+          connection,
+          signName: name,
+          ownerDiscordId: ctx.userId,
+          isAdmin: staff,
+        });
+        await ctx.reply({
+          embeds: [
+            buildEmbed({
+              title: `Neon sign removed: ${removed.name}`,
+              description: `${removed.zoneNames?.length ?? 0} dot zone(s) removed.`,
+              color: COLORS.success,
+            }),
+          ],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
       const row = await takeEntitySign({ guildId: ctx.guildId, name });
       const result = await removeSignEntities({ connection, ids: row.ids });
       let zoneNote = null;
@@ -413,6 +484,43 @@ export default {
 
     const text = ctx.option('text');
     if (!text) throw new ValidationError('Give the sign text, or use `remove:true` with a name.');
+
+    // A colour list makes a neon sign from small zones. Without it the sign is
+    // made from real game entities, as before.
+    if (ctx.option('colors')) {
+      const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection, withYaw: true });
+      const yaw = directionYaw(ctx.option('direction')) ?? (pose.yaw ?? 0);
+      const entry = await createNeonSign({
+        guildId: ctx.guildId,
+        connection,
+        signName: ctx.option('name') ?? text,
+        text,
+        text2: ctx.option('text2') ?? null,
+        anchor: pose.position,
+        yaw,
+        colors: ctx.option('colors'),
+        ownerDiscordId: ctx.userId,
+        isAdmin: staff,
+      });
+      const minutes = Math.max(1, Math.ceil((entry.zoneNames.length * 4) / 6 / 60));
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: `Neon sign built: ${entry.text}${entry.text2 ? ` / ${entry.text2}` : ''}`,
+            description: [
+              `${entry.zoneNames.length} dot zones · ${entry.colors.join(' ')}`,
+              `Size about ${Math.round(entry.width * entry.spacing)} × ${Math.round(entry.height * entry.spacing)} m · dots ${entry.spacing.toFixed(2)} m apart, so they overlap and blend.`,
+              `Position from **${pose.source}**${pose.yaw == null ? '' : ` · yaw ${Math.round(pose.yaw)}°`}`,
+              `The dots took about ${minutes} minute(s) to place.`,
+              `Remove it with \`/sign remove:true name:${entry.name}\`.`,
+            ].join('\n'),
+            color: COLORS.success,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     const key = String(ctx.option('pixel') ?? 'stone');
     const pixel = SIGN_PIXELS[key];
@@ -456,14 +564,11 @@ export default {
     // Protection is on unless the staff member says no. The sign stays useful
     // without it, so a refused box is reported, not thrown.
     let protectNote = null;
-    const neon = ctx.option('neon') ? String(ctx.option('neon')) : null;
-    if (saved && (ctx.option('protect') !== false || neon)) {
+    if (saved && ctx.option('protect') !== false) {
       try {
-        const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved, color: neon, neon: Boolean(neon) });
+        const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved });
         saved = (await updateEntitySign({ guildId: ctx.guildId, name: saved.name, patch: { protect } })) ?? saved;
-        protectNote = neon
-          ? `Neon \`${neon}\` panel: Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) glows behind the dots.`
-          : `Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) keeps players out.`;
+        protectNote = `Box zone \`${protect.name}\` (${protect.size.x}×${protect.size.y}×${protect.size.z} m) keeps players out.`;
       } catch (error) {
         protectNote = `The Box zone failed: ${error.message.slice(0, 160)}. The sign is still there. Try \`/protect\`.`;
       }
