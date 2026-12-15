@@ -6511,6 +6511,52 @@ async function main() {
       throw new Error(`zone timer send is wrong: sent=${sent} command=${commands[0]}`);
     }
   });
+  await okAsync('qr zone check refuses a saved arena zone', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'qr-arena-zone-'));
+    const service = new URL('../src/services/qr-broadcast-service.js', import.meta.url).href;
+    const guildId = '100000000000000710';
+    fs.writeFileSync(
+      pathJoin(dir, 'arena-zones.json'),
+      JSON.stringify({ arenas: [{ name: 'Aim_Train', zoneName: 'Aim_Train', guildId }] }),
+    );
+    const script = `
+      const { checkQrBroadcastZone } = await import(${JSON.stringify(service)});
+      const guildId = ${JSON.stringify(guildId)};
+      const fake = {
+        connected: true,
+        request: async (command) => {
+          if (command === 'zones.listcustomzones') return 'Name [Aim_Train] Enabled [True]\\nName [qr_banner] Enabled [True]';
+          if (command === 'zones.listmonumentkillzones') return 'Name [harbor_1] Enabled [True]';
+          return '';
+        },
+      };
+      let arenaMessage = '';
+      try {
+        await checkQrBroadcastZone({ guildId, connection: fake, zoneName: 'aim_train' });
+      } catch (error) {
+        arenaMessage = error.message;
+      }
+      const accepted = await checkQrBroadcastZone({ guildId, connection: fake, zoneName: 'QR_BANNER' });
+      console.log(JSON.stringify({ arenaMessage, accepted }));
+      process.exit(/is an arena zone/.test(arenaMessage) && accepted === 'qr_banner' ? 0 : 1);
+    `;
+    try {
+      const out = execFileSync(process.execPath, ['--experimental-sqlite', '--input-type=module', '-e', script], {
+        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        timeout: 30_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      if (!out.trim().endsWith('{"arenaMessage":"**Aim_Train** is an arena zone. Use a dedicated Custom Zone, because this changes the zone entry message.","accepted":"qr_banner"}')) {
+        throw new Error(`unexpected zone check output: ${out.trim()}`);
+      }
+    } catch (error) {
+      throw new Error(error.stderr?.trim() || error.message);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
   const boothInfo = parseBoothInfo(
