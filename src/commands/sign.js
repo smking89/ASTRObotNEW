@@ -88,9 +88,9 @@ export default {
     .addStringOption((option) =>
       option
         .setName('colors')
-        .setDescription('Neon sign: 2 to 5 colours, comma separated (cyan,magenta). Builds the sign from small zones.')
+        .setDescription('Neon sign, staff only: 2-5 colours, comma separated (red orange, sky blue or #FF5F1F).')
         .setRequired(false)
-        .setMaxLength(80),
+        .setMaxLength(150),
     )
     .addStringOption((option) =>
       option
@@ -179,10 +179,6 @@ export default {
       return;
     }
 
-    if (!staff && !signSettings.allowPlayers) {
-      throw new ValidationError('Only staff can make signs on this server.');
-    }
-
     if (ctx.option('preview')) {
       const text = ctx.option('text');
       if (!text) throw new ValidationError('Give the sign text to preview, for example `/sign preview:true text:WELCOME`.');
@@ -205,18 +201,22 @@ export default {
     }
 
     if (ctx.option('list')) {
-      if (!staff) throw new ValidationError('Only staff can list saved signs.');
-      const [rows, neonRows] = await Promise.all([
+      const [allRows, neonRows] = await Promise.all([
         listEntitySigns({ guildId: ctx.guildId }),
         listNeonSigns({ guildId: ctx.guildId }),
       ]);
+      // Players see their own signs here, so they can find the name to remove.
+      const rows = staff
+        ? allRows
+        : allRows.filter((row) => String(row.ownerDiscordId ?? '') === String(ctx.userId));
+      const visibleNeon = staff ? neonRows : [];
       const lines = [
         ...rows.map(
           (row) =>
             `**${row.name}** · "${row.text}" · ${row.ids.length} dots · (${Math.round(row.x)}, ${Math.round(row.y)}, ${Math.round(row.z)})` +
             (row.protect ? ' · protected' : ' · no Box zone'),
         ),
-        ...neonRows.map(
+        ...visibleNeon.map(
           (row) =>
             `**${row.name}** · neon "${row.text}${row.text2 ? ` / ${row.text2}` : ''}" · ${row.zoneNames?.length ?? 0} zones · ${(row.colors ?? []).join(' ')}`,
         ),
@@ -234,11 +234,20 @@ export default {
       return;
     }
 
+    if (!staff && !signSettings.allowPlayers && !ctx.option('remove')) {
+      throw new ValidationError('Only staff can make signs on this server.');
+    }
+
+    // Staff checks run before the connection check, so offline replies still
+    // name the real problem.
+    if (ctx.option('edit') && !staff) throw new ValidationError('Only staff can edit saved signs.');
+    if (ctx.option('rebuild') && !staff) throw new ValidationError('Only staff can rebuild saved signs.');
+    if (ctx.option('clear') && !staff) throw new ValidationError('Only staff can clear every sign.');
+
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
     if (ctx.option('edit')) {
-      if (!staff) throw new ValidationError('Only staff can edit saved signs.');
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const text = ctx.option('text');
@@ -295,13 +304,15 @@ export default {
     }
 
     if (ctx.option('rebuild')) {
-      if (!staff) throw new ValidationError('Only staff can rebuild saved signs.');
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const row = await findEntitySign({ guildId: ctx.guildId, name });
       if (!row) {
         const neonRow = await findNeonSign({ guildId: ctx.guildId, signName: name });
         if (!neonRow) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+        if (ctx.option('spacing') != null) {
+          throw new ValidationError('Neon signs have a fixed dot spacing. Remove `spacing` to rebuild this sign.');
+        }
         const result = await rebuildNeonSign({ guildId: ctx.guildId, connection, row: neonRow });
         await ctx.reply({
           embeds: [
@@ -324,14 +335,30 @@ export default {
       }
 
       // Old dots are removed first, so a rebuild never doubles the sign.
-      const result = await rebuildSignRow({ connection, row });
+      // A spacing value rebuilds the dots at the new distance.
+      const spacing = ctx.option('spacing') != null ? Number(ctx.option('spacing')) : undefined;
+      const plan =
+        spacing != null && spacing !== row.spacing
+          ? buildEntitySignPlan({
+              text: row.text,
+              x: row.x,
+              y: row.y,
+              z: row.z,
+              yaw: row.yaw ?? 0,
+              spacing,
+              flip: row.flip,
+              rotate: row.rotate,
+            })
+          : { pixels: row.pixels };
+      const result = await rebuildSignRow({ connection, row, plan });
 
       await ctx.reply({
         embeds: [
           buildEmbed({
             title: `Sign rebuilt: ${row.name}`,
             description: [
-              `${result.spawned} of ${row.pixels.length} dots back in the world.`,
+              `${result.spawned} of ${plan.pixels.length} dots back in the world.`,
+              result.row?.spacing !== row.spacing ? `Spacing is now ${result.row.spacing} m.` : null,
               result.removed ? `Removed ${result.removed} old dot(s) first.` : null,
               row.protect
                 ? result.protectError
@@ -352,7 +379,6 @@ export default {
     }
 
     if (ctx.option('clear')) {
-      if (!staff) throw new ValidationError('Only staff can clear every sign.');
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
       const rows = await listEntitySigns({ guildId: ctx.guildId });
       let entities = 0;
@@ -519,8 +545,9 @@ export default {
         (row) => String(row.ownerDiscordId ?? '') === String(ctx.userId),
       );
       if (mine.length >= MAX_PLAYER_SIGNS) {
+        const names = mine.map((row) => `\`${row.name}\``).join(', ');
         throw new ValidationError(
-          `You already have ${MAX_PLAYER_SIGNS} saved signs. Remove one with \`/sign remove:true name:…\` before you build another.`,
+          `You already have ${MAX_PLAYER_SIGNS} saved signs (${names}). Remove one with \`/sign remove:true name:<name>\` before you build another.`,
         );
       }
     }
@@ -528,6 +555,9 @@ export default {
     // A colour list makes a neon sign from small zones. Without it the sign is
     // made from real game entities, as before.
     if (ctx.option('colors')) {
+      if (ctx.option('spacing') != null) {
+        throw new ValidationError('Neon signs have a fixed dot spacing. Leave `spacing` empty, or build an entity sign without `colors`.');
+      }
       const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection, withYaw: true });
       const yaw = directionYaw(ctx.option('direction')) ?? (pose.yaw ?? 0);
       const entry = await createNeonSign({

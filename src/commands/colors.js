@@ -33,7 +33,7 @@ export default {
             names.length > 0 ? names.join(', ') : 'No colour names match that search.',
           ].join('\n'),
           color: COLORS.brand,
-          footer: `${colourWordLine({ limit: 5 })}…`,
+          footer: colourWordLine({ limit: 5 }),
         }),
       ],
       flags: MessageFlags.Ephemeral,

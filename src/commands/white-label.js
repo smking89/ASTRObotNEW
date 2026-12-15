@@ -4,7 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { getBranding, saveBranding } from '../db/repositories/branding.js';
 import { createDatabaseBackup } from '../services/database-backup-service.js';
 import { ValidationError } from '../core/errors.js';
-import { colourHex, colourLabel, colourWordLine } from '../config/colour-words.js';
+import { colourLabel, resolveColor } from '../config/colour-words.js';
 
 function brandFields(branding) {
   return [
@@ -109,13 +109,7 @@ export default {
       ['text', optionValues.textColor],
     ]) {
       if (value == null || !String(value).trim()) continue;
-      const color = colourHex(value);
-      if (!color) {
-        throw new ValidationError(
-          `"${String(value).trim()}" is not a colour. Use a word such as ${colourWordLine({ limit: 6 })}, or a code such as #e62127.`,
-        );
-      }
-      colors[key] = color;
+      colors[key] = resolveColor(String(value).trim()).hex.toLowerCase();
     }
     if (Object.keys(colors).length) patch.colors = colors;
     if (reset) {

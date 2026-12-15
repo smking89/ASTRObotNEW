@@ -16,9 +16,9 @@ export default {
       .addStringOption((option) =>
         option
           .setName('colors')
-          .setDescription('1-3 colour words: white,cyan,blue (outer last).')
+          .setDescription('1-3 colours by name (red orange, sky blue, blurple…) or hex. Outer last.')
           .setRequired(false)
-          .setMaxLength(60),
+          .setMaxLength(120),
       )
       .addNumberOption((option) => option.setName('ring_step').setDescription('Metres between shells (default 3).').setRequired(false).setMinValue(0.5))
       .addBooleanOption((option) => option.setName('allow_pvp').setDescription('Allow PvP inside the dome (default off).').setRequired(false))

@@ -215,8 +215,6 @@ for (const [name, rawHex] of [...PREFERRED, ...CSS_COLORS]) {
   if (!WORD_FOR_HEX.has(hex)) WORD_FOR_HEX.set(hex, name);
 }
 
-/** Name -> `#RRGGBB`. Names with spaces are the readable display form. */
-export const COLOUR_WORDS = Object.freeze({ ...WORDS });
 
 function colorResult(hex) {
   const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));

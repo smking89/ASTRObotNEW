@@ -464,8 +464,8 @@ export async function swapSignDots({ connection, row, plan, extra = {}, now = ()
 }
 
 /** Spawns one saved sign again. Old dots go down first, so no second copy stays. */
-export async function rebuildSignRow({ connection, row, now = () => Date.now() }) {
-  const result = await swapSignDots({ connection, row, plan: { pixels: row.pixels }, now });
+export async function rebuildSignRow({ connection, row, plan = { pixels: row.pixels }, now = () => Date.now() }) {
+  const result = await swapSignDots({ connection, row, plan, now });
 
   // A restart clears zones too, so a protected sign needs its box again.
   let protectError = null;
