@@ -185,11 +185,17 @@ export function nextRefreshAt(profile, now = Date.now(), timeZone = 'UTC') {
   const zone = formatTimeZone(timeZone);
   const frequency = String(profile.refresh_frequency ?? 'daily');
   const intervalHours = Math.max(1, Math.min(8760, Math.trunc(Number(profile.refresh_interval_hours) || 24)));
-  if (frequency === 'interval') return now + intervalHours * 3_600_000;
-
   const { hour, minute } = parseClock(profile.refresh_time ?? '04:00');
   const today = zonedParts(now, zone);
   const base = { year: today.year, month: today.month, day: today.day };
+  if (frequency === 'interval') {
+    // Align the interval to the configured clock time: 04:00 every 6 hours
+    // means 04:00, 10:00, 16:00 and 22:00 in the guild timezone.
+    const anchor = zonedTimeToUtc({ ...base, hour, minute }, zone);
+    if (anchor > now) return anchor;
+    const step = intervalHours * 3_600_000;
+    return anchor + (Math.floor((now - anchor) / step) + 1) * step;
+  }
   for (let offset = 0; offset <= 8; offset += 1) {
     const date = offset === 0 ? base : addZonedDays(base, offset);
     if (frequency === 'weekly') {
@@ -569,6 +575,8 @@ async function syncCountdownTimer(profile, kind, now, client) {
   }
 }
 
+const REFRESH_RETRY_MS = 5 * 60_000;
+
 /** Runs a scheduled server refresh: a restart without a wipe or coordinate reset. */
 export async function executeRefresh(profile, { client, rconManager, now = Date.now() } = {}) {
   const test = Boolean(Number(profile.is_test));
@@ -587,14 +595,15 @@ export async function executeRefresh(profile, { client, rconManager, now = Date.
   }
 
   const zone = guildZone(profile.guild_id);
-  const next = nextRefreshAt(profile, now, zone);
-  const failed = errors.some((entry) => entry.startsWith(`${command}:`));
+  const failed = errors.length > 0;
+  // A failed refresh retries in five minutes instead of silently skipping a day.
+  const next = failed ? now + REFRESH_RETRY_MS : nextRefreshAt(profile, now, zone);
   const awaitingOnline = !test && !failed;
   const delay = parseRestartDelay(command);
   const onlineAfter = awaitingOnline ? now + delay * 1000 + 10_000 : null;
 
   updateWipeProfile(profile.id, {
-    last_refresh_at: now,
+    ...(failed ? {} : { last_refresh_at: now }),
     next_refresh_at: next,
     announced_refresh_stages: '',
     refresh_awaiting_online: awaitingOnline ? 1 : 0,
@@ -638,44 +647,62 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
     }
   }
 
-  // A real wipe changes the map, so every saved coordinate must be placed
-  // again. Test runs never touch saved data.
+  const commandFailed = errors.length > 0;
+  // Only an accepted real wipe changes the map. Offline or refused commands
+  // must not destroy saved coordinates, and a test run never touches data.
+  const wipeExecuted = !test && commands.length > 0 && !commandFailed;
   let reset = null;
-  if (!test) {
+  if (wipeExecuted) {
     try {
       reset = await resetWipeCoordinateData({ guildId: profile.guild_id });
+      if (reset?.errors?.length) {
+        for (const message of reset.errors) errors.push(`reset ${message}`);
+      }
     } catch (error) {
+      errors.push(`reset: ${error.message}`);
       log.warn(`Saved map coordinates were not reset for ${profile.id}: ${error.message}`);
     }
   }
 
   // An imported schedule wins over the fixed interval. Drop used dates and
-  // take the next one that is still in the future.
+  // take the next one that is still in the future. A failed real run retries
+  // in five minutes and keeps the schedule and rotation untouched.
   let schedule = [];
-  const usedThrough = Math.max(now, Number(profile.next_wipe_at) || 0);
-  try {
-    schedule = JSON.parse(profile.schedule ?? '[]').filter((entry) => Number(entry) > usedThrough);
-  } catch {
-    schedule = [];
+  let next;
+  if (commandFailed && !test) {
+    try {
+      schedule = JSON.parse(profile.schedule ?? '[]');
+    } catch {
+      schedule = [];
+    }
+    next = now + REFRESH_RETRY_MS;
+  } else {
+    const usedThrough = Math.max(now, Number(profile.next_wipe_at) || 0);
+    try {
+      schedule = JSON.parse(profile.schedule ?? '[]').filter((entry) => Number(entry) > usedThrough);
+    } catch {
+      schedule = [];
+    }
+    schedule.sort((a, b) => a - b);
+    next = schedule.length ? Number(schedule[0]) : nextWipeAt(now, profile.interval_hours);
   }
-  schedule.sort((a, b) => a - b);
-  const next = schedule.length ? Number(schedule[0]) : nextWipeAt(now, profile.interval_hours);
   const restartCommand = restartCommandFor(profile);
   const restartFailed = errors.some((entry) => entry.startsWith(`${restartCommand}:`));
-  const awaitingOnline = !test && Number(profile.auto_restart) && !restartFailed;
+  const awaitingOnline = !test && !commandFailed && Number(profile.auto_restart) && !restartFailed;
   const onlineAfter = awaitingOnline ? now + restartDelayFor(profile) * 1000 + 10_000 : null;
 
-  const refreshDue = Boolean(Number(profile.refresh_enabled)) && Number(profile.next_refresh_at ?? 0) <= now;
+  const refreshEnabled = Boolean(Number(profile.refresh_enabled));
+  const refreshDue = refreshEnabled && Number(profile.next_refresh_at ?? 0) <= now + 30 * 60_000;
   updateWipeProfile(profile.id, {
-    last_wipe_at: now,
+    ...(commandFailed && !test ? {} : { last_wipe_at: now }),
     next_wipe_at: next,
-    announced_stages: '',
-    rotation_index: plan.nextIndex,
+    announced_stages: commandFailed && !test ? String(profile.announced_stages ?? '') : '',
+    ...(commandFailed && !test ? {} : { rotation_index: plan.nextIndex }),
     awaiting_online: awaitingOnline ? 1 : 0,
     online_after: onlineAfter,
     online_announced_at: null,
     schedule: JSON.stringify(schedule),
-    ...(refreshDue
+    ...(refreshDue && !(commandFailed && !test)
       ? {
           next_refresh_at: nextRefreshAt(profile, now, guildZone(profile.guild_id)),
           announced_refresh_stages: '',
@@ -687,7 +714,7 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
 
   const board = topPlayers(profile.guild_id, 'astro_score', 5);
   // A test run must not appear in the public wipe history.
-  if (!test) recordWipeSnapshot({
+  if (!test && !(commandFailed && !test)) recordWipeSnapshot({
     guildId: profile.guild_id,
     label: profile.name,
     wipedAt: now,
@@ -788,7 +815,19 @@ export async function announceServerOnline({ connection, client, now = Date.now(
 }
 
 /** Called on a timer: announces due countdowns, executes due wipes and catches reconnects. */
+let wipeTickRunning = false;
+
 export async function tickWipes({ client, rconManager, now = Date.now() } = {}) {
+  if (wipeTickRunning) return;
+  wipeTickRunning = true;
+  try {
+    await runWipeTick({ client, rconManager, now });
+  } finally {
+    wipeTickRunning = false;
+  }
+}
+
+async function runWipeTick({ client, rconManager, now = Date.now() } = {}) {
   for (const profile of listAllWipeProfiles()) {
     try {
       if (Number(profile.next_wipe_at) <= now) {

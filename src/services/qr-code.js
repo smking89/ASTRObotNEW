@@ -242,7 +242,6 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
 
 const visibleLength = (text) => [...String(text ?? '')].length;
 const padVisibleEnd = (text, width) => `${text}${' '.repeat(Math.max(0, width - visibleLength(text)))}`;
-const mspaceWrap = (row) => `${MSPACE_OPEN}${row}${MSPACE_CLOSE}`;
 
 /** Compact layout for Discord panels, where a 27-column QR block cannot fit beside words. */
 function compactBroadcastPreview({ position, top, side, bottom }) {

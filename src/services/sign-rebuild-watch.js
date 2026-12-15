@@ -49,6 +49,27 @@ export function parseServerMap(reply) {
   };
 }
 
+/** Reads a number from a console command reply such as `server.seed: "1263339660"`. */
+export function parseMapCommandValue(reply) {
+  const raw = typeof reply === 'string' ? reply : JSON.stringify(reply ?? '');
+  const match = /(?:^|[^\d])(\d+(?:\.\d+)?)(?:[^\d]|$)/.exec(raw);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Reads the map identity from `serverinfo`, then asks the console when fields are missing. */
+export async function resolveServerMap(connection, info) {
+  const map = parseServerMap(info);
+  if (map.seed != null && map.worldsize != null) return map;
+  const seedReply = map.seed == null ? await connection.request('server.seed', 4000).catch(() => null) : null;
+  const sizeReply = map.worldsize == null ? await connection.request('server.worldsize', 4000).catch(() => null) : null;
+  return {
+    seed: map.seed ?? parseMapCommandValue(seedReply),
+    worldsize: map.worldsize ?? parseMapCommandValue(sizeReply),
+  };
+}
+
 /** True when two known map identities differ. */
 export function mapChanged({ previous, current } = {}) {
   if (!previous || !current) return false;
@@ -107,7 +128,7 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
         const info = await connection.request('serverinfo', 6000).catch(() => null);
         const uptime = parseServerUptime(info);
         if (uptime == null) continue;
-        const map = parseServerMap(info);
+        const map = await resolveServerMap(connection, info);
 
         const state = await readServerState(guildId);
         const previousUptime = Number(state?.uptime);
@@ -171,6 +192,8 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
 
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();
+  // Check once at boot so the saved map identity is filled immediately.
+  tick().catch((error) => log.warn(`Initial sign rebuild check failed: ${error.message}`));
   log.info(`Sign rebuild checks every ${Math.round(intervalMs / 1000)}s.`);
 
   return () => clearInterval(timer);

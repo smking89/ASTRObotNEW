@@ -70,7 +70,14 @@ import {
   MAX_PLAYER_SIGNS,
   MAX_PLAYER_SPACING,
 } from '../src/services/entity-signs.js';
-import { mapChanged, parseServerMap, parseServerUptime, serverRestarted } from '../src/services/sign-rebuild-watch.js';
+import {
+  mapChanged,
+  parseMapCommandValue,
+  parseServerMap,
+  parseServerUptime,
+  resolveServerMap,
+  serverRestarted,
+} from '../src/services/sign-rebuild-watch.js';
 import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
 import { repairFooterText, visibleFooter } from '../src/services/footer-repair.js';
 import { vipItemIdFromFooter } from '../src/services/vip-store-service.js';
@@ -8686,13 +8693,17 @@ async function main() {
     const interval = new Date(
       nextRefreshAt({ refresh_frequency: 'interval', refresh_interval_hours: 6 }, now, 'UTC'),
     ).toISOString();
+    const intervalAligned = new Date(
+      nextRefreshAt({ refresh_frequency: 'interval', refresh_interval_hours: 6, refresh_time: '05:00' }, now, 'UTC'),
+    ).toISOString();
     ok(
-      'refresh times roll to the next local slot and interval hours add from now',
+      'refresh times roll to the next local slot and interval hours align to the clock time',
       dailyPast === '2026-12-16T04:00:00.000Z' &&
         dailyLater === '2026-12-15T12:00:00.000Z' &&
         weekly === '2026-12-21T04:00:00.000Z' &&
-        interval === '2026-12-15T16:00:00.000Z',
-      `${dailyPast}|${dailyLater}|${weekly}|${interval}`,
+        interval === '2026-12-15T16:00:00.000Z' &&
+        intervalAligned === '2026-12-15T11:00:00.000Z',
+      `${dailyPast}|${dailyLater}|${weekly}|${interval}|${intervalAligned}`,
     );
     const profile = {
       next_refresh_at: now + 9 * 60_000,
@@ -8714,6 +8725,49 @@ async function main() {
       mapChanged({ previous: { seed: 111, worldsize: 3000 }, current: { seed: 111, worldsize: 4500 } }) &&
       !mapChanged({ previous: { seed: 111, worldsize: 3000 }, current: { seed: 111, worldsize: 3000 } }),
   );
+  await okAsync('live server map identity falls back to server.seed and server.worldsize', async () => {
+    const calls = [];
+    const connection = {
+      request: async (command) => {
+        calls.push(command);
+        if (command === 'server.seed') return 'server.seed: "1263339660"';
+        if (command === 'server.worldsize') return 'server.worldsize: "4500"';
+        return '';
+      },
+    };
+    const liveInfo = JSON.stringify({ Uptime: 100, Map: 'Procedural Map', SaveCreatedTime: '12/15/2026 05:56:13' });
+    const map = await resolveServerMap(connection, liveInfo);
+    if (map.seed !== 1263339660 || map.worldsize !== 4500 || calls.join(',') !== 'server.seed,server.worldsize') {
+      throw new Error(`map=${JSON.stringify(map)} calls=${calls.join(',')}`);
+    }
+    return parseMapCommandValue('server.seed: "1263339660"') === 1263339660 && parseMapCommandValue('none') === null;
+  });
+  await okAsync('a failed refresh retries in five minutes and does not advance the schedule', async () => {
+    const now = Date.UTC(2026, 11, 15, 10, 0, 0);
+    const profile = createWipeProfile({
+      guildId: `${GUILD}rf`,
+      serverId: 'srv-rf',
+      name: 'Retry refresh',
+      intervalHours: 24,
+      nextWipeAt: now + 86_400_000,
+      channelId: 'wipe-channel',
+      refreshEnabled: true,
+      refreshFrequency: 'daily',
+      refreshTime: '04:00',
+      nextRefreshAt: now - 1000,
+    });
+    const client = { channels: { fetch: async () => ({ send: async () => ({}) }) } };
+    try {
+      const result = await executeRefresh(getWipeProfile(profile.id), { client, rconManager: null, now });
+      const after = getWipeProfile(profile.id);
+      if (!result.errors.length || result.next !== now + 5 * 60_000 || result.awaitingOnline) throw new Error(JSON.stringify(result));
+      if (after.next_refresh_at !== now + 5 * 60_000 || after.last_refresh_at != null) {
+        throw new Error(`next=${after.next_refresh_at} last=${after.last_refresh_at}`);
+      }
+    } finally {
+      deleteWipeProfile(profile.id);
+    }
+  });
   await okAsync('a real wipe resets saved signs and zones for that guild only', async () => {
     const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'wipe-reset-'));
     const database = new URL('../src/db/index.js', import.meta.url).href;
@@ -8734,18 +8788,24 @@ async function main() {
       getDb().prepare('INSERT INTO kill_zones (id, guild_id, name, mode, shape, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('z1', 'g1', 'zone', 'safe', '{"type":"circle","x":0,"z":0,"radius":5}', 1);
       const { executeWipe } = await import(${JSON.stringify(wipeService)});
       const { createWipeProfile, getWipeProfile, deleteWipeProfile } = await import(${JSON.stringify(wipesRepo)});
-      const profile = createWipeProfile({ guildId: 'g1', serverId: 'srv', name: 'Reset wipe', intervalHours: 24, nextWipeAt: Date.now() + 1000, autoRestart: false, channelId: 'chan' });
+      const profile = createWipeProfile({ guildId: 'g1', serverId: 'srv', name: 'Reset wipe', intervalHours: 24, nextWipeAt: Date.now() + 1000, autoRestart: true, restartCommand: 'restart 0', channelId: 'chan' });
       const client = { channels: { fetch: async () => ({ send: async () => ({}) }) } };
-      const result = await executeWipe(getWipeProfile(profile.id), { client, rconManager: null, now: Date.now() });
-      deleteWipeProfile(profile.id);
+      const failed = await executeWipe(getWipeProfile(profile.id), { client, rconManager: null, now: Date.now() });
       const files = ['entity-signs.json','signs.json','protects.json','arena-zones.json','booths.json','booth-grid.json','portals.json','orp-zones.json','spawn-points.json'];
       const keys = ['signs','signs','protects','arenas','booths','grids','domes','zones','points'];
-      const ownLeft = files.map((file, index) => JSON.parse(fs.readFileSync(path.join(dir, file)))[keys[index]].filter((row) => row.guildId === 'g1').length).reduce((a, b) => a + b, 0);
+      const countLeft = () => files.map((file, index) => JSON.parse(fs.readFileSync(path.join(dir, file)))[keys[index]].filter((row) => row.guildId === 'g1').length).reduce((a, b) => a + b, 0)
+        + getDb().prepare('SELECT COUNT(*) AS n FROM player_homes WHERE guild_id = ?').get('g1').n
+        + getDb().prepare('SELECT COUNT(*) AS n FROM kill_zones WHERE guild_id = ?').get('g1').n;
+      const ownAfterFail = countLeft();
+      const rconManager = { connections: new Map([['srv', { serverId: 'srv', connected: true, send: async () => {} }]]) };
+      const result = await executeWipe(getWipeProfile(profile.id), { client, rconManager, now: Date.now() + 2000 });
+      deleteWipeProfile(profile.id);
+      const ownLeft = countLeft();
       const otherLeft = files.map((file, index) => JSON.parse(fs.readFileSync(path.join(dir, file)))[keys[index]].filter((row) => row.guildId === 'g2').length).reduce((a, b) => a + b, 0);
       const homes = getDb().prepare('SELECT COUNT(*) AS n FROM player_homes WHERE guild_id = ?').get('g1').n;
       const zones = getDb().prepare('SELECT COUNT(*) AS n FROM kill_zones WHERE guild_id = ?').get('g1').n;
-      console.log(JSON.stringify({ ownLeft, otherLeft, homes, zones, total: result.reset?.total ?? -1 }));
-      process.exit(ownLeft === 0 && otherLeft === 9 && homes === 0 && zones === 0 && result.reset?.total >= 11 ? 0 : 1);
+      console.log(JSON.stringify({ ownLeft, ownAfterFail, otherLeft, homes, zones, failedReset: failed.reset === null, total: result.reset?.total ?? -1 }));
+      process.exit(ownLeft === 0 && ownAfterFail >= 11 && otherLeft === 9 && homes === 0 && zones === 0 && failed.reset === null && result.reset?.total >= 11 ? 0 : 1);
     `;
     try {
       const out = execFileSync(process.execPath, ['--experimental-sqlite', '--input-type=module', '-e', script], {

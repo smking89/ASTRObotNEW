@@ -42,7 +42,7 @@ async function clearJsonRows(fileName, key, guildId) {
   if (removed === 0) return 0;
 
   await mkdir(path.dirname(target), { recursive: true });
-  const temp = `${target}.tmp`;
+  const temp = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   await writeFile(temp, `${JSON.stringify({ ...parsed, [key]: rows }, null, 2)}\n`, 'utf8');
   await rename(temp, target);
   return removed;
@@ -82,7 +82,7 @@ export async function resetWipeCoordinateData({ guildId } = {}) {
     }
     try {
       const info = db
-        .prepare("UPDATE auto_events SET status = 'done', winner_id = NULL WHERE guild_id = ? AND status = 'open'")
+        .prepare("UPDATE auto_events SET status = 'done', winner_id = NULL WHERE guild_id = ? AND status IN ('open', 'closing')")
         .run(scope);
       const removed = Number(info.changes ?? 0);
       if (removed > 0) cleared['active events'] = removed;
