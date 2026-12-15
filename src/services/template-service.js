@@ -514,7 +514,7 @@ async function applyGuildTemplateUnlocked(
     if (!key || categoryKeys.has(key)) continue;
     categoryKeys.add(key);
 
-    const existing = channels.find((channel) => channel.type === ChannelType.GuildCategory && channelKey(channel.name) === key);
+    const existing = channels.find((channel) => channel.type === ChannelType.GuildCategory && channelKey(channel) === key);
     if (existing) {
       categoryMap.set(key, existing.id);
       continue;
