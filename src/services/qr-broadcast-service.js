@@ -11,6 +11,9 @@ import {
   QR_POSITIONS,
 } from './qr-code.js';
 import { runZoneCommands } from './zones/zone-store.js';
+import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
+import { listServerZones, parseZoneList } from './zones/zone-cleanup.js';
+import { listArenas } from './zones/arena-zones.js';
 import {
   createQrBroadcastRow,
   dueQrBroadcasts,
@@ -38,6 +41,14 @@ function cleanZoneName(value) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 48);
+}
+
+/** A link that is safe inside a quoted console command and rich-text chat. */
+export function cleanQrBroadcastUrl(value) {
+  return String(value ?? '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, '')
+    .replaceAll('"', "'");
 }
 
 export function qrBroadcastIntervalMinutes(value) {
@@ -68,7 +79,7 @@ export function normaliseHudMode(value) {
  */
 export function buildQrZoneBanner({ url, topText = '', sideText = '', bottomText = '' } = {}) {
   const lines = [...splitQrText(topText), ...splitQrText(sideText), ...splitQrText(bottomText)];
-  const link = String(url ?? '').trim();
+  const link = cleanQrBroadcastUrl(url);
   if (link) lines.push(link);
   return { lines, text: buildQrZoneText(lines) };
 }
@@ -81,7 +92,7 @@ function zoneBannerTooLong(length) {
 }
 
 export function buildQrBroadcastPreset(input = {}) {
-  const url = String(input.url ?? '').trim();
+  const url = cleanQrBroadcastUrl(input.url);
   if (!url) throw new ValidationError('Give the link to encode.');
   const qrPosition = normaliseQrPosition(input.qr_position ?? input.qrPosition);
   const hudMode = normaliseHudMode(input.hud_mode ?? input.hudMode);
@@ -134,7 +145,7 @@ export function qrBroadcastLayout(row) {
     return { lines: banner.lines, preview: banner.lines, text: banner.text, hud_mode: 'zone' };
   }
   return buildQrBroadcastLayout({
-    url: row.url,
+    url: cleanQrBroadcastUrl(row.url),
     topText: row.top_text ?? '',
     sideText: row.side_text ?? '',
     bottomText: row.bottom_text ?? '',
@@ -171,8 +182,64 @@ export function qrBroadcastSummary(row) {
   ].join(' · ');
 }
 
-export function createQrBroadcast({ guildId, input, now = Date.now() }) {
+/**
+ * Checks a Zone Banner target before a preset is saved. The zone must exist,
+ * and it must not be a game monument, arena, or another bot zone.
+ */
+export async function checkQrBroadcastZone({ guildId, connection, zoneName }) {
+  const wanted = cleanZoneName(zoneName);
+  if (!wanted) throw new ValidationError('Zone Banner mode needs a Custom Zone title in `zone`.');
+  if (!connection?.connected) {
+    throw new ValidationError('The Rust server is not connected right now. Connect it before saving a Zone Banner preset.');
+  }
+
+  const { raw, names } = await listServerZones({ guildId, connection });
+  if (/^(error|unknown|invalid|cannot|usage|please)\b/i.test(String(raw ?? '').trim())) {
+    throw new ValidationError('The console did not list Custom Zones. Try again when the server is ready.');
+  }
+  const actual = names.find((name) => String(name).toLowerCase() === wanted.toLowerCase());
+  if (!actual) {
+    throw new ValidationError(
+      `No Custom Zone named **${wanted}** on this server. Create the zone first, then save the preset.`,
+    );
+  }
+
+  const monumentReply = zoneReplyText(await queueZoneCommand(guildId, connection, 'zones.listmonumentkillzones'));
+  const monuments = parseZoneList(monumentReply);
+  if (monuments.some((name) => String(name).toLowerCase() === actual.toLowerCase())) {
+    throw new ValidationError(
+      `**${actual}** is a game monument zone. Use a dedicated Custom Zone, because this changes the zone entry message.`,
+    );
+  }
+
+  if (/^(protect_|sign[-_]|booth_|dome_|arena_)/i.test(actual)) {
+    throw new ValidationError(
+      `**${actual}** is used by AstroBot. Use a dedicated Custom Zone, because this changes the zone entry message.`,
+    );
+  }
+
+  const arenas = await listArenas({ guildId });
+  if (
+    arenas.some((arena) =>
+      [arena.zoneName, arena.name]
+        .filter(Boolean)
+        .some((name) => String(name).toLowerCase() === actual.toLowerCase()),
+    )
+  ) {
+    throw new ValidationError(
+      `**${actual}** is an arena zone. Use a dedicated Custom Zone, because this changes the zone entry message.`,
+    );
+  }
+
+  return actual;
+}
+
+export async function createQrBroadcast({ guildId, input, connection = null, now = Date.now() }) {
   const clean = buildQrBroadcastPreset(input);
+  const zoneName =
+    clean.hud_mode === 'zone'
+      ? await checkQrBroadcastZone({ guildId, connection, zoneName: clean.zone_name })
+      : clean.zone_name;
   return createQrBroadcastRow({
     guildId,
     url: clean.url,
@@ -184,7 +251,7 @@ export function createQrBroadcast({ guildId, input, now = Date.now() }) {
     size: clean.size,
     bold: clean.bold,
     hudMode: clean.hud_mode,
-    zoneName: clean.zone_name,
+    zoneName,
     intervalMinutes: clean.interval_minutes,
     enabled: true,
     nextRunAt: now + clean.interval_minutes * 60_000,

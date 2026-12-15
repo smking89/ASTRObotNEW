@@ -56,7 +56,7 @@ export default {
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
       const reply = await sendQrSay({ connection, lines: qr.lines });
-      note = `Sent to game chat. Console: \`${reply.slice(0, 120) || 'no reply'}\``;
+      note = reply ? `Sent to game chat. Console: \`${reply.slice(0, 120)}\`` : 'Sent to game chat.';
     }
 
     await ctx.reply({
@@ -65,6 +65,7 @@ export default {
           title: `QR code: ${qr.modules}×${qr.modules} (version ${qr.version})`,
           description: [
             `\`\`\`\n${qr.preview.join('\n')}\n\`\`\``,
+            qr.promos.length > 0 ? `Promo lines:\n${qr.promos.map((line) => `• ${line}`).join('\n')}` : null,
             `${qr.rows} text rows · ${qr.width} columns · error correction L · ${url}`,
             note,
             'A custom zone message holds only 100 characters, so the code goes to game chat.',

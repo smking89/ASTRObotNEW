@@ -36,8 +36,6 @@ export const MAX_DOTS = 200;
 export const MAX_SIGN_ZONE_NAME = 48;
 export const MAX_SIGN_NAME = 20;
 export const MAX_SIGN_TEXT = 12;
-/** One dot needs create + move + colour + chat-off: four commands. */
-export const COMMANDS_PER_DOT = 4;
 
 const signStore = createJsonStore({
   file: () => path.join(path.dirname(path.resolve(env.databasePath)), 'signs.json'),

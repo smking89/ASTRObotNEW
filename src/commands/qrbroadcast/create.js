@@ -1,6 +1,7 @@
 import { MessageFlags } from 'discord.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
+import { runtime } from '../../core/runtime.js';
 import { createQrBroadcast, qrBroadcastLayout, qrBroadcastSummary } from '../../services/qr-broadcast-service.js';
 import { truncate } from '../../utils/format.js';
 
@@ -96,8 +97,10 @@ export default {
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
 
-    const broadcast = createQrBroadcast({
+    const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+    const broadcast = await createQrBroadcast({
       guildId: ctx.guildId,
+      connection,
       input: {
         url: ctx.option('url'),
         qr_position: ctx.option('qr_position'),

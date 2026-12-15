@@ -256,7 +256,7 @@ export default {
 
     // Player signs are small and short, so one bad sign cannot flood the map.
     if (!staff && !ctx.option('remove')) {
-      if (String(text).trim().length > 8) {
+      if (String(text ?? '').trim().length > 8) {
         throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
       }
       if (String(ctx.option('text2') ?? '').trim().length > 8) {
@@ -269,17 +269,6 @@ export default {
       if (ctx.option('protect') === true) {
         throw new ValidationError('Only staff can protect a sign with a Box zone.');
       }
-      buildEntitySignPlan({
-        text,
-        x: 0,
-        y: 0,
-        z: 0,
-        spacing: ctx.option('spacing') ?? 3,
-        flip: Boolean(ctx.option('flip')),
-        rotate: Number(ctx.option('rotate')) || 0,
-        maxPixels: MAX_PLAYER_SIGN_PIXELS,
-      });
-      cleanSignName(ctx.option('name') ?? text, text);
       const mine = (await listEntitySigns({ guildId: ctx.guildId })).filter(
         (row) => String(row.ownerDiscordId ?? '') === String(ctx.userId),
       );
@@ -311,21 +300,20 @@ export default {
       }
     }
     if (!action && !ctx.option('colors')) {
-      const key = String(ctx.option('pixel') ?? 'stone');
-      if (!SIGN_PIXELS[key]) throw new ValidationError('Pick a dot type from the list.');
-      if (staff) {
-        const plan = buildEntitySignPlan({
-          text,
-          x: 0,
-          y: 0,
-          z: 0,
-          spacing: ctx.option('spacing') ?? 3,
-          flip: Boolean(ctx.option('flip')),
-          rotate: Number(ctx.option('rotate')) || 0,
-          maxPixels: MAX_SIGN_PIXELS,
-        });
-        cleanSignName(ctx.option('name') ?? plan.text, plan.text);
+      if (!SIGN_PIXELS[String(ctx.option('pixel') ?? 'stone')]) {
+        throw new ValidationError('Pick a dot type from the list.');
       }
+      const plan = buildEntitySignPlan({
+        text,
+        x: 0,
+        y: 0,
+        z: 0,
+        spacing: ctx.option('spacing') ?? 3,
+        flip: Boolean(ctx.option('flip')),
+        rotate: Number(ctx.option('rotate')) || 0,
+        maxPixels: staff ? MAX_SIGN_PIXELS : MAX_PLAYER_SIGN_PIXELS,
+      });
+      cleanSignName(ctx.option('name') ?? plan.text, plan.text);
     }
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
@@ -652,9 +640,7 @@ export default {
       return;
     }
 
-    const key = String(ctx.option('pixel') ?? 'stone');
-    const pixel = SIGN_PIXELS[key];
-    if (!pixel) throw new ValidationError('Pick a dot type from the list.');
+    const pixel = SIGN_PIXELS[String(ctx.option('pixel') ?? 'stone')];
 
     // The sign faces the direction staff pick, or the way the player looks.
     const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection, withYaw: true });

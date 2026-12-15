@@ -104,6 +104,7 @@ import {
 import {
   buildQrBroadcastPreset,
   buildQrZoneBanner,
+  buildQrZoneCommand,
   createQrBroadcast,
   deleteQrBroadcast,
   getQrBroadcast,
@@ -6118,6 +6119,37 @@ async function main() {
       qr.lines[3].includes('</mspace><color=#FFD700><b>JOIN</b></color><mspace=0.52em>'),
   );
   ok(
+    'qr promo wraps a long line and refuses overflow instead of cutting words',
+    (() => {
+      const wrapped = buildQrLines({
+        url: 'https://qr.link/jpIrVE',
+        promo: 'Join The Discord for Free VIP Kit',
+        version: 2,
+        tags: true,
+      });
+      let tooMany = '';
+      try {
+        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'ONE|TWO|THREE|FOUR|FIVE' });
+      } catch (error) {
+        tooMany = error.message;
+      }
+      let longWord = '';
+      try {
+        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'x'.repeat(33) });
+      } catch (error) {
+        longWord = error.message;
+      }
+      return (
+        wrapped.promos.join('|') === 'Join The Discord|for Free VIP Kit' &&
+        wrapped.lines[3].includes('Join The Discord') &&
+        wrapped.lines[4].includes('for Free VIP Kit') &&
+        wrapped.preview.every((line) => line.length === wrapped.width) &&
+        tooMany.includes('needs 5 lines') &&
+        longWord.includes('longer than 32 characters')
+      );
+    })(),
+  );
+  ok(
     'qr promo splits into 4 styled lines with the link line small and bold',
     (() => {
       const full = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'FREE VIP+|CODE FREE|Scan or visit|yourserver.com' });
@@ -6235,9 +6267,54 @@ async function main() {
       );
     })(),
   );
+  ok(
+    'qr zone banner cleans the URL, drops markup and enforces the exact 100-character edge',
+    (() => {
+      const dirty = buildQrBroadcastPreset({
+        url: ' https://qr.link/jpIrVE\n<color=#FF0000>bad</color> "quote" ',
+        top_text: 'ONE',
+        hud_mode: 'zone',
+        zone_name: 'probe',
+      });
+      const dirtyLayout = qrBroadcastLayout(dirty);
+      const dirtyCommand = buildQrZoneCommand({ zoneName: 'probe', layout: dirtyLayout });
+      const rawBanner = buildQrZoneBanner({ url: 'https://x.co/\n<color=red>y</color>"', topText: 'ONE' });
+
+      const url = 'https://a.co';
+      const first = 'A'.repeat(40);
+      const second = 'B'.repeat(40);
+      const rest = 100 - (first.length + second.length + url.length) - 6;
+      const exact = buildQrBroadcastPreset({
+        url,
+        top_text: `${first}|${second}|${'C'.repeat(rest)}`,
+        hud_mode: 'zone',
+        zone_name: 'probe',
+      });
+      let tooLong = false;
+      try {
+        buildQrBroadcastPreset({
+          url,
+          top_text: `${first}|${second}|${'C'.repeat(rest + 1)}`,
+          hud_mode: 'zone',
+          zone_name: 'probe',
+        });
+      } catch (error) {
+        tooLong = error instanceof ValidationError && /100 characters/.test(error.message);
+      }
+      return (
+        !/[<>"\s]/.test(dirty.url) &&
+        dirty.url.includes('https://qr.link/jpIrVE') &&
+        !dirtyCommand.includes('<color=') &&
+        !dirtyCommand.includes(String.fromCharCode(10)) &&
+        rawBanner.text === 'ONE\\nhttps://x.co/color=redy/color\'' &&
+        qrBroadcastLayout(exact).text.length === 100 &&
+        tooLong
+      );
+    })(),
+  );
   await okAsync('qr broadcast presets save, toggle, send and run on the timer', async () => {
     const guildId = '100000000000000710';
-    const created = createQrBroadcast({
+    const created = await createQrBroadcast({
       guildId,
       input: {
         url: 'https://discord.gg/astrobot',
@@ -6298,10 +6375,61 @@ async function main() {
     }
     if (!gone) throw new Error('delete did not remove the preset');
   });
-  await okAsync('qr broadcast zone mode edits the zone with short banner text', async () => {
+  await okAsync('qr broadcast zone mode checks the zone before saving and edits the banner text', async () => {
     const guildId = '100000000000000710';
-    const created = createQrBroadcast({
+    const listReply = [
+      'Name [qr_banner] Enabled [True]',
+      'Name [harbor_1] Enabled [True]',
+      'Name [protect_sign-X] Enabled [True]',
+      'Name [booth_q1] Enabled [True]',
+    ].join('\n');
+    const monumentReply = 'Name [harbor_1] Enabled [True]';
+    const checkFake = {
+      connected: true,
+      request: async (command) => {
+        if (command === 'zones.listcustomzones') return listReply;
+        if (command === 'zones.listmonumentkillzones') return monumentReply;
+        return '';
+      },
+    };
+    const countBefore = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM qr_broadcasts WHERE guild_id = ?')
+      .get(guildId).n;
+    const refusals = [
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'missing_zone' }, /No Custom Zone named/],
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'harbor_1' }, /monument zone/],
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'protect_sign-X' }, /used by AstroBot/],
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'booth_q1' }, /used by AstroBot/],
+    ];
+    for (const [input, expected] of refusals) {
+      let message = '';
+      try {
+        await createQrBroadcast({ guildId, connection: checkFake, input, now: 1_000_000 });
+      } catch (error) {
+        message = error.message;
+      }
+      if (!expected.test(message)) throw new Error(`zone refusal is wrong: ${message}`);
+    }
+    let offline = '';
+    try {
+      await createQrBroadcast({
+        guildId,
+        connection: null,
+        input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+        now: 1_000_000,
+      });
+    } catch (error) {
+      offline = error.message;
+    }
+    const countAfterRefusals = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM qr_broadcasts WHERE guild_id = ?')
+      .get(guildId).n;
+    if (!/not connected/.test(offline) || countAfterRefusals !== countBefore) {
+      throw new Error(`zone check did not block save: offline=${offline} before=${countBefore} after=${countAfterRefusals}`);
+    }
+    const created = await createQrBroadcast({
       guildId,
+      connection: checkFake,
       input: {
         url: 'https://discord.gg/astrobot',
         top_text: 'FREE VIP+',

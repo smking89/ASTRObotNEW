@@ -89,8 +89,11 @@ The **Kit Builder** panel sets a kit up without a command string:
   Rows are joined with real newline bytes (0x0A), not the two characters `\`
   and `n`.
 - `promo` holds up to 4 lines split by `|`, to the right of the middle rows.
-  The first two lines are gold and bold, the third is `<size=80%>`, and the
-  fourth is `<size=80%>` and bold. Each promo row closes and reopens `<mspace>`.
+  A line longer than 32 characters wraps at spaces into more lines instead of
+  being cut. The command refuses text that needs more than 4 lines or a word
+  longer than 32 characters. The first two lines are gold and bold, the third
+  is `<size=80%>`, and the fourth is `<size=80%>` and bold. Each promo row
+  closes and reopens `<mspace>`.
 - `tags:false` drops the wrapper tags and uses spaces for dark modules.
 - A custom zone message is **not** used: the console cuts `entermessage` at 100
   characters, and a QR code needs more than that. Tested live on 15 December
@@ -118,8 +121,12 @@ The **Kit Builder** panel sets a kit up without a command string:
   edits an existing Custom Zone `entermessage` with the plain `top_text`,
   `side_text` and `bottom_text` lines and the URL last. It shows no QR, because
   the console cuts zone entry messages at 100 characters and every QR layout is
-  longer. The bot refuses banner text over 100 characters. Use a dedicated
-  zone: this changes the zone's own entry message.
+  longer. The bot refuses banner text over 100 characters. Before saving, it
+  checks that the zone exists on the connected server. It refuses game
+  monument zones, arena zones, and zones used by AstroBot (signs, booths,
+  domes, and protect boxes). Use a dedicated Custom Zone, because this changes
+  the zone's own entry message. The banner URL is cleaned: whitespace,
+  newlines, `<` and `>` are removed, and quotes become `'`.
 - Presets are saved in the `qr_broadcasts` table with the URL, position, text,
   colour, size, interval and enabled state. The scheduler sends each enabled
   preset every `interval_minutes` when the Rust server is connected: top-right

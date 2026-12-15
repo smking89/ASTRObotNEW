@@ -24,6 +24,7 @@ export const QR_LINE_HEIGHT = 55;
 export const QR_MSPACE = '0.52em';
 export const QR_PROMO_GOLD = '#FFD700';
 export const QR_PROMO_SIZE = '80%';
+export const QR_PROMO_LINE_LENGTH = 32;
 export const QR_MAX_PROMO_LINES = 4;
 /** A link that does not fit version 2 grows to the smallest version that fits. */
 export const QR_MAX_VERSION = 10;
@@ -133,13 +134,51 @@ export function qrTextMarkup(text, { color = QR_PROMO_GOLD, size = QR_FONT_DEFAU
   return `<color=${hex}><size=${percent}%>${inner}</size></color>`;
 }
 
-/** Promo words: up to four parts, split by `|` or a new line. */
+/** Wraps one promo line at spaces without cutting words. */
+function wrapPromoPart(text) {
+  const words = String(text).split(' ').filter(Boolean);
+  const long = words.find((word) => word.length > QR_PROMO_LINE_LENGTH);
+  if (long) {
+    throw new ValidationError(
+      `The promo word "${long.slice(0, 40)}" is longer than ${QR_PROMO_LINE_LENGTH} characters. Shorten it.`,
+    );
+  }
+  const lineCount = Math.max(1, Math.ceil(text.length / QR_PROMO_LINE_LENGTH));
+  const width = Math.min(QR_PROMO_LINE_LENGTH, Math.ceil(text.length / lineCount));
+  const wrap = (limit) => {
+    const lines = [];
+    let current = '';
+    for (const word of words) {
+      if (!current) current = word;
+      else if (`${current} ${word}`.length <= limit) current = `${current} ${word}`;
+      else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+  };
+  const lines = wrap(width);
+  return lines.length > QR_MAX_PROMO_LINES ? wrap(QR_PROMO_LINE_LENGTH) : lines;
+}
+
+/**
+ * Promo words: up to four parts, split by `|` or a new line. A part longer
+ * than 32 characters wraps at spaces into more lines instead of being cut.
+ */
 export function splitPromo(promo) {
   const parts = Array.isArray(promo) ? promo : String(promo ?? '').split(/[|\n]/);
-  return parts
-    .map((part) => String(part).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 32))
+  const lines = parts
+    .map((part) => String(part).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
-    .slice(0, QR_MAX_PROMO_LINES);
+    .flatMap(wrapPromoPart);
+  if (lines.length > QR_MAX_PROMO_LINES) {
+    throw new ValidationError(
+      `The promo needs ${lines.length} lines. It fits ${QR_MAX_PROMO_LINES} lines of up to ${QR_PROMO_LINE_LENGTH} characters. Shorten it or use fewer words.`,
+    );
+  }
+  return lines;
 }
 
 /** Rich-text words for one promo row. */
@@ -183,15 +222,11 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
     });
   }
 
-  const preview = plain.map((line, index) => {
-    const promoIndex = index - firstPromoRow;
-    return promoIndex >= 0 && promoIndex < promos.length ? `${line}  ${promos[promoIndex]}` : line;
-  });
-
   return {
     lines,
     plain,
-    preview,
+    preview: plain,
+    promos,
     version: qr.version,
     modules: qr.size,
     width: framed[0].length,
