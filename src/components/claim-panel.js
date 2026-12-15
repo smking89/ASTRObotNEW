@@ -1,14 +1,78 @@
+import { MessageFlags } from 'discord.js';
+import { getGuildSettings } from '../db/repositories/guilds.js';
 import { claimDaily } from '../services/economy-service.js';
 import { provideKit } from '../services/kit-service.js';
+import { executeDialARide, executeKitClaim } from '../services/action-engine.js';
 import { CRATE_ITEMS, VOUCHER_ITEMS, deliverCrateLoot, hasVoucher, openCrate } from '../services/voucher-service.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { COLORS } from '../config/constants.js';
 import { formatCoins } from '../utils/format.js';
+import { ValidationError } from '../core/errors.js';
 
-/** /claim and /battle-pass buttons. */
+function replyResult(ctx, result) {
+  return ctx.reply({
+    embeds: [
+      buildEmbed({
+        description: result.message,
+        color: result.ok ? COLORS.success : COLORS.warning,
+      }),
+    ],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+/** /claim and /battle-pass buttons, plus the kit and Dial-A-Ride fallbacks. */
 export default {
   id: 'claim',
   access: 'player',
   async execute(ctx) {
-    const [action] = ctx.args;
+    const [action, arg] = ctx.args;
+
+    if (action === 'open') return ctx.panel('claim');
+
+    if (action === 'kit-select') {
+      return ctx.panel('claim', {
+        kitIndex: ctx.values?.[0],
+        vehicleId: arg && arg !== 'none' ? arg : null,
+      });
+    }
+
+    if (action === 'dar-select') {
+      return ctx.panel('claim', {
+        vehicleId: ctx.values?.[0],
+        kitIndex: arg && arg !== 'none' ? arg : null,
+      });
+    }
+
+    if (action === 'kit-claim') {
+      if (!arg || arg === 'none') throw new ValidationError('Choose a kit first.');
+      const index = Number(arg);
+      const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
+      const kit = Number.isInteger(index) ? kits[index] : null;
+      if (!kit) throw new ValidationError('That kit no longer exists.');
+      const result = await executeKitClaim({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        kit,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
+      });
+      return replyResult(ctx, result);
+    }
+
+    if (action === 'dar-summon') {
+      if (!arg || arg === 'none') throw new ValidationError('Choose a Dial-A-Ride vehicle first.');
+      const result = await executeDialARide({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        vehicleId: arg,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
+      });
+      return replyResult(ctx, result);
+    }
 
     if (action === 'voucher') {
       const itemKey = String(ctx.values?.[0] ?? '');
@@ -74,7 +138,8 @@ export default {
     }
 
     if (action === 'pass') return ctx.panel('battle-pass');
-    if (action === 'kits') return ctx.panel('player-panel');
+    if (action === 'kits') return ctx.panel('claim');
+    if (action === 'dar') return ctx.panel('claim');
 
     return ctx.panel('claim');
   },

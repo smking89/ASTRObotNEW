@@ -27,6 +27,8 @@ import { handleArenaChat } from '../zones/arena-zones.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 import { postAdminAction, postPlayerNote } from '../activity-feeds.js';
 import { relayNoteToGameChat } from '../note-chat-service.js';
+import { flagCombatFromDamage, flagCombatFromKill } from '../combat-service.js';
+import { handleUnifiedChat } from '../action-engine.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -127,6 +129,22 @@ export class TelemetryRouter {
     const victim = resolveIdentity(event.guildId, event.victim?.name);
     const killerMember = killer?.userId ? await this.resolveMember(event.guildId, killer.userId) : null;
     const killerIsStaff = isStaffMember(killerMember, event.guildId);
+
+    // Combat Lock: a PvP kill flags both the killer and the victim.
+    if (!event.npc && !event.suicide) {
+      try {
+        flagCombatFromKill({
+          guildId: event.guildId,
+          killerUserId: killer?.userId ?? null,
+          victimUserId: victim?.userId ?? null,
+          killerGamertag: event.killer?.name ?? null,
+          victimGamertag: event.victim?.name ?? null,
+          settings,
+        });
+      } catch (error) {
+        log.warn(`Combat Lock kill update failed for ${event.guildId}: ${error.message}`);
+      }
+    }
 
     // Live positions from the polling loop give distance and grid even when the
     // console death line carries no coordinates.
@@ -333,6 +351,15 @@ export class TelemetryRouter {
 
   async handleDamage(server, event) {
     const settings = getGuildSettings(event.guildId);
+
+    // Combat Lock: direct PvP damage flags both sides; structure damage with an
+    // owner flags both sides only when the optional Raid Block trigger is on.
+    try {
+      flagCombatFromDamage({ guildId: event.guildId, event, settings });
+    } catch (error) {
+      log.warn(`Combat Lock damage update failed for ${event.guildId}: ${error.message}`);
+    }
+
     if (!settings.orp.raidLinkEnabled) return;
     if (Number(event.damage) < Number(settings.orp.raidLinkMinDamage)) return;
 
@@ -503,6 +530,16 @@ export class TelemetryRouter {
         else if (result?.error) log.info(`Arena ${result.action} refused for ${event.player?.name}: ${result.error}`);
       })
       .catch((error) => log.warn('Arena quick-chat action failed', error));
+
+    // Unified in-game triggers: TP Home, team teleport, team summon and the
+    // two-step Dial-A-Ride Quick Chat flow. Ordinary chat returns null.
+    await handleUnifiedChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+      client: this.client,
+    }).catch((error) => log.warn('Unified quick-chat action failed', error));
 
     // A kit bind is a chat word an owner set on a kit, for example `!starter`.
     await claimKitFromChat({

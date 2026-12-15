@@ -4,6 +4,7 @@ import { getPath } from '../utils/object.js';
 import { truncate, formatNumber } from '../utils/format.js';
 import { buildEmbed } from './embeds.js';
 import { button, channelSelect, customId, navRow, row, stringSelect } from './components.js';
+import { icon } from './icons.js';
 
 /** Renders a settings section and its editable field picker. */
 
@@ -159,7 +160,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
 }
 
 /** Root panel listing every section. */
-export function sectionListPayload({ sections, panelId, title, description, footer, extraRows = [] }) {
+export function sectionListPayload({ sections, panelId, title, description, footer, extraRows = [], page = 1, pages = 1 }) {
   const embed = buildEmbed({
     title,
     description,
@@ -186,7 +187,27 @@ export function sectionListPayload({ sections, panelId, title, description, foot
       }),
     ),
     ...extraRows,
-    navRow({ backPanel: panelId === 'config' ? null : panelId, showRefresh: false }),
+    navRow({
+      backPanel: panelId === 'config' ? null : panelId,
+      showRefresh: false,
+      extra:
+        pages > 1
+          ? [
+              button({
+                id: customId('cfg', 'page', panelId, String(Math.max(1, page - 1))),
+                label: 'Previous',
+                emoji: icon('back'),
+                disabled: page <= 1,
+              }),
+              button({
+                id: customId('cfg', 'page', panelId, String(Math.min(pages, page + 1))),
+                label: 'Next',
+                emoji: icon('play'),
+                disabled: page >= pages,
+              }),
+            ]
+          : [],
+    }),
   ];
 
   return { embeds: [embed], components: controls };

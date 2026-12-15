@@ -481,6 +481,7 @@ export function saveKitEmoteBind({ guildId, state, theme, actorId = null, bind }
   const emoteBind = {
     emote: bind.emote,
     emoteLabel,
+    combo: String(bind.combo ?? '').trim().slice(0, 80) || null,
     cooldownMinutes,
     access,
     roleId,

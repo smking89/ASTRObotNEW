@@ -14,6 +14,9 @@ const LADDER = ['player', 'team', 'staff', 'admin', 'restricted', 'developer'];
 /** New tools shown in their own field when the member can use them. */
 export const COMMAND_HIGHLIGHTS = Object.freeze([
   { name: 'features', summary: 'the full AstroBot feature guide' },
+  { name: 'player-panel', summary: 'home slots, TP Home, Team TP and Team Summon' },
+  { name: 'claim', summary: 'daily rewards, eligible kit claim and Dial-A-Ride vehicle summon' },
+  { name: 'config', summary: 'Combat & Safety, Teleports and Dial-A-Ride settings' },
   { name: 'builder', summary: 'interactive five-row killfeed and message template builder' },
   { name: 'placeholders', summary: 'every killfeed and game-feed placeholder token' },
   { name: 'qrbroadcast', summary: 'repeating QR broadcasts by preset name' },
@@ -82,7 +85,7 @@ export default {
     if (highlights.length > 0) {
       fields.push({
         name: '✨ New and updated',
-        value: highlights.map(({ name, summary }) => `${commandLink(name, ids)} — ${summary}`).join('\n'),
+        value: truncate(highlights.map(({ name, summary }) => `${commandLink(name, ids)} — ${summary}`).join('\n'), 1024),
       });
     }
 

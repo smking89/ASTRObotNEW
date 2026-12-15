@@ -10,7 +10,7 @@ export const HUB_PLAYER_DESTINATIONS = Object.freeze([
   { id: 'shop', label: 'Shop', emoji: '🛒', description: 'Buy kits, items and coin packs.' },
   { id: 'market', label: 'Marketplace', emoji: '🏪', description: 'Trade items, kits and roles with players.' },
   { id: 'freeroles', label: 'Free roles', emoji: '🎭', description: 'Choose self-assignable roles.' },
-  { id: 'player-panel', label: 'Kit claim', emoji: '🎒', description: 'Claim free and purchased kits.' },
+  { id: 'player-panel', label: 'Player panel', emoji: '📍', description: 'Teleports, TP Home, team TP and summons.' },
   { id: 'play', label: 'Games', emoji: '🎮', description: 'Solo or 1v1 casino games.' },
   { id: 'claim', label: 'Daily rewards', emoji: '🎁', description: 'Streak, crates and daily coins.' },
   { id: 'coins', label: 'Wallet', emoji: '💰', description: 'Balance, bank and transfers.' },

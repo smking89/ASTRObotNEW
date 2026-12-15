@@ -1,14 +1,52 @@
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
+import { runtime } from '../core/runtime.js';
+import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getLink } from '../db/repositories/links.js';
-import { getHome, saveHome } from '../db/repositories/homes.js';
+import { saveHome } from '../db/repositories/homes.js';
 import { findBooth, moveBoxBoothHere, placeReturnBoxHere, setBoothDestination } from './zones/box-booths.js';
 import { buildTeleportCommand, setDomeDestination } from './zones/portal-domes.js';
-import { positionForUser } from './player-pose.js';
+import { positionForUser, serverPrintPos } from './player-pose.js';
+import { executeTeleport } from './action-engine.js';
 
 const log = createLogger('tp');
 
 /** Shared work for /tp home and /tp booth, used by the commands and buttons. */
+
+function memberHasRole(member, roleId) {
+  if (!member || !roleId) return false;
+  const cache = member.roles?.cache;
+  if (cache?.has) return cache.has(String(roleId));
+  return Array.isArray(member.roles) && member.roles.includes(String(roleId));
+}
+
+async function resolveMember({ guildId, userId, client = null, member = null }) {
+  if (member) return member;
+  const targetClient = client ?? runtime.client;
+  const guild = targetClient?.guilds?.cache?.get?.(String(guildId)) ?? null;
+  const cached = guild?.members?.cache?.get?.(String(userId)) ?? null;
+  if (cached) return cached;
+  if (!guild?.members?.fetch) return null;
+  try {
+    return await guild.members.fetch(String(userId));
+  } catch {
+    return null;
+  }
+}
+
+/** Base home slots plus the largest extra-slot role bonus the member has. */
+export function homeSlotLimit(settings, member = null) {
+  const cfg = settings?.teleports ?? {};
+  const base = Math.max(1, Math.trunc(Number(cfg.maxHomeSlots) || 1));
+  const entries = Array.isArray(cfg.homeSlotsByRole) ? cfg.homeSlotsByRole : [];
+  let extra = 0;
+  for (const entry of entries) {
+    const roleId = entry?.roleId ?? entry?.role;
+    const slots = Math.max(0, Math.trunc(Number(entry?.slots ?? entry?.extraSlots) || 0));
+    if (slots > extra && memberHasRole(member, roleId)) extra = slots;
+  }
+  return Math.min(20, base + extra);
+}
 
 async function sendTeleport({ guildId, userId, connection, position }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -24,17 +62,55 @@ async function sendTeleport({ guildId, userId, connection, position }) {
   return { gamertag: link.gamertag, reply };
 }
 
-/** Reads the player's live position and saves it as their home. */
-export async function saveHomeHere({ guildId, userId, connection }) {
-  const { position, gamertag, source } = await positionForUser({ guildId, userId, connection });
-  saveHome({ guildId, userId, ...position });
-  return { position, gamertag, source };
+/**
+ * Reads `server.printpos`, adds the +0.75 Y stand offset and saves the home
+ * into the chosen slot. The offset keeps the player from spawning inside the
+ * floor or foundation.
+ */
+export async function saveHomeHere({
+  guildId,
+  userId,
+  connection,
+  slot = 1,
+  member = null,
+  client = null,
+}) {
+  const link = getLink(guildId, userId);
+  if (!link?.gamertag) throw new ValidationError('Link your console account with `/link` first.');
+  if (!connection?.connected && typeof connection?.request !== 'function') {
+    throw new ValidationError('The Rust server is not connected right now.');
+  }
+  const settings = getGuildSettings(guildId);
+  const memberObj = await resolveMember({ guildId, userId, client, member });
+  const limit = homeSlotLimit(settings, memberObj);
+  const slotNumber = Math.max(1, Math.trunc(Number(slot) || 1));
+  if (slotNumber > limit) {
+    throw new ValidationError(
+      `Your role allows ${limit} home slot${limit === 1 ? '' : 's'}. Pick a slot up to ${limit}.`,
+    );
+  }
+  const printed = await serverPrintPos({ connection, gamertag: link.gamertag });
+  if (!printed) {
+    throw new ValidationError('The server did not report your position. Stand still for a moment and try again.');
+  }
+  const position = { x: Number(printed.x), y: Number(printed.y) + 0.75, z: Number(printed.z) };
+  saveHome({ guildId, userId, slot: slotNumber, ...position });
+  return { position, gamertag: link.gamertag, source: 'server.printpos', slot: slotNumber };
 }
 
-export async function teleportHome({ guildId, userId, connection }) {
-  const home = getHome(guildId, userId);
-  if (!home) throw new ValidationError('You have no home yet. Press **Gather POS** while standing at your home.');
-  return sendTeleport({ guildId, userId, connection, position: { x: home.x, y: home.y, z: home.z } });
+export async function teleportHome({ guildId, userId, connection, client = null, member = null, slot = null }) {
+  const result = await executeTeleport({
+    guildId,
+    userId,
+    action: 'home',
+    slot,
+    connection,
+    client,
+    member,
+    source: 'discord',
+  });
+  if (!result.ok) throw new ValidationError(result.message);
+  return result;
 }
 
 /** Reads the player's live position and makes it the booth teleport target. */

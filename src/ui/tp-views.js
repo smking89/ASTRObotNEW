@@ -4,6 +4,7 @@ import { buildEmbed } from './embeds.js';
 import { COLORS } from '../config/constants.js';
 import { boothDestination, boothMessages, normaliseBoothRules } from '../services/zones/box-booths.js';
 import { colourLabel } from '../config/colour-words.js';
+import { icon } from './icons.js';
 
 const number = (value) => Math.round(Number(value) * 100) / 100;
 const onOff = (value) => (value ? 'on' : 'off');
@@ -38,8 +39,8 @@ export function homeView({ home = null, notice = null } = {}) {
     ],
     components: [
       row(
-        button({ id: customId('tp', 'home-save'), label: 'Gather POS', emoji: '📍', style: ButtonStyle.Primary }),
-        button({ id: customId('tp', 'home-go'), label: 'Go home', emoji: '🏠', disabled: !home }),
+        button({ id: customId('tp', 'home-save'), label: 'Gather POS', emoji: icon('map'), style: ButtonStyle.Primary }),
+        button({ id: customId('tp', 'home-go'), label: 'Go home', emoji: icon('play'), disabled: !home }),
       ),
     ],
   };

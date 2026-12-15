@@ -298,9 +298,14 @@ export function parseLine(rawLine, context = {}) {
   if (damage?.groups) {
     // Some server plugins append "owned by <player>"; RaidLink needs the defender.
     const ownerMatch = /owned by\s+(?<owner>[^()\[\]]+)/i.exec(line);
+    const targetName = damage.groups.structure.trim();
+    // A direct player hit looks like `Alice took 50 damage from Bob`. Structure
+    // names carry a building word; anything else is a player victim for Combat Lock.
+    const looksLikeStructure = /\b(wall|door|gate|foundation|floor|roof|frame|window|barricade|cupboard|sleeping bag|bed|box|chest|furnace|turret|sam site|ramp|stairs|ceiling|ladder|hatch|shelf|sign|vending|workbench|recycler|vehicle|boat|car|heli|trap|siren|lock|building|structure|barrel)\b/i.test(targetName);
     return {
       kind: 'damage',
       structure: damage.groups.structure.trim(),
+      ...(looksLikeStructure ? {} : { victim: splitPlayer(targetName) }),
       damage: Number(damage.groups.damage),
       attacker: splitPlayer(damage.groups.attacker),
       owner: ownerMatch?.groups?.owner ? splitPlayer(ownerMatch.groups.owner) : null,

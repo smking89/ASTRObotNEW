@@ -1,30 +1,42 @@
-import { MessageFlags } from 'discord.js';
+import { ButtonStyle, MessageFlags } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
-import { getLink } from '../db/repositories/links.js';
-import { getKitClaim, recordKitClaim } from '../db/repositories/kit-claims.js';
-import {
-  DEFAULT_CLAIM_MESSAGE,
-  DEFAULT_COOLDOWN_MESSAGE,
-  kitCooldownMs,
-  kitCooldownText,
-  kitMessage,
-  provideKit,
-  stripChatColors,
-} from '../services/kit-service.js';
-import { buildEmbed } from '../ui/embeds.js';
+import { runtime } from '../core/runtime.js';
 import { COLORS } from '../config/constants.js';
-import { formatCoins } from '../utils/format.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { button, customId, row } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { ValidationError } from '../core/errors.js';
-import { parseIntStrict } from '../utils/parse.js';
+import {
+  acceptTeamSummonRequest,
+  createTeamSummonRequest,
+  declineTeamSummonRequest,
+  executeKitClaim,
+  executeTeleport,
+} from '../services/action-engine.js';
+import { homeSlotLimit, saveHomeHere } from '../services/tp-service.js';
 
-/** /player-panel buttons. */
+function ephemeral(ctx, message, color = COLORS.warning) {
+  return ctx.reply({
+    embeds: [buildEmbed({ description: message, color })],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+/** /player-panel buttons: teleports, team summon prompts and the old kit claim. */
 export default {
   id: 'ppanel',
   access: 'player',
   async execute(ctx) {
-    const [action, indexArg] = ctx.args;
+    const [action, arg] = ctx.args;
+    const connection = runtime.rconManager?.connectionFor?.(ctx.guildId) ?? null;
 
     if (action === 'open') return ctx.panel('player-panel');
+
+    if (action === 'open-claim') return ctx.panel('claim');
+
+    if (action === 'teammate-select') {
+      return ctx.panel('player-panel', { teammateId: ctx.values?.[0] });
+    }
 
     if (action === 'select') {
       return ctx.panel('player-panel', { selectedIndex: ctx.values?.[0] });
@@ -32,83 +44,195 @@ export default {
 
     if (action === 'claim') {
       const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
-      const index = parseIntStrict(indexArg ?? 0, { min: 0, max: Math.max(0, kits.length - 1), label: 'kit' });
-      const kit = kits[index];
-
-      if (!kit) throw new ValidationError('That kit no longer exists.');
-
-      if (kit.roleId) {
-        const member = await ctx.guild.members.fetch(ctx.userId).catch(() => null);
-        if (!member?.roles.cache.has(kit.roleId)) throw new ValidationError('You do not have the role required for this kit.');
-      }
-
-      const link = getLink(ctx.guildId, ctx.userId);
-      if (!link) throw new ValidationError('Link your console account with `/link` before claiming kits.');
-
-      // Per-kit cooldown. Purchases and booth gifts do not use this counter.
-      const cooldownMs = kitCooldownMs(kit);
-      if (cooldownMs > 0) {
-        const last = getKitClaim(ctx.guildId, ctx.userId, kit.name);
-        const left = last ? cooldownMs - (Date.now() - Number(last.last_claimed_at)) : 0;
-        if (left > 0) {
-          const description = stripChatColors(
-            kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
-              kit: kit.name,
-              user: `<@${ctx.userId}>`,
-              time: kitCooldownText(left),
-            }),
-          );
-          await ctx.reply({
-            embeds: [buildEmbed({ description, color: COLORS.warning })],
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-      }
-
-      const result = await provideKit({
+      const index = Number(arg ?? 0);
+      const kit = Number.isInteger(index) ? kits[index] : null;
+      if (!kit) return ephemeral(ctx, 'That kit no longer exists.');
+      const result = await executeKitClaim({
         guildId: ctx.guildId,
         userId: ctx.userId,
         kit,
-        gamertag: link.gamertag,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
       });
+      return ephemeral(ctx, result.message, result.ok ? COLORS.success : COLORS.warning);
+    }
 
-      // The partner reward role unlocks with the kit once the playtime is met.
-      if (kit.partnerRoleId && !result.refused) {
-        const member = await ctx.guild.members.fetch(ctx.userId).catch(() => null);
-        if (member && !member.roles.cache.has(kit.partnerRoleId)) {
-          await member.roles.add(kit.partnerRoleId, 'Partner kit unlocked').catch(() => null);
-        }
+    if (action === 'home-slot') {
+      const settings = getGuildSettings(ctx.guildId);
+      const limit = homeSlotLimit(settings, ctx.member);
+      const current = Math.max(1, Math.trunc(Number(arg) || 1));
+      const next = current >= limit ? 1 : current + 1;
+      return ctx.panel('player-panel', { homeSlot: next });
+    }
+
+    if (action === 'home-save') {
+      try {
+        const slot = Math.max(1, Math.trunc(Number(arg) || 1));
+        const { position, gamertag } = await saveHomeHere({
+          guildId: ctx.guildId,
+          userId: ctx.userId,
+          connection,
+          slot,
+          member: ctx.member,
+          client: ctx.client,
+        });
+        return ctx.panel('player-panel', {
+          homeSlot: slot,
+          notice: `Home slot ${slot} saved for **${gamertag}** at (${Math.round(position.x * 100) / 100}, ${Math.round(position.y * 100) / 100}, ${Math.round(position.z * 100) / 100}) · +0.75 Y offset applied from server.printpos.`,
+        });
+      } catch (error) {
+        return ephemeral(ctx, error.message);
       }
+    }
 
-      // A refused kit costs nothing and must not start the cooldown.
-      if (result.delivered || result.queued) recordKitClaim({ guildId: ctx.guildId, userId: ctx.userId, kitKey: kit.name });
+    if (action === 'home-go') {
+      const slot = Math.max(1, Math.trunc(Number(arg) || 1));
+      const result = await executeTeleport({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        action: 'home',
+        slot,
+        connection,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
+      });
+      if (!result.ok) return ephemeral(ctx, result.message);
+      return ctx.panel('player-panel', { notice: `✅ ${result.message}`, homeSlot: slot });
+    }
 
-      const custom = result.delivered || result.queued
-        ? stripChatColors(
-            kitMessage(kit.claimMessage || DEFAULT_CLAIM_MESSAGE, {
-              kit: kit.name,
-              user: `<@${ctx.userId}>`,
-              price: kit.price ? formatCoins(kit.price) : 'free',
-            }),
-          )
-        : null;
+    if (action === 'team-tp') {
+      const targetUserId = arg && arg !== 'none' ? arg : null;
+      if (!targetUserId) return ephemeral(ctx, 'Pick a linked online teammate first.');
+      const result = await executeTeleport({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        action: 'team-tp',
+        targetUserId,
+        connection,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
+      });
+      if (!result.ok) return ephemeral(ctx, result.message);
+      return ctx.panel('player-panel', { notice: `✅ ${result.message}`, teammateId: targetUserId });
+    }
 
-      return ctx.reply({
+    if (action === 'team-summon') {
+      const targetUserId = arg && arg !== 'none' ? arg : null;
+      if (!targetUserId) return ephemeral(ctx, 'Pick a linked online teammate first.');
+      const result = await createTeamSummonRequest({
+        guildId: ctx.guildId,
+        fromUserId: ctx.userId,
+        toUserId: targetUserId,
+        connection,
+        client: ctx.client,
+        member: ctx.member,
+      });
+      if (!result.ok) return ephemeral(ctx, result.message);
+
+      const promptPayload = {
+        content: `<@${targetUserId}> — **${result.fromGamertag}** wants to summon you to their position.`,
         embeds: [
           buildEmbed({
-            description:
-              custom ??
-              (result.refused
-                ? `The server refused kit **${kit.name}**, so ${kit.price ? `${formatCoins(kit.price)} was` : 'your purchase was'} refunded. Ask staff to check the kit command.`
-                : result.delivered
-                  ? `Kit **${kit.name}** delivered${kit.price ? ` for ${formatCoins(kit.price)}` : ''}${result.confirmed ? '' : ' (sent, not confirmed by the server)'}.`
-                  : `Kit **${kit.name}** is saved in your inventory, but it was not sent because the server is offline.`),
-            color: COLORS.success,
+            title: '📨 Summon request',
+            description: `**${result.fromGamertag}** asked you to teleport to them. Press **Accept Summon** within ${result.promptSeconds ?? 60} seconds, or decline.`,
+            color: COLORS.brand,
           }),
         ],
-        flags: MessageFlags.Ephemeral,
+        components: [
+          row(
+            button({
+              id: customId('ppanel', 'summon-accept', result.request.id),
+              label: 'Accept Summon',
+              emoji: icon('check'),
+              style: ButtonStyle.Success,
+            }),
+            button({
+              id: customId('ppanel', 'summon-decline', result.request.id),
+              label: 'Decline',
+              emoji: icon('close'),
+              style: ButtonStyle.Danger,
+            }),
+          ),
+        ],
+        allowedMentions: { users: [String(targetUserId)] },
+      };
+
+      let sent = false;
+      try {
+        const channel = ctx.channel ?? (await ctx.client?.channels?.fetch?.(ctx.channelId).catch(() => null));
+        if (channel?.send) {
+          await channel.send(promptPayload);
+          sent = true;
+        }
+      } catch {
+        sent = false;
+      }
+      if (!sent) {
+        try {
+          const targetUser = await ctx.client?.users?.fetch?.(String(targetUserId));
+          if (targetUser?.send) {
+            await targetUser.send(promptPayload);
+            sent = true;
+          }
+        } catch {
+          sent = false;
+        }
+      }
+      if (!sent) {
+        return ephemeral(ctx, 'I could not send the summon prompt to that teammate. Ask them to open `/player-panel` or check their privacy settings.');
+      }
+      return ctx.panel('player-panel', { notice: `📨 ${result.message}`, teammateId: targetUserId });
+    }
+
+    if (action === 'summon-accept') {
+      const requestId = arg;
+      if (!requestId) return ephemeral(ctx, 'That summon request is missing.');
+      const result = await acceptTeamSummonRequest({
+        guildId: ctx.guildId,
+        requestId,
+        userId: ctx.userId,
+        connection,
+        client: ctx.client,
       });
+      if (!result.ok) return ephemeral(ctx, result.message);
+      return ctx.update({
+        embeds: [buildEmbed({ description: `✅ ${result.message}`, color: COLORS.success })],
+        components: [],
+      });
+    }
+
+    if (action === 'summon-decline') {
+      const requestId = arg;
+      if (!requestId) return ephemeral(ctx, 'That summon request is missing.');
+      const result = declineTeamSummonRequest({
+        guildId: ctx.guildId,
+        requestId,
+        userId: ctx.userId,
+      });
+      if (!result.ok) return ephemeral(ctx, result.message);
+      return ctx.update({
+        embeds: [buildEmbed({ description: '❌ Summon declined.', color: COLORS.neutral })],
+        components: [],
+      });
+    }
+
+    if (action === 'kit-claim') {
+      const index = Number(arg ?? 0);
+      const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
+      const kit = Number.isInteger(index) ? kits[index] : null;
+      if (!kit) throw new ValidationError('That kit no longer exists.');
+      const result = await executeKitClaim({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        kit,
+        source: 'discord',
+        member: ctx.member,
+        client: ctx.client,
+      });
+      return ephemeral(ctx, result.message, result.ok ? COLORS.success : COLORS.warning);
     }
 
     return ctx.panel('player-panel');

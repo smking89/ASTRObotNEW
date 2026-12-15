@@ -5,12 +5,14 @@ import { settingsPanelPayload, sectionListPayload } from '../ui/settings-view.js
  * /config fallback panel. Also the target of `/config panel` and the nav
  * "Back" button from every section panel.
  */
+const PAGE_SIZE = 24;
+
 export default {
   id: 'config',
   async render({ ctx, params }) {
     if (params.section) {
       const section = sectionById(params.section);
-      if (!section) return sectionListPayload(rootPayload(ctx));
+      if (!section) return sectionListPayload(rootPayload(ctx, params.page));
       return settingsPanelPayload({
         ctx,
         panelId: 'config',
@@ -19,18 +21,24 @@ export default {
         choiceField: params.choiceField ?? null,
       });
     }
-    return sectionListPayload(rootPayload(ctx));
+    return sectionListPayload(rootPayload(ctx, params.page));
   },
 };
 
-function rootPayload(ctx) {
-  const sections = Object.entries(CONFIG_SECTIONS).map(([id, section]) => ({ id, ...section }));
+function rootPayload(ctx, rawPage = 1) {
+  const all = Object.entries(CONFIG_SECTIONS).map(([id, section]) => ({ id, ...section }));
+  const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(rawPage) || 1), pages);
+  const sections = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return {
     sections,
     panelId: 'config',
+    page,
+    pages,
+    totalSections: all.length,
     title: '⚙️ Server Configuration',
     description:
       'Everything the bot does in this server is configured here. Pick a category to edit its settings; every change is applied and audited immediately.',
-    footer: `${sections.length} categories · ${ctx.guild?.name ?? 'this server'}`,
+    footer: `${all.length} categories${pages > 1 ? ` · page ${page}/${pages}` : ''} · ${ctx.guild?.name ?? 'this server'}`,
   };
 }

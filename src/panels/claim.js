@@ -6,10 +6,14 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { formatCoins, relativeTimestamp, truncate } from '../utils/format.js';
 import { CRATE_ITEMS, VOUCHER_ITEMS, hasVoucher } from '../services/voucher-service.js';
 import { CLAIM_MILESTONES, STREAK_REWARDS } from '../services/economy-service.js';
 import { loginStreakConfig, loginStreakState } from '../services/login-streak-service.js';
+import { emoteBindAllows, kitCooldownMs, kitCooldownText } from '../services/kit-service.js';
+import { normalizeDialARideConfig } from '../config/dial-a-ride.js';
+import { dialARideVehicleList } from '../services/action-engine.js';
 
 const DAY_MS = 86_400_000;
 
@@ -47,7 +51,13 @@ function streakRail(streak, canClaim, rewards) {
   return { rail: ['▶️', ...nodes].join(' ━ '), nodes, cycleDay, nextDay };
 }
 
-/** /claim panel: the server's daily reward flow, battle pass, vouchers and inventory. */
+function vehicleIcon(vehicle) {
+  if (vehicle.category === 'rider') return icon('team');
+  if (vehicle.category === 'pilot') return icon('play');
+  return icon('map');
+}
+
+/** /claim panel: daily rewards, kit fallback, Dial-A-Ride fallback and inventory. */
 export default {
   id: 'claim',
   async render({ ctx, params }) {
@@ -100,6 +110,34 @@ export default {
             : blocked === null && (requiredRoleId || minLevel > 0)
               ? [requiredRoleId ? `<@&${requiredRoleId}>` : null, minLevel > 0 ? `level ${minLevel}+` : null].filter(Boolean).join(' · ')
               : null;
+
+    // Kit fallback: only show kits this member can actually claim.
+    const allKits = Array.isArray(settings.misc?.kits) ? settings.misc.kits : [];
+    const eligibleKits = allKits
+      .map((kit, index) => ({ kit, index }))
+      .filter(({ kit }) => {
+        if (kit.emoteBind) return emoteBindAllows(kit.emoteBind, ctx.member, settings);
+        if (kit.roleId) return Boolean(ctx.member?.roles?.cache?.has?.(kit.roleId));
+        return true;
+      })
+      .slice(0, 25);
+    const selectedKitIndex =
+      params.kitIndex !== undefined && params.kitIndex !== null && params.kitIndex !== ''
+        ? Number(params.kitIndex)
+        : null;
+    const selectedKitEntry = eligibleKits.find((entry) => entry.index === selectedKitIndex) ?? null;
+    const selectedKit = selectedKitEntry?.kit ?? null;
+    const kitCooldownHint = selectedKit
+      ? kitCooldownMs(selectedKit) > 0
+        ? ` · cooldown ${kitCooldownText(kitCooldownMs(selectedKit))}`
+        : ''
+      : '';
+
+    // Dial-A-Ride fallback: enabled vehicles from the shared config.
+    const darCfg = normalizeDialARideConfig(settings);
+    const vehicles = darCfg.enabled ? dialARideVehicleList(darCfg, { enabledOnly: true }) : [];
+    const selectedVehicle =
+      vehicles.find((vehicle) => vehicle.id === String(params.vehicleId ?? '')) ?? null;
 
     const embed = buildEmbed({
       title: '🎁 Daily reward flow',
@@ -156,8 +194,12 @@ export default {
           name: `Inventory (${items.length})`,
           value: truncate(items.map((item) => `${item.item_key} ×${item.quantity}`).join('\n'), 1024) || 'Empty',
         },
+        {
+          name: 'Quick claim & Dial-A-Ride',
+          value: `Choose a kit and press **Claim Kit**${selectedKit ? ` (${selectedKit.name}${kitCooldownHint})` : ''}.\nChoose a vehicle and press **Summon Vehicle**${selectedVehicle ? ` (${selectedVehicle.name})` : ''}. Both share cooldowns and Combat Lock with in-game Quick Chat.`,
+        },
       ],
-      footer: 'Streak rewards are set by this server — coins, kits, roles and a badge',
+      footer: 'Streak rewards are set by this server — kits and vehicles use the unified action layer',
     });
 
     const controls = [
@@ -170,28 +212,67 @@ export default {
           disabled: !canClaimDaily,
         }),
         button({ id: customId('claim', 'pass'), label: 'Battle pass', emoji: '🎖️' }),
-        button({ id: customId('claim', 'kits'), label: 'Claim kit', emoji: '🎒', disabled: items.length === 0 }),
         button({ id: customId('claim', 'crate'), label: crate ? 'Open crate' : 'No crate', emoji: '🔑', disabled: !crate }),
       ),
-      ...(crates.length > 0
-        ? [
-            row(
-              stringSelect({
-                id: customId('claim', 'voucher'),
-                placeholder: 'Open a specific streak voucher…',
-                options: crates.slice(0, 25).map((item) => ({
-                  label: `${item.item_key.replace('streak_', '').replaceAll('_', ' ')} ×${item.quantity}`,
-                  value: item.item_key,
-                  description: item.item_key === VOUCHER_ITEMS.weeklyChest ? 'Three rolls plus 1,000 coins' : 'Open this crate',
-                  emoji: '🔑',
-                })),
-              }),
-            ),
-          ]
-        : []),
-      navRow({ backPanel: 'claim' }),
     ];
 
-    return { embeds: [embed], components: controls };
+    if (eligibleKits.length > 0) {
+      controls.push(
+        row(
+          stringSelect({
+            id: customId('claim', 'kit-select', selectedVehicle?.id ?? 'none'),
+            placeholder: 'Choose an eligible kit to claim…',
+            options: eligibleKits.map(({ kit, index }) => ({
+              label: kit.name,
+              value: String(index),
+              description: `${kit.price ? formatCoins(kit.price) : 'free'}${kit.roleId ? ' · role required' : ''}${kitCooldownMs(kit) > 0 ? ` · ${kitCooldownText(kitCooldownMs(kit))} cooldown` : ''}`.slice(0, 100),
+              emoji: icon('kit'),
+              default: selectedKitEntry?.index === index,
+            })),
+          }),
+        ),
+      );
+    }
+
+    controls.push(
+      row(
+        button({
+          id: customId('claim', 'kit-claim', selectedKitEntry ? String(selectedKitEntry.index) : 'none'),
+          label: selectedKit ? `Claim Kit · ${selectedKit.name}` : 'Claim Kit',
+          emoji: icon('kit'),
+          style: ButtonStyle.Success,
+          disabled: !selectedKit,
+        }),
+        button({
+          id: customId('claim', 'dar-summon', selectedVehicle ? selectedVehicle.id : 'none'),
+          label: selectedVehicle ? `Summon Vehicle · ${selectedVehicle.name}` : 'Summon Vehicle',
+          emoji: icon('map'),
+          style: ButtonStyle.Primary,
+          disabled: !selectedVehicle,
+        }),
+      ),
+    );
+
+    if (vehicles.length > 0) {
+      controls.push(
+        row(
+          stringSelect({
+            id: customId('claim', 'dar-select', selectedKitEntry ? String(selectedKitEntry.index) : 'none'),
+            placeholder: 'Choose a Dial-A-Ride vehicle…',
+            options: vehicles.slice(0, 25).map((vehicle) => ({
+              label: vehicle.name,
+              value: vehicle.id,
+              description: `${vehicle.category} · ${vehicle.cooldownSeconds}s cooldown`,
+              emoji: vehicleIcon(vehicle),
+              default: selectedVehicle?.id === vehicle.id,
+            })),
+          }),
+        ),
+      );
+    }
+
+    controls.push(navRow({ backPanel: 'claim' }));
+
+    return { embeds: [embed], components: controls.slice(0, 5) };
   },
 };

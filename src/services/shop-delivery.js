@@ -5,6 +5,7 @@ import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { buildItemCommand } from './rust-items.js';
 import { sendLogged } from './delivery-log.js';
+import { combatLockFor } from './combat-service.js';
 
 const log = createLogger('shop:delivery');
 
@@ -28,6 +29,9 @@ export function itemProductTarget(guildId, userId) {
 }
 
 export async function deliverItemProduct({ guildId, userId, product }) {
+  const settings = getGuildSettings(guildId);
+  const lock = combatLockFor({ guildId, userId, feature: 'kits', settings });
+  if (lock) throw new ValidationError(lock.message);
   const { link, connection } = itemProductTarget(guildId, userId);
   const quantity = Math.max(1, Math.trunc(Number(product.quantity) || 1));
 
@@ -36,7 +40,7 @@ export async function deliverItemProduct({ guildId, userId, product }) {
     shortname: product.shortname,
     name: product.name,
     quantity,
-    template: getGuildSettings(guildId).shop.itemCommand,
+    template: settings.shop.itemCommand,
   });
 
   const result = await sendLogged(

@@ -432,6 +432,14 @@ export default {
                 })),
               },
               {
+                id: 'combo',
+                label: 'Combo Quick Chat (optional)',
+                value: existingBind?.combo ?? '',
+                placeholder: "I'm out of ammo",
+                required: false,
+                maxLength: 80,
+              },
+              {
                 id: 'role',
                 label: 'Role name (only for role access)',
                 value: existingRoleName,
@@ -468,12 +476,13 @@ export default {
         }
       }
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
+      const combo = String(ctx.option('combo') ?? '').trim().slice(0, 80);
       saveKitEmoteBind({
         guildId: ctx.guildId,
         state,
         theme: draft.theme,
         actorId: ctx.userId,
-        bind: { emote: emoteId, cooldownMinutes, access, roleId: role?.id ?? null },
+        bind: { emote: emoteId, combo, cooldownMinutes, access, roleId: role?.id ?? null },
       });
       const accessLabel =
         access === 'role' || access === 'role_or_vip'

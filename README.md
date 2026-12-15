@@ -210,7 +210,7 @@ attaches it to the parent's payload.
 
 ## Command dictionary
 
-### Parent commands (16)
+### Parent commands (17)
 
 | Command | Access | Subcommands |
 | --- | --- | --- |
@@ -230,6 +230,7 @@ attaches it to the parent's payload.
 | `/set` | restricted | `pricing`, `channel`, `message`, `style`, `roles`, `lfg` |
 | `/staff` | restricted | `panel`, `recruit`, `analytics` |
 | `/team` | player | `create`, `manage`, `invite`, `leave`, `config`, `war`, `orp`, `badge`, `rank` |
+| `/tp` | player | `home`, `booth` |
 
 Every parent also accepts the generated `panel` subcommand (or its own `panel` subcommand, such as
 `/staff panel`), which opens the category panel.
@@ -404,7 +405,10 @@ Events**.
   stored ballots. Open `/poll` with no question for the admin panel: basic analytics show totals,
   and advanced analytics show each voter's Xbox Gamertag / PSN ID, rival score, clan tag, team tag
   and clan rank.
-- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs and killfeed placeholders. `/features` lists every system, and `/placeholders` lists every killfeed and game-feed token.
+- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs, killfeed placeholders, Combat Lock, Teleports and Dial-A-Ride. `/features` lists every system, `/commands` lists each member's unlocked commands, and `/placeholders` lists every killfeed and game-feed token.
+- **Combat Lock** blocks kits, shop deliveries, teleports and Dial-A-Ride after PvP damage or kills. Configure duration, triggers, optional Raid Block and per-feature switches in `/config` → **Combat & Safety**.
+- **Teleports** share one layer between `/player-panel`, `/tp home` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots, Team TP, Team Summon with Accept/Decline prompts, warmup, cooldowns and Combat Lock. Configure in `/config` → **Teleports**.
+- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Configure vehicle roles, fuel, distance and cooldowns in `/config` → **Dial-A-Ride**.
 - Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
 - Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel; they use the global killfeed channel.
 

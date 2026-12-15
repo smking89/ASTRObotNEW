@@ -3,6 +3,7 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { balances, credit, debit } from '../services/economy-service.js';
 import { addItem } from '../db/repositories/inventory.js';
 import { deliverItemProduct, itemProductTarget } from '../services/shop-delivery.js';
+import { combatLockFor } from '../services/combat-service.js';
 import { adjustStock, applyRestock, isSoldOut } from '../services/shop-stock.js';
 import { countPurchasesSince, recordPurchase } from '../db/repositories/shop.js';
 import { maybeAlertLowStock } from '../services/shop-alerts.js';
@@ -153,8 +154,12 @@ export default {
       const price = Math.max(0, Number(product.price) || 0);
       const isItem = Boolean(product.shortname);
 
-      // A gamertag link and a live server are checked before the charge, so a
-      // buyer is never billed for an item that cannot be delivered.
+      // Combat Lock and delivery preconditions are checked before any debit,
+      // so a locked buyer gets the exact timer and never needs a refund.
+      if (isItem || product.kit) {
+        const lock = combatLockFor({ guildId: ctx.guildId, userId: ctx.userId, feature: 'kits', settings });
+        if (lock) throw new ValidationError(lock.message);
+      }
       if (isItem) itemProductTarget(ctx.guildId, ctx.userId);
 
       const account = balances(ctx.guildId, ctx.userId);
@@ -196,6 +201,7 @@ export default {
             credit({ guildId: ctx.guildId, userId: ctx.userId, amount: price, kind: 'shop_refund', respectCap: false });
           }
           log.warn(`Item delivery failed for ${ctx.userId}; refunded ${price}`, error);
+          if (error instanceof ValidationError && /Combat Locked/i.test(error.message)) throw error;
           throw new ValidationError('The server rejected the delivery, so your purchase was refunded. Try again in a moment.');
         }
       }

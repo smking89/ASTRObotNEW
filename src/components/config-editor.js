@@ -31,6 +31,11 @@ export default {
       return ctx.panel(panelId === 'set' ? 'set' : 'config', { section: sectionId });
     }
 
+    if (action === 'page') {
+      const page = parseIntStrict(sectionId ?? 1, { min: 1, max: 999, label: 'page' });
+      return ctx.panel(panelId === 'set' ? 'set' : 'config', { page });
+    }
+
     const section = resolveSection(panelId, sectionId);
     if (!section) throw new ValidationError('That settings section no longer exists.');
 

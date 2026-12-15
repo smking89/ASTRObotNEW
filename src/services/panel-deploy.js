@@ -50,6 +50,9 @@ export function featuresPayload(ids = null) {
           'Every AstroBot system in one place. Run `/features` to open this guide again. Use `/commands` to see what your roles unlock, or open a panel with the button below.',
         fields: [
           { name: '💰 Economy & marketplace', value: 'Wallets, banks, shops, kits, auctions, player trading, marketplace fees and Astro Pro pricing tiers.', inline: false },
+          { name: '⚔️ Combat Lock & safety', value: 'Combat Lock after PvP damage or kills, optional Raid Block, and independent switches for teleports, Dial-A-Ride and kits/shop deliveries. Set duration and triggers in `/config` → **Combat & Safety**.', inline: false },
+          { name: '📍 Teleports & team moves', value: 'TP Home with `server.printpos` +0.75 Y, role-based home slots, Team TP, Team Summon with Accept/Decline prompts, warmup, shared cooldowns and Combat Lock. Open `/player-panel` or `/tp`; configure access in `/config` → **Teleports**.', inline: false },
+          { name: '🗺️ Dial-A-Ride', value: "In-game `[QC] Let's go!` opens a 15-second Quick Chat menu for 9 vehicles. `/claim` offers an eligible kit picker and vehicle picker. Vehicles spawn south of you with fuel and gear. Set roles, fuel, distance and cooldowns in `/config` → **Dial-A-Ride**.", inline: false },
           { name: '📊 Poll intelligence', value: 'Basic totals and advanced voter profiles: Xbox Gamertag / PSN ID, Astro Score rival rating, clan tag, team tag and clan rank.', inline: false },
           { name: '🎮 Games & progression', value: 'Solo casino games, 1v1 duels, jackpots, battle pass, daily streaks, badges, bounties, leaderboards and referrals.', inline: false },
           { name: '🛡️ Teams & wars', value: 'Clans, team tags, member ranks, rival wins, team wars, ORP zones and shared clan identity.', inline: false },
@@ -60,11 +63,11 @@ export function featuresPayload(ids = null) {
           { name: '🎨 White-label branding', value: 'Backup-first brand controls from `/white-label`, with transparent favicon and wordmark uploads, a reusable asset library and reset-to-default.', inline: false },
           {
             name: '⌨️ Command list',
-            value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('claim', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
+            value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('player-panel', ids)}, ${commandLink('claim', ids)}, ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v5',
+        footer: 'AstroBot panel · astro features · v6',
       }),
     ],
     components: [
@@ -91,7 +94,8 @@ export function wikiPayload() {
         fields: [
           { name: '🚀 Start here', value: 'Run `/link` to connect your Xbox or PSN name. Run `/commands` to see what your roles unlock. Run `/features` for the full feature guide. The player hub holds every panel.', inline: false },
           { name: '🎫 Support', value: 'Use the buttons in #player-support to open a private ticket. Only you and staff see it. Closed tickets move to a private archive that only bot owners and admins can see.', inline: false },
-          { name: '💰 Coins, shop and market', value: 'Use `/shop` for kits and packs. Use `/claim` for your daily streak. Use `/market` to trade with players. Use `/leaderboards` to see the top players.', inline: false },
+          { name: '💰 Coins, shop and market', value: 'Use `/shop` for kits and packs. Use `/claim` for your daily streak, eligible kit claims and Dial-A-Ride vehicles. Use `/market` to trade with players. Use `/leaderboards` to see the top players.', inline: false },
+          { name: '📍 Teleports, Combat Lock & Dial-A-Ride', value: "Open `/player-panel` for Gather POS, TP Home, role-based home slots, Team TP and Team Summon. `/tp home` works too. In game, send `[QC] Let's go!` then answer with the matching Quick Chat within 15 seconds. Combat Lock blocks kits, teleports and vehicles after PvP damage or kills. Set everything in `/config` → **Combat & Safety**, **Teleports** and **Dial-A-Ride**.", inline: false },
           { name: '🎮 Games', value: 'Use `/play` for solo casino games and 1v1 duels. Every wager uses coins from your wallet.', inline: false },
           { name: '🛡️ Teams, wars and events', value: 'Use `/team` to create a clan and set an ORP zone. Use `/challenge` for a 1v1 wager. Use `/bounty` to place a bounty. Use `/battle-pass` and `/progression` to see your rewards.', inline: false },
           { name: '👋 Community', value: 'Use `/freeroles` to pick roles. Use `/poll` to start a vote. Use `/lfg` to find teammates. Use `/referral` to invite friends.', inline: false },
@@ -100,7 +104,7 @@ export function wikiPayload() {
           { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools. The staff panel also opens QR broadcasts and signs for any staff role.', inline: false },
           { name: '❓ Still stuck?', value: 'Open a ticket from #player-support. Give your server name, your gamertag and a short description of the problem.', inline: false },
         ],
-        footer: 'AstroBot panel · astro wiki · v3',
+        footer: 'AstroBot panel · astro wiki · v4',
       }),
     ],
     components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: '✨', style: ButtonStyle.Success }))],
@@ -113,6 +117,9 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
   { label: 'Economy', tokens: [/economy/i] },
   { label: 'Server operations', tokens: [/RCON/i] },
   { label: 'QR broadcasts and signs', tokens: [/QR broadcast/i, /entity and neon signs/i] },
+  { label: 'Combat Lock', tokens: [/Combat Lock/i, /Raid Block/i] },
+  { label: 'Teleports and team moves', tokens: [/TP Home/i, /Team TP/i, /Team Summon/i] },
+  { label: 'Dial-A-Ride', tokens: [/Dial-A-Ride/i, /Quick Chat/i] },
   { label: 'Killfeed placeholders', tokens: [/\/placeholders/, /PvP/i, /PvE/i, /game feed/i] },
   { label: 'Templates', tokens: [/template/i] },
   { label: 'Astro Pro', tokens: [/Astro Pro/i] },
@@ -319,16 +326,17 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   kits: {
     marker: 'AstroBot panel · kits',
+    revision: 1,
     payload: () => ({
       embeds: [
         buildEmbed({
           title: '🎒 Kit Claim',
           color: COLORS.brand,
           description: 'Claim the kits your roles unlock and have them delivered in game. Press **Open kits**.',
-          footer: 'AstroBot panel · kits',
+          footer: 'AstroBot panel · kits · v1',
         }),
       ],
-      components: [row(open('player-panel', 'Open kits', '🎒'))],
+      components: [row(open('claim', 'Open kits', '🎒'))],
     }),
   },
   battlepass: {
@@ -375,13 +383,13 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 5,
+    revision: 6,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },
   wiki: {
     marker: 'AstroBot panel · astro wiki',
-    revision: 3,
+    revision: 4,
     payload: () => wikiPayload(),
   },
 });

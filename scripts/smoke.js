@@ -7522,43 +7522,55 @@ async function main() {
   const featureData = featuresPayload().embeds[0].data ?? featuresPayload().embeds[0];
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
-    'features guide lists QR broadcasts, signs and placeholders',
-    footerHas(featureData.footer.text, 'v5') &&
+    'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
+    footerHas(featureData.footer.text, 'v6') &&
       /QR broadcast/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
       /PvP/i.test(featureText) &&
-      /PvE/i.test(featureText),
+      /PvE/i.test(featureText) &&
+      /Combat Lock/i.test(featureText) &&
+      /Team TP/i.test(featureText) &&
+      /Dial-A-Ride/i.test(featureText),
     featureText.slice(0, 300),
   );
   const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
   const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
-    'wiki guide lists features, QR broadcasts, signs and placeholders',
-    footerHas(wikiData.footer.text, 'v3') &&
+    'wiki guide lists features, QR broadcasts, signs, placeholders, Combat Lock and teleports',
+    footerHas(wikiData.footer.text, 'v4') &&
       /\/features/.test(wikiText) &&
       /QR broadcast/i.test(wikiText) &&
       /entity and neon signs/i.test(wikiText) &&
       /\/placeholders/.test(wikiText) &&
       /PvP/i.test(wikiText) &&
       /PvE/i.test(wikiText) &&
-      /Mystery Box/.test(wikiText),
+      /Mystery Box/.test(wikiText) &&
+      /Combat Lock/i.test(wikiText) &&
+      /Team Summon/i.test(wikiText) &&
+      /Dial-A-Ride/i.test(wikiText),
     wikiText.slice(0, 300),
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 5 && panelDefinitions.wiki.revision === 3,
+    panelDefinitions.features.revision === 6 && panelDefinitions.wiki.revision === 4,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
     'new commands are registered for /commands and /features',
-    ['features', 'placeholders', 'qrbroadcast', 'sign'].every((name) => registry.commands.has(name)),
-    JSON.stringify(['features', 'placeholders', 'qrbroadcast', 'sign'].filter((name) => !registry.commands.has(name))),
+    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
+      registry.commands.has(name),
+    ),
+    JSON.stringify(
+      ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].filter(
+        (name) => !registry.commands.has(name),
+      ),
+    ),
   );
   const { COMMAND_HIGHLIGHTS } = await import('../src/commands/commands.js');
   ok(
     'commands guide highlights the new tools',
-    ['features', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
+    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
       COMMAND_HIGHLIGHTS.some((entry) => entry.name === name),
     ),
     JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),

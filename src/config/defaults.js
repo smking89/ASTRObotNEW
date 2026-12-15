@@ -1,4 +1,5 @@
 import { env } from './env.js';
+import { DIAL_A_RIDE_VEHICLES } from './dial-a-ride.js';
 
 /**
  * Default guild settings. Every configurable panel edits a path inside this
@@ -608,6 +609,46 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     playerSignDurationSeconds: 86400,
     adminSignsExpire: false,
     notifyChannelId: null,
+  },
+
+  // Unified Combat Lock shared by kits, teleports and Dial-A-Ride.
+  combat: {
+    enabled: true,
+    durationSeconds: 45,
+    triggerPvpDamage: true,
+    triggerPvpKill: true,
+    raidBlock: false,
+    blockTeleports: true,
+    blockDialARide: true,
+    blockKits: true,
+  },
+
+  // TP Home, team teleport and team summon.
+  teleports: {
+    tpHome: 'on',
+    teamTp: 'on',
+    teamSummon: 'on',
+    vipRoleId: null,
+    warmupSeconds: 3,
+    cooldownSeconds: 60,
+    teamCooldownSeconds: 60,
+    summonPromptSeconds: 60,
+    maxHomeSlots: 1,
+    homeSlotsByRole: [],
+  },
+
+  // Dial-A-Ride vehicle spawns from Quick Chat and Discord.
+  dialARide: {
+    enabled: true,
+    quickChatTrigger: "Let's go!",
+    sessionSeconds: 15,
+    cooldownSeconds: 120,
+    fuelAmount: 100,
+    spawnDistance: 4,
+    ridersList: [],
+    pilotsList: [],
+    driversList: [],
+    vehicles: DIAL_A_RIDE_VEHICLES,
   },
 
   misc: {

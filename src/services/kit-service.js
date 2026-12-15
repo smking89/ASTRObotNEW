@@ -287,7 +287,8 @@ export function findKitByBind(kits, message) {
     (kits ?? []).find((kit) => {
       if (bindMatches(kit.bind, message)) return true;
       const emoteLabel = kit.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
-      return emoteLabel ? bindMatches(emoteLabel, message) : false;
+      if (emoteLabel && bindMatches(emoteLabel, message)) return true;
+      return Boolean(kit.emoteBind?.combo && bindMatches(kit.emoteBind.combo, message));
     }) ?? null
   );
 }
@@ -369,106 +370,14 @@ export function markServerClaim(guildId, kit, now = Date.now()) {
   saveServerClaims();
 }
 
-/** Same player, same kit, at most once every 10 seconds. */
-export const CHAT_CLAIM_GAP_MS = 10_000;
-const chatClaims = new Map();
-
 /**
  * Claims a kit when a linked player types its bind in game chat.
  * Rust Console has no player console, so the bind is a chat word such as
  * `!starter`. The reply goes to game chat with `say`, like the link check.
  */
-export async function claimKitFromChat({ guildId, gamertag, message, connection, client = null }) {
-  const kit = findKitByBind(getGuildSettings(guildId).misc.kits ?? [], message);
-  if (!kit) return null;
-  if (!gamertag) return { claimed: false, reason: 'no-player' };
-
-  const key = `${guildId}:${String(gamertag).toLowerCase()}:${String(kit.name).toLowerCase()}`;
-  if (Date.now() - Number(chatClaims.get(key) ?? 0) < CHAT_CLAIM_GAP_MS) return { claimed: false, reason: 'busy' };
-  chatClaims.set(key, Date.now());
-
-  const say = (line) => {
-    if (!connection?.connected) return;
-    // No quotes: the console prints them as part of the chat line.
-    const safe = String(line).replaceAll('"', "'").replaceAll(/\s+/g, ' ').slice(0, 220);
-    connection.request(`say ${safe}`, 5000).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
-  };
-
-  const link = getLinkByGamertag(guildId, gamertag);
-  if (!link) {
-    say(`${gamertag}: link your console account on Discord before claiming kits.`);
-    return { claimed: false, reason: 'no-link' };
-  }
-
-  if (kit.emoteBind) {
-    const member = await client?.guilds?.cache?.get(String(guildId))?.members?.fetch(link.user_id).catch(() => null);
-    const settings = getGuildSettings(guildId);
-    if (!emoteBindAllows(kit.emoteBind, member, settings)) {
-      say(`${gamertag}: this kit bind needs ${emoteBindAccessLabel(kit.emoteBind)}.`);
-      return { claimed: false, reason: 'no-role' };
-    }
-  } else if (kit.roleId) {
-    const member = await client?.guilds?.cache?.get(String(guildId))?.members?.fetch(link.user_id).catch(() => null);
-    if (!member?.roles?.cache?.has(kit.roleId)) {
-      say(`${gamertag}: you do not have the role for kit ${kit.name}.`);
-      return { claimed: false, reason: 'no-role' };
-    }
-  }
-
-  const cooldownMs = kitCooldownMs(kit);
-  if (cooldownMs > 0) {
-    const last = getKitClaim(guildId, link.user_id, kit.name);
-    const left = last ? cooldownMs - (Date.now() - Number(last.last_claimed_at)) : 0;
-    if (left > 0) {
-      say(
-        kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
-          kit: kit.name,
-          user: gamertag,
-          time: kitCooldownText(left),
-        }),
-      );
-      return { claimed: false, reason: 'cooldown', left };
-    }
-  }
-
-  // A shared timer covers the whole server, not only the player who claimed.
-  const sharedLeft = serverCooldownLeft(guildId, kit);
-  if (sharedLeft > 0) {
-    say(
-      kitMessage(kit.cooldownMessage || DEFAULT_COOLDOWN_MESSAGE, {
-        kit: kit.name,
-        user: gamertag,
-        time: kitCooldownText(sharedLeft),
-      }),
-    );
-    return { claimed: false, reason: 'server-cooldown', left: sharedLeft };
-  }
-
-  let result;
-  try {
-    result = await provideKit({ guildId, userId: link.user_id, kit, gamertag, connection });
-  } catch (error) {
-    say(`${gamertag}: ${error.message}`);
-    return { claimed: false, reason: 'refused' };
-  }
-
-  if (result.refused) {
-    say(`${gamertag}: the server refused kit ${kit.name}. Ask staff.`);
-    return { claimed: false, reason: 'refused' };
-  }
-
-  if (result.delivered || result.queued) {
-    recordKitClaim({ guildId, userId: link.user_id, kitKey: kit.name });
-    markServerClaim(guildId, kit);
-    say(
-      kitMessage(kit.claimMessage || DEFAULT_CLAIM_MESSAGE, {
-        kit: kit.name,
-        user: gamertag,
-        price: kit.price ? String(kit.price) : 'free',
-      }),
-    );
-  }
-  return { claimed: Boolean(result.delivered || result.queued), result };
+export async function claimKitFromChat(options) {
+  const { claimKitFromChatUnified } = await import('./action-engine.js');
+  return claimKitFromChatUnified(options);
 }
 
 /** Reads the names from a `kit list` reply, dropping the plugin header. */

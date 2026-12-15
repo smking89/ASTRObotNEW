@@ -19,6 +19,17 @@ export const FIELD_TYPES = Object.freeze({
 
 const boolean = (path, label, help = null) => ({ path, label, type: 'boolean', help });
 const select = (path, label, options, help = null) => ({ path, label, type: 'select', options, help });
+const triState = (path, label, help = null) =>
+  select(
+    path,
+    label,
+    [
+      { label: 'On', value: 'on' },
+      { label: 'VIP Only', value: 'vip' },
+      { label: 'Off', value: 'off' },
+    ],
+    help,
+  );
 const number = (path, label, { min, max, help = null } = {}) => ({ path, label, type: 'number', min, max, help });
 const channel = (path, label, help = null) => ({ path, label, type: 'channel', help });
 const roleList = (path, label, help = null) => ({ path, label, type: 'role', multiple: true, help });
@@ -330,6 +341,66 @@ export const CONFIG_SECTIONS = Object.freeze({
       boolean('events.autoBountyEnabled', 'Automatic bounty'),
       number('events.autoBountyAmount', 'Automatic bounty amount', { min: 1, max: 1_000_000 }),
       number('events.autoBountyIntervalMinutes', 'Automatic bounty interval (minutes)', { min: 5, max: 10_080 }),
+    ],
+  },
+  combat: {
+    label: 'Combat & Safety',
+    emoji: '⚔️',
+    description: 'Combat Lock blocks kits, teleports and vehicles during PvP fights, with independent feature switches.',
+    command: 'config',
+    fields: [
+      boolean('combat.enabled', 'Combat Lock enabled', 'Master switch. When off, no action is Combat Locked.'),
+      number('combat.durationSeconds', 'Combat Lock duration (seconds)', {
+        min: 5,
+        max: 3600,
+        help: 'How long both players stay locked after PvP damage or a kill. Default 45 seconds.',
+      }),
+      boolean('combat.triggerPvpKill', 'Trigger on PvP kills'),
+      boolean('combat.triggerPvpDamage', 'Trigger on PvP damage'),
+      boolean('combat.raidBlock', 'Trigger on Raid Block damage', 'Also locks the structure owner and attacker when a raid damage line names an owner.'),
+      boolean('combat.blockTeleports', 'Block teleports (TP Home, Team TP, Team Summon)'),
+      boolean('combat.blockDialARide', 'Block Dial-A-Ride vehicle spawns'),
+      boolean('combat.blockKits', 'Block kit claims & shop deliveries'),
+    ],
+  },
+  teleports: {
+    label: 'Teleports',
+    emoji: '📍',
+    description: 'TP Home, team teleports, team summon, warmup and cooldowns.',
+    command: 'config',
+    fields: [
+      triState('teleports.tpHome', 'TP Home access'),
+      triState('teleports.teamTp', 'Team TP access'),
+      triState('teleports.teamSummon', 'Team Summon access'),
+      role('teleports.vipRoleId', 'Teleport VIP role', 'Role that passes VIP Only teleport access. Leave unset to use the marketplace VIP role.'),
+      number('teleports.warmupSeconds', 'Warmup notice (seconds)', { min: 0, max: 60 }),
+      number('teleports.cooldownSeconds', 'TP Home cooldown (seconds)', { min: 0, max: 86_400 }),
+      number('teleports.teamCooldownSeconds', 'Team TP / Summon cooldown (seconds)', { min: 0, max: 86_400 }),
+      number('teleports.summonPromptSeconds', 'Team Summon prompt timeout (seconds)', { min: 15, max: 600 }),
+      number('teleports.maxHomeSlots', 'Base home slots', { min: 1, max: 10 }),
+      json('teleports.homeSlotsByRole', 'Extra home slots by role (JSON)', 'Each matching role adds slots: [{"roleId":"123456789012345678","slots":2}]'),
+    ],
+  },
+  'dial-a-ride': {
+    label: 'Dial-A-Ride',
+    emoji: '🚗',
+    description: 'Quick Chat vehicle spawns, Discord fallback, roles, fuel and cooldowns.',
+    command: 'config',
+    fields: [
+      boolean('dialARide.enabled', 'Dial-A-Ride enabled'),
+      text('dialARide.quickChatTrigger', 'Quick Chat trigger phrase', "Phrase that opens the 15-second menu. Default: Let's go!"),
+      number('dialARide.sessionSeconds', 'Quick Chat session timeout (seconds)', { min: 5, max: 120 }),
+      number('dialARide.cooldownSeconds', 'Default vehicle cooldown (seconds)', { min: 0, max: 86_400 }),
+      number('dialARide.fuelAmount', 'Low Grade Fuel per vehicle', { min: 0, max: 10_000 }),
+      number('dialARide.spawnDistance', 'Spawn distance south (metres)', { min: 1, max: 30 }),
+      roleList('dialARide.ridersList', 'Rider roles (Horse)'),
+      roleList('dialARide.pilotsList', 'Pilot roles (Minicopter, Scrap Heli, Attack Heli)'),
+      roleList('dialARide.driversList', 'Driver roles (RHIB, Modular Car, Bike, Trike, Motorcycle)'),
+      json(
+        'dialARide.vehicles',
+        'Vehicles (JSON)',
+        'Each vehicle has id, name, shortname, quickChat, category, enabled, cooldownSeconds, needsFuel, roleIds and items.',
+      ),
     ],
   },
   misc: {
