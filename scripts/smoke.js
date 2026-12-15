@@ -135,6 +135,7 @@ import {
   arenaAtPosition,
   arenaChatAction,
   arenaMinutes,
+  arenaPopupForDiscord,
   arenaPopupLine,
   arenaPopupText,
   arenaTimerSeconds,
@@ -5467,7 +5468,7 @@ async function main() {
       });
       return (
         open.startsWith('TARGETS | OPEN 0/4 | 5:00 | Public') &&
-        open.includes('move out=start') &&
+        open.includes('Public\\nmove out=start') &&
         open.includes('be careful=public/private') &&
         open.includes('retreat=leave') &&
         live.startsWith('TARGETS | LIVE 2/2 | 5:00 | Private') &&
@@ -5477,11 +5478,13 @@ async function main() {
   );
 
   ok(
-    'arena quick chat reads plain words and console phrase tokens',
+    'arena quick chat reads plain words, menu labels and console phrase tokens',
     arenaChatAction('Move out!') === 'start' &&
+      arenaChatAction('Move out - Move Out') === 'start' &&
       arenaChatAction('d11_quick_chat_move_out_phrase_format') === 'start' &&
       arenaChatAction('be careful') === 'toggle' &&
       arenaChatAction('Retreat') === 'leave' &&
+      arenaChatAction('d11_quick_chat_retreat_phrase_format') === 'leave' &&
       arenaChatAction('d11_quick_chat_i_need_phrase_format scrap') === null &&
       arenaChatAction('gg') === null &&
       arenaChatAction('move out', { start: 'go hard', toggle: 'be careful', leave: 'retreat' }) === null,
@@ -5490,12 +5493,14 @@ async function main() {
   ok(
     'arena zone commands carry the popup and the leave text',
     (() => {
-      const arena = { name: 'targets', zoneName: 'arena_targets', x: -415, y: 1524, z: 6, radius: 6, status: 'open', maxPlayers: 4, queue: [] };
+      const arena = { name: 'targets', zoneName: 'targets', x: -415, y: 1524, z: 6, radius: 6, status: 'open', maxPlayers: 4, queue: [] };
       const commands = buildArenaZoneCommands({ arena });
       const state = buildArenaStateCommands({ arena: { ...arena, status: 'live' } });
       return (
-        commands[0].startsWith('zones.createcustomzone "arena_targets" (-415,1524,6) 0 Sphere 6 ') &&
+        commands[0].startsWith('zones.createcustomzone "targets" (-415,1524,6) 0 Sphere 6 ') &&
+        commands.some((command) => command.includes('showchatmessage 1')) &&
         commands.some((command) => command.includes('entermessage "TARGETS | OPEN 0/4')) &&
+        commands.some((command) => command.includes('Public\\nmove out=start')) &&
         commands.some((command) => command.includes('leavemessage "You left targets."')) &&
         commands.some((command) => command.includes('color (255,255,255)')) &&
         state.some((command) => command.includes('color (255,0,100)')) &&
@@ -5506,7 +5511,7 @@ async function main() {
   );
 
   ok(
-    'a staff popup text fills its tokens, keeps its lines and drops colour tags',
+    'a staff popup text fills its tokens, keeps its lines and keeps native colour tags',
     (() => {
       const arena = {
         name: 'how_arenas_work',
@@ -5520,10 +5525,14 @@ async function main() {
       };
       const text = arenaPopupLine({ arena });
       return (
-        text === 'HOW ARENAS WORK<br>Zone: 1/4 Live 5:00<br>move out = start' &&
+        text === 'HOW ARENAS WORK\\nZone: 1/4 Live 5:00\\nmove out = start' &&
         fillArenaPopup({ arena, text: '{title}' }) === 'HOW ARENAS WORK' &&
+        fillArenaPopup({ arena, text: 'One\nTwo' }) === 'One\\nTwo' &&
+        fillArenaPopup({ arena, text: 'One<br>Two' }) === 'One\\nTwo' &&
         arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>' } }) === 'HOW ARENAS WORK' &&
-        arenaPopupLine({ arena: { ...arena, popup: '<color=#ff0000>HOW</color> <#00ff00>NOW' } }) === 'HOW NOW'
+        arenaPopupLine({ arena: { ...arena, popup: '<color=#ff0000>HOW</color> <#00ff00>NOW' } }) ===
+          '<color=#ff0000>HOW</color> NOW' &&
+        arenaPopupForDiscord('One\\nTwo') === 'One\nTwo'
       );
     })(),
   );
@@ -5543,7 +5552,7 @@ async function main() {
         formatArenaTimer(3600) === '60:00' &&
         arenaTimerSeconds({ status: 'open', matchMinutes: 5 }, 1_000_000) === 300 &&
         arenaTimerSeconds({ status: 'live', matchMinutes: 5, matchEndsAt: 1_090_000 }, 1_000_000) === 90 &&
-        open === 'TARGETS | OPEN 0/4 | 5:00 | Public | move out=start | be careful=public/private | retreat=leave' &&
+        open === 'TARGETS | OPEN 0/4 | 5:00 | Public\\nmove out=start | be careful=public/private | retreat=leave' &&
         live.startsWith('TARGETS | LIVE 0/4 | ') &&
         !live.includes('<#')
       );
@@ -5556,7 +5565,7 @@ async function main() {
       !arenaAtPosition({ x: 0, z: 0, radius: 5 }, { x: 6, z: 0 }) &&
       !arenaAtPosition({ x: 0, z: 0, radius: 5 }, null) &&
       cleanArenaName('Aim Train 1') === 'Aim_Train_1' &&
-      arenaZoneName('Aim Train 1') === 'arena_Aim_Train_1' &&
+      arenaZoneName('Aim Train 1') === 'Aim_Train_1' &&
       (() => {
         try {
           cleanArenaName('!!!');

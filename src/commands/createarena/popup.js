@@ -1,13 +1,13 @@
 import { MessageFlags } from 'discord.js';
 import { runtime } from '../../core/runtime.js';
-import { arenaPopupLine, setArenaPopup } from '../../services/zones/arena-zones.js';
+import { arenaPopupForDiscord, arenaPopupLine, setArenaPopup } from '../../services/zones/arena-zones.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 
 /**
  * /createarena popup: the words inside the zone banner.
  * Tokens stay live: {title} {state} {count} {max} {mode} {start} {toggle} {leave} {timer}.
- * Type `\n` for a new line. Colour tags are removed.
+ * Type `\n` for a new line. `<color=#hex>` tags are kept.
  */
 export default {
   name: 'popup',
@@ -17,7 +17,7 @@ export default {
     sub.addStringOption((option) =>
       option
         .setName('text')
-        .setDescription('Use {title} {count} {state} {timer} \\n. Type reset for the default.')
+        .setDescription('Use {title} {count} {state} {timer} \\n <color=#hex>. Type reset for default.')
         .setRequired(true)
         .setMaxLength(100),
     );
@@ -39,7 +39,7 @@ export default {
           title: 'Arena popup saved',
           description: [
             `**${String(arena.name).replace(/_/g, ' ')}** now sends:`,
-            `> ${arenaPopupLine({ arena }).replace(/<br>/gi, '\n> ')}`,
+            `> ${arenaPopupForDiscord(arenaPopupLine({ arena })).replace(/\n/g, '\n> ')}`,
             'Walk into the zone to see it.',
           ].join('\n'),
           color: COLORS.success,

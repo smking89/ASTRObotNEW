@@ -1,6 +1,6 @@
 import { MessageFlags } from 'discord.js';
 import { runtime } from '../../core/runtime.js';
-import { arenaPopupLine, arenaTimerSeconds, formatArenaTimer, setArenaMinutes } from '../../services/zones/arena-zones.js';
+import { arenaPopupForDiscord, arenaPopupLine, arenaTimerSeconds, formatArenaTimer, setArenaMinutes } from '../../services/zones/arena-zones.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 
@@ -33,7 +33,7 @@ export default {
             arena.status === 'live'
               ? `The current match ends in ${formatArenaTimer(arenaTimerSeconds(arena))}.`
               : 'The next match uses this timer.',
-            `> ${arenaPopupLine({ arena })}`,
+            `> ${arenaPopupForDiscord(arenaPopupLine({ arena })).replace(/\n/g, '\n> ')}`,
           ].join('\n'),
           color: COLORS.success,
           footer: 'AstroBot · arenas',

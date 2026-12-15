@@ -254,16 +254,23 @@ entity of that type on the map, such as all stone nodes.
 ## Arena lobby
 
 - `/createarena create name:targets minutes:5` makes a walk-in lobby where you
-  stand. The dome is white while open and hot pink while a match is live.
+  stand. The custom zone uses the clean arena name as its title, so the title
+  shows in the native banner header. The dome is white while open and hot pink
+  while a match is live.
+- The zone uses the native Custom Zone popup (`showchatmessage 1` and
+  `entermessage`). There is no toast command on Console Edition.
 - Match length is 5 minutes by default. `/createarena timer name:targets
   minutes:10` changes it. A live match counts down in the popup and the lobby
   opens again when the timer ends, even when nobody is online.
-- The popup is plain text with no colour tags: `{title}`, `{state}`,
-  `{count}`, `{max}`, `{mode}`, `{timer}`, `{start}`, `{toggle}`, `{leave}`.
+- The popup supports `{title}`, `{state}`, `{count}`, `{max}`, `{mode}`,
+  `{timer}`, `{start}`, `{toggle}` and `{leave}`.
   `/createarena popup` sets it, max 100 characters. Type `\n` for a new line;
-  the bot sends `<br>`. Colour tags are removed.
+  the bot sends it as a native line break. `<color=#hex>` tags are kept.
 - Players start with quick chat **Move out**, switch public/private with
-  **Be careful**, and leave with **Retreat**, which also opens the lobby.
+  **Be careful**, and leave with **Retreat**. These actions update the zone
+  banner and dome colour live. **Move out** turns the dome hot pink and shows
+  the live state, **Be careful** rewrites the mode line, and **Retreat** resets
+  the dome to white and shows the open menu again.
 
 ## Colors
 

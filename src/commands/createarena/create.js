@@ -2,7 +2,7 @@ import { MessageFlags } from 'discord.js';
 import { runtime } from '../../core/runtime.js';
 import { ValidationError } from '../../core/errors.js';
 import { positionForUser } from '../../services/player-pose.js';
-import { addArena, arenaPopupLine, describeArena } from '../../services/zones/arena-zones.js';
+import { addArena, arenaPopupForDiscord, arenaPopupLine, describeArena } from '../../services/zones/arena-zones.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 
@@ -51,7 +51,7 @@ export default {
             describeArena(arena),
             '',
             '**Popup inside the zone:**',
-            `> ${arenaPopupLine({ arena })}`,
+            `> ${arenaPopupForDiscord(arenaPopupLine({ arena })).replace(/\n/g, '\n> ')}`,
             `The dome turns hot pink while a match is live. The match ends after ${arena.matchMinutes} minutes and the lobby opens again.`,
             '',
             'Next: stand on the arena pad and run `/createarena spawn`, so a start has somewhere to send players.',

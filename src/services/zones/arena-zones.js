@@ -62,9 +62,9 @@ export function cleanArenaName(value) {
   return name;
 }
 
-/** The custom zone name in the world. It must not clash with a booth or a dome. */
+/** The custom zone title in the world. It shows in the banner header. */
 export function arenaZoneName(name) {
-  return `arena_${cleanArenaName(name)}`.slice(0, 48);
+  return cleanArenaName(name).slice(0, 48);
 }
 
 export function arenaLimit(value, { min, max, fallback }) {
@@ -140,12 +140,13 @@ const ACTION_ALIASES = Object.freeze({
 
 /** The arena action a chat line asks for, or null. Pure, so it is testable. */
 export function arenaChatAction(message, phrases = DEFAULT_ARENA_PHRASES) {
-  const text = normaliseChat(message);
-  if (!text) return null;
+  const raw = String(message ?? '');
+  const texts = [normaliseChat(raw), normaliseChat(raw.split(' - ')[0])].filter(Boolean);
+  if (texts.length === 0) return null;
   const words = arenaPhrases(phrases);
   for (const action of ['start', 'toggle', 'leave']) {
     const wanted = [normaliseChat(words[action]), ...ACTION_ALIASES[action]];
-    if (wanted.includes(text)) return action;
+    if (texts.some((text) => wanted.includes(text))) return action;
   }
   return null;
 }
@@ -159,7 +160,7 @@ export function arenaPopupText({ arena, players = null } = {}) {
   const words = arenaPhrases(arena?.phrases);
   const title = String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase();
   const timer = formatArenaTimer(arenaTimerSeconds(arena));
-  const text = `${title} | ${state} ${count}/${max} | ${timer} | ${mode} | ${words.start}=start | ${words.toggle}=public/private | ${words.leave}=leave`;
+  const text = `${title} | ${state} ${count}/${max} | ${timer} | ${mode}\\n${words.start}=start | ${words.toggle}=public/private | ${words.leave}=leave`;
   return text.slice(0, MAX_POPUP_LENGTH);
 }
 
@@ -183,11 +184,9 @@ export function arenaPopupTokens({ arena, players = null } = {}) {
   };
 }
 
-/** Popup words carry no colour tags, so no console prints them as text. */
+/** Drops Discord-only `<#hex>` tags. Native `<color=#hex>` tags stay. */
 export function stripPopupColors(text) {
-  return String(text ?? '')
-    .replace(/<\/?color(?:=#[0-9a-fA-F]{3,8})?>/gi, '')
-    .replace(/<#[0-9a-fA-F]{6,8}>/g, '');
+  return String(text ?? '').replace(/<#[0-9a-fA-F]{3,8}>/g, '');
 }
 
 /** Staff text with `{title}`, `{count}`, `{state}` and the rest filled in. */
@@ -195,16 +194,22 @@ export function fillArenaPopup({ arena, players = null, text = null }) {
   const template = String(text ?? arena?.popup ?? '').trim();
   if (!template) return '';
   const values = arenaPopupTokens({ arena, players });
-  return stripPopupColors(
-    template
-      .replace(/\{(title|state|count|max|mode|start|toggle|leave|timer)\}/gi, (match, key) => values[String(key).toLowerCase()] ?? match)
-      .replace(/\\n/g, '<br>'),
-  ).slice(0, MAX_POPUP_LENGTH);
+  const filled = template
+    .replace(/\{(title|state|count|max|mode|start|toggle|leave|timer)\}/gi, (match, key) => values[String(key).toLowerCase()] ?? match)
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?\s*>/gi, '\n')
+    .replace(/\n/g, '\\n');
+  return stripPopupColors(filled).slice(0, MAX_POPUP_LENGTH);
+}
+
+/** The native `\n` break as a real line break for Discord replies. */
+export function arenaPopupForDiscord(text) {
+  return String(text ?? '').replace(/\\n/g, '\n');
 }
 
 /**
- * The popup words as plain text. The dome colour shows open (white) or live
- * (hot pink); the popup itself carries no colour tags.
+ * The popup words for the native Custom Zone banner. The dome colour shows
+ * open (white) or live (hot pink).
  */
 export function arenaPopupLine({ arena, players = null } = {}) {
   const custom = fillArenaPopup({ arena, players });
@@ -578,16 +583,20 @@ export async function arenaSpeakerPosition({ guildId, connection, gamertag }) {
  */
 export async function handleArenaChat({ guildId, connection, gamertag, message }) {
   if (!gamertag || !connection?.connected) return null;
-  const action = arenaChatAction(message);
-  if (!action) return null;
 
   const arenas = await listArenas({ guildId });
   if (arenas.length === 0) return null;
-  const position = await arenaSpeakerPosition({ guildId, connection, gamertag });
-  if (!position) return { action, skipped: 'no-position' };
+  const options = arenas
+    .map((arena) => ({ arena, action: arenaChatAction(message, arena.phrases) ?? arenaChatAction(message) }))
+    .filter((entry) => entry.action);
+  if (options.length === 0) return null;
 
-  const arena = arenas.find((entry) => arenaAtPosition(entry, position));
-  if (!arena) return { action, skipped: 'outside' };
+  const position = await arenaSpeakerPosition({ guildId, connection, gamertag });
+  if (!position) return { action: options[0].action, skipped: 'no-position' };
+
+  const hit = options.find(({ arena }) => arenaAtPosition(arena, position));
+  if (!hit) return { action: options[0].action, skipped: 'outside' };
+  const { arena, action } = hit;
 
   try {
     if (action === 'toggle') return { action, arena: await toggleArenaMode({ guildId, connection, arena }) };
