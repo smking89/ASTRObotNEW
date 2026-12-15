@@ -50,6 +50,16 @@ export function parseZoneList(reply) {
   return [...names].slice(0, 500);
 }
 
+/** Finds one zone by exact name first, then by a unique case-insensitive match. */
+export function matchZoneName(names, wanted) {
+  const needle = String(wanted ?? '').trim().toLowerCase();
+  if (!needle) return null;
+  const exact = names.find((name) => String(name).toLowerCase() === needle);
+  if (exact) return exact;
+  const near = names.filter((name) => String(name).toLowerCase().includes(needle));
+  return near.length === 1 ? near[0] : null;
+}
+
 /** Names from the live list that start with the prefix, ignoring case. */
 export function filterZoneNames(names, prefix = null) {
   const needle = String(prefix ?? '').trim().toLowerCase();

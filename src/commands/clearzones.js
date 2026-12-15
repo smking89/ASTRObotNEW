@@ -1,34 +1,42 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { clearServerZones, filterZoneNames, listServerZones } from '../services/zones/zone-cleanup.js';
+import { clearServerZones, filterZoneNames, listServerZones, matchZoneName } from '../services/zones/zone-cleanup.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 
-/** /clearzones: read the live zone list, then delete all or only a prefix. */
+/**
+ * /clearzones: read the live zone list, then delete one zone, all zones with a
+ * prefix, or every zone. Staff may remove zones; a full wipe needs an admin.
+ */
 export default {
   data: new SlashCommandBuilder()
     .setName('clearzones')
-    .setDescription('Admin: delete custom zones. Give a prefix to delete only those.')
+    .setDescription('Staff: list custom zones and delete one, a prefix, or all of them.')
     .setDMPermission(false)
+    .addStringOption((option) =>
+      option.setName('name').setDescription('Delete exactly this zone, for example sign_mark_0001').setRequired(false).setMaxLength(48),
+    )
     .addStringOption((option) =>
       option
         .setName('prefix')
-        .setDescription('Only zones whose name starts with this text, for example sign_')
+        .setDescription('Delete only zones whose name starts with this text, for example sign_')
         .setRequired(false)
         .setMaxLength(40),
     )
+    .addBooleanOption((option) => option.setName('list').setDescription('Show every zone name. Nothing is deleted.').setRequired(false))
     .addBooleanOption((option) =>
-      option.setName('confirm').setDescription('Needed to delete every zone when no prefix is given.').setRequired(false),
+      option.setName('confirm').setDescription('Needed to delete every zone when no name or prefix is given.').setRequired(false),
     ),
-  access: 'admin',
-  cooldownMs: 15_000,
+  access: 'restricted',
+  cooldownMs: 10_000,
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
+    const name = String(ctx.option('name') ?? '').trim();
     const prefix = String(ctx.option('prefix') ?? '').trim();
     const { raw, names } = await listServerZones({ guildId: ctx.guildId, connection });
 
@@ -48,20 +56,19 @@ export default {
       return;
     }
 
-    const targets = filterZoneNames(names, prefix);
-    const listText = (items) =>
+    const listText = (items, limit = 25) =>
       items
-        .slice(0, 25)
-        .map((name) => `\`${name}\``)
-        .join(', ') + (items.length > 25 ? ` and ${items.length - 25} more` : '');
+        .slice(0, limit)
+        .map((entry) => `\`${entry}\``)
+        .join(', ') + (items.length > limit ? ` and ${items.length - limit} more` : '');
 
-    if (targets.length === 0) {
+    if (ctx.option('list')) {
       await ctx.reply({
         embeds: [
           buildEmbed({
-            title: 'No zone matches that prefix',
-            description: `Found ${names.length} zone(s), none starts with \`${prefix}\`.`,
-            color: COLORS.neutral,
+            title: `Custom zones (${names.length})`,
+            description: [listText(names, 80), '', 'Delete one with `/clearzones name:…`.'].join('\n'),
+            color: COLORS.brand,
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -69,23 +76,35 @@ export default {
       return;
     }
 
-    // Deleting everything is a big step: no prefix needs the confirm flag.
-    if (!prefix && ctx.option('confirm') !== true) {
-      await ctx.reply({
-        embeds: [
-          buildEmbed({
-            title: `This would delete ${targets.length} zone(s)`,
-            description: [
-              listText(targets),
-              '',
-              'Run it with `confirm:True`, or give a `prefix` such as `sign_` to delete only those.',
-            ].join('\n'),
-            color: COLORS.warning,
-          }),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
+    let targets;
+    if (name) {
+      const match = matchZoneName(names, name);
+      if (!match) throw new ValidationError(`No zone named \`${name}\` on this server. Use \`/clearzones list:True\` to see the names.`);
+      targets = [match];
+    } else if (prefix) {
+      targets = filterZoneNames(names, prefix);
+      if (targets.length === 0) throw new ValidationError(`Found ${names.length} zone(s), none starts with \`${prefix}\`.`);
+    } else {
+      const admin = Boolean(ctx.grants?.has?.('admin'));
+      if (!admin) throw new ValidationError('Only an admin can delete every zone. Give a `name` or a `prefix` to delete fewer.');
+      if (ctx.option('confirm') !== true) {
+        await ctx.reply({
+          embeds: [
+            buildEmbed({
+              title: `This would delete ${names.length} zone(s)`,
+              description: [
+                listText(names),
+                '',
+                'Monument and safe zones are in this list too. Run it with `confirm:True`, or give a `name` or a `prefix` to delete fewer.',
+              ].join('\n'),
+              color: COLORS.warning,
+            }),
+          ],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      targets = names;
     }
 
     const { removed, failures } = await clearServerZones({ guildId: ctx.guildId, connection, names: targets });

@@ -96,7 +96,7 @@ import {
   boothsFilePath,
 } from '../src/services/zones/box-booths.js';
 import { boothDirectionOffset } from '../src/services/zones/box-booths.js';
-import { filterZoneNames, parseZoneList } from '../src/services/zones/zone-cleanup.js';
+import { filterZoneNames, matchZoneName, parseZoneList } from '../src/services/zones/zone-cleanup.js';
 import {
   buildOrpStateCommands,
   buildOrpZoneCommands,
@@ -7114,6 +7114,7 @@ async function main() {
     (() => {
       const one = parseZoneList('alpha\nbeta\n');
       const info = parseZoneList('Name [sign_1] Enabled [True] Position [(1.00, 2.00, 3.00)]');
+      const live = parseZoneList('Name [harbor_1] Enabled [True]\nName [sign_mark_0001] Enabled [True]');
       const commas = parseZoneList('Zones (2): orp_1, booth_2');
       const none = parseZoneList('No custom zones found');
       return (
@@ -7121,7 +7122,11 @@ async function main() {
         info.join(',') === 'sign_1' &&
         commas.join(',') === 'orp_1,booth_2' &&
         none.length === 0 &&
-        filterZoneNames([...one, ...info, ...commas], 'sign_').join(',') === 'sign_1' &&
+        live.join(',') === 'harbor_1,sign_mark_0001' &&
+        filterZoneNames([...one, ...info, ...commas, ...live], 'sign_').join(',') === 'sign_1,sign_mark_0001' &&
+        matchZoneName(live, 'SIGN_MARK_0001') === 'sign_mark_0001' &&
+        matchZoneName(live, 'mark') === 'sign_mark_0001' &&
+        matchZoneName(live, 'nothing') === null &&
         filterZoneNames(one, '').length === 2
       );
     })(),
