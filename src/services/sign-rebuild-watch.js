@@ -192,8 +192,12 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
 
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();
-  // Check once at boot so the saved map identity is filled immediately.
-  tick().catch((error) => log.warn(`Initial sign rebuild check failed: ${error.message}`));
+  // Check once shortly after boot, after RCON has connected, so the saved map
+  // identity is filled without waiting for the first full interval.
+  const initial = setTimeout(() => {
+    tick().catch((error) => log.warn(`Initial sign rebuild check failed: ${error.message}`));
+  }, 10_000);
+  initial.unref?.();
   log.info(`Sign rebuild checks every ${Math.round(intervalMs / 1000)}s.`);
 
   return () => clearInterval(timer);
