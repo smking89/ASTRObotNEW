@@ -220,7 +220,12 @@ Two example signs:
   A smaller uptime means the game server started again, so every saved sign goes
   back up. A bot restart alone does not rebuild anything.
 - `/sign list:true` shows the saved signs (`astro`, `koba`), their text and
-  their dot count.
+  their dot count. Staff only.
+- Player signs stay small: each line holds up to 8 letters. Players cannot
+  edit, rebuild, list, turn on auto rebuild, protect with a Box zone, or
+  delete another player's sign. Every sign row saves its owner, so a player
+  can remove only their own sign; staff can remove any sign. The killfeed
+  layout also fills `{weapon}` when the console kill line names a weapon.
 - `/sign remove:true name:…` removes the sign without a restart. The bot runs
   `entid kill <id>` for each saved dot, then drops the saved row. Dots that the
   console refuses stay saved, so a second run can finish the job.

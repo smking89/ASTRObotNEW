@@ -27,10 +27,25 @@ const log = createLogger('killfeed');
  *   {KillerPvPKills} {KillerPvPDeaths} {KillerPvPKD} and victim equivalents
  *   {KillerPvEKills} {KillerPvEDeaths} {KillerPvEKD} and victim equivalents
  */
+/** Removes a weapon clause such as "using {weapon}" when no weapon is known. */
+export function stripWeaponClause(template) {
+  return String(template ?? '').replace(
+    /\s*(?:[·•|/-]\s*)?(?:\b(?:with|using|by)\s+)?(?:<#[0-9a-fA-F]{6}>)?\*{0,2}\{weapon\}\*{0,2}(?:<#>)?/gi,
+    '',
+  );
+}
+
+/** The weapon name for a kill, or '' when the console did not send one. */
+export function killWeapon(event) {
+  const weapon = String(event?.weapon ?? '').trim();
+  return weapon && weapon.toLowerCase() !== 'unknown' ? weapon : '';
+}
+
 export function formatKillfeed(event, { settings, serverLabel = 'server', identity = {}, layout = null, killerCoords = null }) {
   const config = settings ?? getGuildSettings(event.guildId);
   const killerClan = identity.killer?.teamTag ? `[${identity.killer.teamTag}]` : '';
   const victimClan = identity.victim?.teamTag ? `[${identity.victim.teamTag}]` : '';
+  const weapon = killWeapon(event);
 
   const coords = event.coordinates;
   const tracked = killerCoords ?? identity.killer?.lastCoords ?? null;
@@ -45,6 +60,8 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
     ...buildPlaceholders({ guildId: event.guildId, event, settings: config, identity, killerCoords: tracked }),
     killer: shownKillName(event.killer, 'Unknown'),
     victim: shownKillName(event.victim, 'Unknown'),
+    weapon,
+    Weapon: weapon,
     verb: pickVerb(config.killfeed, distance),
     distance: distance ?? '?',
     grid: coords?.grid ?? gridRef(coords?.x, coords?.z),
@@ -56,13 +73,11 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
     time: `<t:${Math.floor((event.at ?? Date.now()) / 1000)}:t>`,
   };
 
-  let template = layout ?? config.killfeed.layout ?? '{killer} killed {victim}';
+  let template = layout ?? config.killfeed.layout ?? '{killer} killed {victim} using {weapon}';
 
   // Rust Console often sends no weapon, position or grid. Drop those clauses
   // instead of printing "Unknown", "?m" or "Grid --".
-  if (!event.weapon) {
-    template = template.replace(/\s*(?:with|using)\s*\*{0,2}\{weapon\}\*{0,2}/gi, '');
-  }
+  if (!weapon) template = stripWeaponClause(template);
   if (distance == null) {
     template = template.replace(/\s*·\s*\{distance\}m/gi, '').replace(/\{distance\}m/gi, '');
   }
@@ -113,16 +128,19 @@ export function gameChatKillText({ event, settings, identity = {}, layout = null
   const npcKiller = isNpc(event?.killer?.name) || isEntityId(event?.killer?.name);
   const isPve = Boolean(event?.npc || npcVictim || npcKiller);
 
-  const template = String(
+  const weapon = killWeapon(event);
+  let template = String(
     layout ?? (isPve ? config.gameChatPveLayout ?? DEFAULT_GAME_CHAT_PVE_LAYOUT : config.gameChatLayout ?? DEFAULT_GAME_CHAT_LAYOUT),
   ).trim();
   if (!template) return null;
+  if (!weapon) template = stripWeaponClause(template);
 
   const distance = event?.distance == null ? null : Number(event.distance);
   const values = {
     ...buildPlaceholders({ guildId: event?.guildId, event, settings, identity }),
     verb: npcVictim && npcKiller ? 'killed' : npcKiller ? 'killed' : npcVictim ? npcKillVerb(npcLabel(event.victim?.name)) : pickVerb(config, distance),
-    weapon: String(event?.weapon ?? '').trim(),
+    weapon,
+    Weapon: weapon,
     npcName: npcLabel(npcVictim ? event?.victim?.name : event?.killer?.name),
     Distance: event?.distance == null ? 'Mystery Box' : `${Math.round(Number(event.distance))}m`,
   };
@@ -136,7 +154,7 @@ export function gameChatKillText({ event, settings, identity = {}, layout = null
 
 /** Plain line for chat, used when a guild has no layout of its own. */
 export const DEFAULT_GAME_CHAT_LAYOUT =
-  '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>';
+  '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> using <#7CE38B>{weapon}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>';
 export const DEFAULT_GAME_CHAT_PVE_LAYOUT = '<#60A5FA>{KillerPlayerName}<#> {verb} <#FFD166>{npcName}<#>';
 
 /** PvP red, PvE blue, suicide amber. */
@@ -148,6 +166,8 @@ export function killfeedColor(event) {
 /** Only the facts the console actually sent; no Unknown or "--" fields. */
 export function killfeedFields(event) {
   const fields = [];
+  const weapon = killWeapon(event);
+  if (weapon) fields.push({ name: 'Weapon', value: weapon, inline: true });
   const distance = event?.distance == null ? NaN : Number(event.distance);
   if (Number.isFinite(distance) && distance > 0) fields.push({ name: 'Distance', value: `${Math.round(distance)}m`, inline: true });
   const grid = event?.coordinates?.grid;

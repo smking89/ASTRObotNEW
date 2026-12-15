@@ -212,7 +212,7 @@ function cleanSignName(value, fallback) {
 }
 
 /** Saves a sign record. A name that exists gets -2, -3, ... */
-export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, yaw = 0, ids, pixels = [], flip = false, rotate = 0, now = () => Date.now() }) {
+export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, z, yaw = 0, ids, pixels = [], flip = false, rotate = 0, ownerDiscordId = null, now = () => Date.now() }) {
   if (!Array.isArray(ids) || ids.length === 0) throw new ValidationError('The sign has no saved entities.');
   return withStore(async () => {
     const data = await readEntitySigns();
@@ -236,6 +236,7 @@ export function saveEntitySign({ guildId, name, text, shortname, spacing, x, y, 
       pixels,
       flip,
       rotate,
+      ownerDiscordId: ownerDiscordId ? String(ownerDiscordId) : null,
       createdAt: now(),
     });
     await writeEntitySigns({ ...data, signs: rows });

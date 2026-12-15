@@ -335,7 +335,7 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     playerTracking: true,
     // Post each kill to game chat with the server's `say` command.
     gameChat: false,
-    gameChatLayout: '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>',
+    gameChatLayout: '<#FF5555>{KillerPlayerName}<#> {verb} <#FFD166>{VictimPlayerName}<#> using <#7CE38B>{weapon}<#> · <#7CE38B>{Distance}<#> · K/D <#7CE38B>{KillerKD}<#>',
     gameChatPveLayout: '<#60A5FA>{KillerPlayerName}<#> {verb} <#FFD166>{npcName}<#>',
     rewardCoins: 5,
     showBounties: true,
@@ -345,9 +345,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     longRangeVerbs: ['sniped', 'cross-mapped', 'long-range beamed', 'picked off'],
     closeRangeVerbs: ['barrel-stuffed', 'point-blanked', 'ambushed', 'jumped'],
     layout:
-      '💀 **{killer}** [{killer_clan}] {verb} **{victim}** [{victim_clan}] · {distance}m · Grid {grid}',
+      '💀 **{killer}** [{killer_clan}] {verb} **{victim}** [{victim_clan}] using {weapon} · {distance}m · Grid {grid}',
     globalLayout:
-      '🌐 **{server}** · **{killer}** [{killer_clan}] {verb} **{victim}** [{victim_clan}] · {distance}m · Grid {grid}',
+      '🌐 **{server}** · **{killer}** [{killer_clan}] {verb} **{victim}** [{victim_clan}] using {weapon} · {distance}m · Grid {grid}',
   },
 
   // Offline raid protection domes. A player makes one dome at their base; the

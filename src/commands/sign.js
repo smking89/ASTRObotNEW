@@ -151,18 +151,8 @@ export default {
       return;
     }
 
-    if (!staff && !signSettings.allowPlayers) {
-      throw new ValidationError('Only staff can make signs on this server.');
-    }
-
-    // Player signs are small and short, so one bad sign cannot flood the map.
-    if (!staff) {
-      const text = String(ctx.option('text') ?? '').trim();
-      if (!text) throw new ValidationError('Give the sign text, for example `/sign text:HI`.');
-      if (text.length > 8) throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
-    }
-
     if (ctx.option('autobuild') != null) {
+      if (!staff) throw new ValidationError('Only staff can change sign auto rebuild.');
       const on = Boolean(ctx.option('autobuild'));
       patchGuildSetting(ctx.guildId, 'entitySigns.autoRebuild', on, { actorId: ctx.userId });
       await ctx.reply({
@@ -178,6 +168,10 @@ export default {
         flags: MessageFlags.Ephemeral,
       });
       return;
+    }
+
+    if (!staff && !signSettings.allowPlayers) {
+      throw new ValidationError('Only staff can make signs on this server.');
     }
 
     if (ctx.option('preview')) {
@@ -202,6 +196,7 @@ export default {
     }
 
     if (ctx.option('list')) {
+      if (!staff) throw new ValidationError('Only staff can list saved signs.');
       const [rows, neonRows] = await Promise.all([
         listEntitySigns({ guildId: ctx.guildId }),
         listNeonSigns({ guildId: ctx.guildId }),
@@ -234,6 +229,7 @@ export default {
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
     if (ctx.option('edit')) {
+      if (!staff) throw new ValidationError('Only staff can edit saved signs.');
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const text = ctx.option('text');
@@ -289,6 +285,7 @@ export default {
     }
 
     if (ctx.option('rebuild')) {
+      if (!staff) throw new ValidationError('Only staff can rebuild saved signs.');
       const name = ctx.option('name');
       if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
       const row = await findEntitySign({ guildId: ctx.guildId, name });
@@ -444,6 +441,11 @@ export default {
         return;
       }
 
+      const existing = await findEntitySign({ guildId: ctx.guildId, name });
+      if (!existing) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+      if (!staff && String(existing.ownerDiscordId ?? '') !== String(ctx.userId)) {
+        throw new ValidationError('You can only delete your own sign.');
+      }
       const row = await takeEntitySign({ guildId: ctx.guildId, name });
       const result = await removeSignEntities({ connection, ids: row.ids });
       let zoneNote = null;
@@ -484,6 +486,19 @@ export default {
 
     const text = ctx.option('text');
     if (!text) throw new ValidationError('Give the sign text, or use `remove:true` with a name.');
+
+    // Player signs are small and short, so one bad sign cannot flood the map.
+    if (!staff) {
+      if (String(text).trim().length > 8) {
+        throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
+      }
+      if (String(ctx.option('text2') ?? '').trim().length > 8) {
+        throw new ValidationError('Player signs hold up to 8 letters per line. Ask staff for a longer sign.');
+      }
+      if (ctx.option('protect') === true) {
+        throw new ValidationError('Only staff can protect a sign with a Box zone.');
+      }
+    }
 
     // A colour list makes a neon sign from small zones. Without it the sign is
     // made from real game entities, as before.
@@ -558,13 +573,14 @@ export default {
         pixels: plan.pixels,
         flip: plan.flip,
         rotate: plan.rotate,
+        ownerDiscordId: ctx.userId,
       });
     }
 
     // Protection is on unless the staff member says no. The sign stays useful
     // without it, so a refused box is reported, not thrown.
     let protectNote = null;
-    if (saved && ctx.option('protect') !== false) {
+    if (saved && staff && ctx.option('protect') !== false) {
       try {
         const protect = await protectSign({ guildId: ctx.guildId, connection, row: saved });
         saved = (await updateEntitySign({ guildId: ctx.guildId, name: saved.name, patch: { protect } })) ?? saved;

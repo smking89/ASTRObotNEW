@@ -1867,9 +1867,19 @@ async function main() {
     identity: { killer: { teamTag: 'ABC' }, victim: {} },
   });
   ok(
-    'killfeed layout interpolates names, clan tag and a verb, with no weapon',
-    line.includes('Bob') && line.includes('[ABC]') && !line.includes('Assault Rifle') && !line.includes('{verb}'),
+    'killfeed layout interpolates names, clan tag, verb and weapon',
+    line.includes('Bob') && line.includes('[ABC]') && line.includes('Assault Rifle') && !line.includes('{weapon}') && !line.includes('{verb}'),
     line,
+  );
+  ok(
+    'killfeed drops the weapon clause when the console sends no weapon',
+    (() => {
+      const noWeapon = formatKillfeed(
+        { guildId: GUILD, killer: { name: 'Bob' }, victim: { name: 'Alice' }, weapon: 'Unknown', coordinates: null },
+        { settings: getGuildSettings(GUILD), layout: '{killer} {verb} {victim} using {weapon} · {distance}m' },
+      );
+      return !noWeapon.includes('using') && !noWeapon.includes('{weapon}') && !noWeapon.includes('Unknown') && !noWeapon.includes('·');
+    })(),
   );
   ok('killfeed does not leave empty clan brackets', !line.includes('[]'));
 
@@ -7322,9 +7332,15 @@ async function main() {
       event: { guildId: null, killer: { name: 'Alice' }, victim: { name: 'bear_12' }, npc: true },
       settings: { killfeed: {} },
     });
+    const armedLine = gameChatKillText({
+      event: { guildId: null, killer: { name: 'Alice' }, victim: { name: 'Bob' }, distance: 12, weapon: 'AK-47' },
+      settings: { killfeed: {} },
+    });
     ok(
-      'Game chat kill line has colours, distance and a clean NPC name',
+      'Game chat kill line has colours, distance, weapon and a clean NPC name',
       pvpLine.startsWith('<#FF5555>Alice') && pvpLine.includes('42m') && pvpLine.includes('K/D') &&
+        !pvpLine.includes('using') && !pvpLine.includes('{weapon}') &&
+        armedLine.includes('AK-47') && armedLine.includes('using') &&
         pveLine.includes('Alice') && pveLine.includes('Bear') && !pveLine.includes('bear_12'),
       'game chat kill line failed',
     );
