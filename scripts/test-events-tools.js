@@ -58,6 +58,7 @@ import configEditor from '../src/components/config-editor.js';
 import mintPanel from '../src/components/mint-panel.js';
 import eventsPanel from '../src/panels/events.js';
 import eventsConfigPanel from '../src/panels/events-config.js';
+import eventsConfigComponent from '../src/components/events-config.js';
 import currencyVotePanel from '../src/panels/currency-vote.js';
 
 /**
@@ -124,6 +125,9 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       .map((part) => part.label ?? '');
     if (!labels.includes('Gather POS (Start)') || !labels.includes('Gather POS (Finish)')) {
       throw new Error(`Gather POS labels missing: ${labels.join(', ')}`);
+    }
+    if (!labels.some((label) => label.startsWith('Concurrent:'))) {
+      throw new Error(`Concurrent toggle missing: ${labels.join(', ')}`);
     }
 
     const commands = [];
@@ -647,6 +651,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       ['orp set', 'Fine', 'ORP zone trigger'],
       ['I need Wood', 'Fine', 'Link verification'],
       ['Wave', 'Fine', 'Kit WaveKit emote'],
+      ['!tpto Someone', 'Fine', 'Teleport/summon command'],
       ['Sorry', 'Fine', 'Panic Button'],
       ['Beta Ready', 'Beta Ready', 'must be different'],
       ['Join', 'Fine', 'event chat alias'],
@@ -699,6 +704,25 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     await finishCustomEvent({ guildId: CONCURRENT_GUILD, type: 'docked_cargo', actorId: ALICE, connection: fake });
     await finishCustomEvent({ guildId: CONCURRENT_GUILD, type: 'alpha_pack', actorId: ALICE, connection: fake });
     if (activeCustomEvents(CONCURRENT_GUILD).length !== 0) throw new Error('concurrent events did not end by type');
+
+    // The event config panel toggles allowConcurrent without editing YAML.
+    let togglePanel = null;
+    const toggleCtx = {
+      guildId: CONCURRENT_GUILD,
+      args: ['concurrent', 'docked_cargo'],
+      panel: (id, params) => {
+        togglePanel = { id, params };
+        return null;
+      },
+    };
+    await eventsConfigComponent.execute(toggleCtx);
+    if (getCustomEventConfig(CONCURRENT_GUILD, 'docked_cargo').options.allowConcurrent !== false || togglePanel?.id !== 'events-config') {
+      throw new Error('Concurrent toggle did not turn off allowConcurrent');
+    }
+    await eventsConfigComponent.execute(toggleCtx);
+    if (getCustomEventConfig(CONCURRENT_GUILD, 'docked_cargo').options.allowConcurrent !== true) {
+      throw new Error('Concurrent toggle did not turn on allowConcurrent');
+    }
 
     // Auto-start by player threshold and interval through the 60-second scheduler.
     const engineScheduler = new EventScheduler({ client: null, rconManager: manager });

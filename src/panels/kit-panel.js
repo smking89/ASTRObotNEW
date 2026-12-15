@@ -195,11 +195,11 @@ export default {
     }
 
     const embed = buildEmbed({
-      title: '🎒 Kit Builder',
+      title: '🎒 Kit Manager',
       color: COLORS.gold,
       description:
         params.notice ??
-        'Pick kits from the game, set a price and the role that may claim them. No console command is needed.',
+        'Pick kits from the game, set a price, role, trigger and cooldowns. Use **Visual Kit Builder** to build a kit loadout and card. No console command is needed.',
       fields: [
         {
           name: `Kits (${kits.length})`,
@@ -245,7 +245,7 @@ export default {
       );
     }
 
-    controls.push(navRow({ backPanel: 'kit-panel' }));
+    controls.push(navRow({ backPanel: 'admin-hub', refreshArgs: ['kit-panel'] }));
     return { embeds: [embed], components: controls };
   },
 };

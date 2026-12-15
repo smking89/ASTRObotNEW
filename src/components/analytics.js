@@ -19,8 +19,12 @@ export default {
 
     if (action === 'view') params.view = String(ctx.values?.[0] ?? params.view);
     if (action === 'range') params.timeframe = timeframe;
-    if (action !== 'csv') return ctx.panel('analytics', params);
+    if (action !== 'csv') {
+      await ctx.deferUpdate();
+      return ctx.panel('analytics', params);
+    }
 
+    await ctx.defer({ ephemeral: true });
     const data = collectAnalytics({ guildId: ctx.guildId, timeframe: params.timeframe });
     const csv = analyticsCsv(data, {
       view: params.view,

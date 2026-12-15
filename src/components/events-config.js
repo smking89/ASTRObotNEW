@@ -320,6 +320,18 @@ export default {
       });
     }
 
+    if (action === 'concurrent') {
+      const current = getCustomEventConfig(ctx.guildId, def.id);
+      const allowConcurrent = !current.options?.allowConcurrent;
+      saveCustomEventConfig(ctx.guildId, def.id, { options: { allowConcurrent } });
+      return ctx.panel('events-config', {
+        event: def.id,
+        notice: allowConcurrent
+          ? `**${def.label}**: concurrent events are now **on**. It can run beside another non-major event with different Quick Chat triggers. Major events and open lobbies still block overlap.`
+          : `**${def.label}**: concurrent events are now **off**. It needs the guild to itself while active.`,
+      });
+    }
+
     if (action === 'rules') {
       const config = getCustomEventConfig(ctx.guildId, def.id);
       if (!ctx.isModal) {

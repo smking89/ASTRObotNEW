@@ -3,7 +3,7 @@ import { hasAccess } from '../core/permissions.js';
 import { HUB_SETS } from '../config/panel-hub.js';
 
 // Older hub cards pass 'player' or 'admin' as the first argument.
-const LEGACY_HUBS = { player: 'hub', admin: 'admin-hub' };
+const LEGACY_HUBS = { player: 'hub', staff: 'staff-hub', admin: 'admin-hub' };
 
 /** Hub dropdown: opens a destination that belongs to this hub at its tier. */
 export default {

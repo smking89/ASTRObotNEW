@@ -1,4 +1,5 @@
 import { COLORS } from '../config/constants.js';
+import { DEFAULT_GUILD_SETTINGS } from '../config/defaults.js';
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { getDb, transaction } from '../db/index.js';
@@ -8,7 +9,7 @@ import { getTeamForUser } from '../db/repositories/teams.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { gridRef } from '../utils/format.js';
 import { fetchOnlinePlayers } from './link-service.js';
-import { normalizeChatText } from './rcon/parser.js';
+import { chatTriggerKey, matchesAnyChatPhrase, normalizeChatText } from '../utils/chat-text.js';
 import { serverPrintPos, positionForUser } from './player-pose.js';
 import { trackedPosition } from './position-tracker.js';
 import { buildItemCommand } from './rust-items.js';
@@ -28,16 +29,7 @@ export const RAID_KIT_ITEMS = Object.freeze([
   'wiretool',
 ]);
 
-export const DEFAULT_RAID_CONFIG = Object.freeze({
-  rfCooldownMinutes: 10,
-  radarCooldownMinutes: 10,
-  panicCooldownMinutes: 5,
-  kitCooldownMinutes: 30,
-  lingerRadiusM: 40,
-  lingerChecks: 3,
-  rfPollSeconds: 30,
-  positionPollSeconds: 45,
-});
+export const DEFAULT_RAID_CONFIG = DEFAULT_GUILD_SETTINGS.raidAlerts;
 
 function parseJson(raw, fallback = {}) {
   if (!raw) return { ...fallback };
@@ -85,35 +77,28 @@ function distance3d(a, b) {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-export function getRaidAlertConfig(guildId) {
-  const raw = getGuildSettings(guildId)?.raidAlerts ?? {};
+function normalizeRaidAlertConfig(values = {}, defaults = DEFAULT_RAID_CONFIG) {
+  const pick = (key) =>
+    values?.[key] === undefined || values?.[key] === null || values?.[key] === '' ? defaults[key] : values[key];
   return {
-    rfCooldownMinutes: Math.max(0, Math.trunc(Number(raw.rfCooldownMinutes) || 0)),
-    radarCooldownMinutes: Math.max(0, Math.trunc(Number(raw.radarCooldownMinutes) || 0)),
-    panicCooldownMinutes: Math.max(0, Math.trunc(Number(raw.panicCooldownMinutes) || 0)),
-    kitCooldownMinutes: Math.max(0, Math.trunc(Number(raw.kitCooldownMinutes) || 0)),
-    lingerRadiusM: Math.max(5, Number(raw.lingerRadiusM) || DEFAULT_RAID_CONFIG.lingerRadiusM),
-    lingerChecks: Math.max(1, Math.trunc(Number(raw.lingerChecks) || DEFAULT_RAID_CONFIG.lingerChecks)),
-    rfPollSeconds: Math.max(5, Number(raw.rfPollSeconds) || DEFAULT_RAID_CONFIG.rfPollSeconds),
-    positionPollSeconds: Math.max(5, Number(raw.positionPollSeconds) || DEFAULT_RAID_CONFIG.positionPollSeconds),
+    rfCooldownMinutes: Math.max(0, Math.trunc(Number(pick('rfCooldownMinutes')) || 0)),
+    radarCooldownMinutes: Math.max(0, Math.trunc(Number(pick('radarCooldownMinutes')) || 0)),
+    panicCooldownMinutes: Math.max(0, Math.trunc(Number(pick('panicCooldownMinutes')) || 0)),
+    kitCooldownMinutes: Math.max(0, Math.trunc(Number(pick('kitCooldownMinutes')) || 0)),
+    lingerRadiusM: Math.max(5, Number(pick('lingerRadiusM')) || defaults.lingerRadiusM),
+    lingerChecks: Math.max(1, Math.trunc(Number(pick('lingerChecks')) || defaults.lingerChecks)),
+    rfPollSeconds: Math.max(5, Number(pick('rfPollSeconds')) || defaults.rfPollSeconds),
+    positionPollSeconds: Math.max(5, Number(pick('positionPollSeconds')) || defaults.positionPollSeconds),
   };
 }
 
-export function updateRaidAlertConfig(guildId, patch = {}, now = Date.now()) {
+export function getRaidAlertConfig(guildId) {
+  return normalizeRaidAlertConfig(getGuildSettings(guildId)?.raidAlerts, DEFAULT_RAID_CONFIG);
+}
+
+export function updateRaidAlertConfig(guildId, patch = {}) {
   const current = getRaidAlertConfig(guildId);
-  const next = {
-    rfCooldownMinutes: Math.max(0, Math.trunc(Number(patch.rfCooldownMinutes ?? current.rfCooldownMinutes) || 0)),
-    radarCooldownMinutes: Math.max(0, Math.trunc(Number(patch.radarCooldownMinutes ?? current.radarCooldownMinutes) || 0)),
-    panicCooldownMinutes: Math.max(0, Math.trunc(Number(patch.panicCooldownMinutes ?? current.panicCooldownMinutes) || 0)),
-    kitCooldownMinutes: Math.max(0, Math.trunc(Number(patch.kitCooldownMinutes ?? current.kitCooldownMinutes) || 0)),
-    lingerRadiusM: Math.max(5, Number(patch.lingerRadiusM ?? current.lingerRadiusM) || DEFAULT_RAID_CONFIG.lingerRadiusM),
-    lingerChecks: Math.max(1, Math.trunc(Number(patch.lingerChecks ?? current.lingerChecks) || DEFAULT_RAID_CONFIG.lingerChecks)),
-    rfPollSeconds: Math.max(5, Number(patch.rfPollSeconds ?? current.rfPollSeconds) || DEFAULT_RAID_CONFIG.rfPollSeconds),
-    positionPollSeconds: Math.max(
-      5,
-      Number(patch.positionPollSeconds ?? current.positionPollSeconds) || DEFAULT_RAID_CONFIG.positionPollSeconds,
-    ),
-  };
+  const next = normalizeRaidAlertConfig(patch, current);
   patchGuildSetting(guildId, 'raidAlerts', next, { actorId: null });
   return getRaidAlertConfig(guildId);
 }
@@ -740,10 +725,8 @@ export async function pollRaidRadar({ client = null, rconManager = null, now = D
 /** Panic Button: linked player Quick Chat pings their team role with grid coords. */
 export async function handleRaidAlertChat({ guildId, gamertag, message, client = null, connection = null, now = Date.now() } = {}) {
   if (!guildId || !gamertag || !message) return null;
-  const text = normalizeChatText(String(message ?? '').replace(/^\s*\[qc\]\s*/i, ''));
-  if (!text) return null;
-  const matched = PANIC_PHRASES.some((phrase) => normalizeChatText(phrase) === text);
-  if (!matched) return null;
+  if (!chatTriggerKey(message)) return null;
+  if (!matchesAnyChatPhrase(message, PANIC_PHRASES)) return null;
   const link = getLinkByGamertag(guildId, gamertag);
   if (!link?.user_id) return { action: 'panic', ignored: 'no-link' };
   const profile = getRaidProfile(guildId, link.user_id);

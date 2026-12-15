@@ -1,9 +1,10 @@
+import { ButtonStyle } from 'discord.js';
 import { CONFIG_SECTIONS } from '../config/settings-schema.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getPath } from '../utils/object.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { customId, navRow, row, stringSelect } from '../ui/components.js';
+import { button, customId, row, stringSelect } from '../ui/components.js';
 
 /** The same boolean switches the config editor uses, so the two cannot drift. */
 const SWITCHES = CONFIG_SECTIONS.features.fields.filter((field) => field.type === 'boolean');
@@ -15,6 +16,7 @@ export default {
   id: 'feature-switches',
   async render({ ctx, params = {} }) {
     const settings = ctx.guildConfig ?? getGuildSettings(ctx.guildId);
+    const backPanel = params.backPanel ?? 'admin-hub';
     const onCount = SWITCHES.filter((field) => isOn(settings, field)).length;
 
     const fields = SWITCHES.map((field) => ({
@@ -38,7 +40,7 @@ export default {
       components: [
         row(
           stringSelect({
-            id: customId('feature-switches', 'toggle'),
+            id: customId('feature-switches', 'toggle', backPanel),
             placeholder: 'Choose a feature to turn on or off',
             options: SWITCHES.slice(0, 25).map((field) => ({
               label: field.label,
@@ -47,7 +49,11 @@ export default {
             })),
           }),
         ),
-        navRow({ backPanel: 'owner-hub', refreshArgs: ['feature-switches'] }),
+        row(
+          button({ id: customId('nav', 'back', backPanel), label: 'Back', emoji: '↩️' }),
+          button({ id: customId('feature-switches', 'refresh', backPanel), label: 'Refresh', emoji: '🔄' }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+        ),
       ],
     };
   },

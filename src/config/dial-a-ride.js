@@ -1,3 +1,5 @@
+import { matchesChatPhrase } from '../utils/chat-text.js';
+
 /**
  * Dial-A-Ride vehicles and Quick Chat phrases.
  *
@@ -173,6 +175,32 @@ export const DIAL_A_RIDE_CATEGORY_LISTS = Object.freeze({
   driver: 'driversList',
 });
 
+/** The stock trigger stays active even when an owner sets a custom phrase. */
+export const DIAL_A_RIDE_FALLBACK_TRIGGERS = Object.freeze(["Let's go!"]);
+
+/** Every trigger phrase that opens a Dial-A-Ride session. */
+export function dialARideTriggerPhrases(cfg) {
+  const values = [cfg?.quickChatTrigger, ...DIAL_A_RIDE_FALLBACK_TRIGGERS]
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean);
+  const seen = new Set();
+  const phrases = [];
+  for (const value of values) {
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    phrases.push(value);
+  }
+  return phrases;
+}
+
+/** Enabled vehicle reply phrases in config order. */
+export function dialARideVehicleReplyPhrases(cfg) {
+  return (cfg?.vehicles ?? [])
+    .filter((vehicle) => vehicle && vehicle.enabled !== false && vehicle.quickChat)
+    .map((vehicle) => String(vehicle.quickChat));
+}
+
 const toNumber = (value, fallback) => {
   if (value === null || value === undefined || value === '') return fallback;
   const number = Number(value);
@@ -266,6 +294,14 @@ export function findDialARideVehicle(cfg, identifier) {
     cfg.vehicles.find((vehicle) => vehicle.shortname.toLowerCase() === key) ??
     cfg.vehicles.find((vehicle) => vehicle.quickChat.toLowerCase() === key) ??
     null
+  );
+}
+
+export function findDialARideReplyVehicle(cfg, message) {
+  return (
+    (cfg?.vehicles ?? []).find(
+      (vehicle) => vehicle && vehicle.enabled !== false && matchesChatPhrase(message, vehicle.quickChat),
+    ) ?? null
   );
 }
 

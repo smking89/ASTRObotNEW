@@ -11,6 +11,7 @@ import { listMembers } from '../db/repositories/teams.js';
 import { fetchOnlinePlayers } from './link-service.js';
 import { trackedPosition } from './position-tracker.js';
 import { playerPose, positionForUser } from './player-pose.js';
+import { matchesAnyChatPhrase } from '../utils/chat-text.js';
 
 const log = createLogger('orp');
 
@@ -378,7 +379,7 @@ export function isOrpTrigger(message) {
   const text = String(message ?? '').trim().toLowerCase();
   if (!text) return false;
   return (
-    ORP_TRIGGER_PHRASES.some((phrase) => phrase.toLowerCase() === text) ||
+    matchesAnyChatPhrase(message, ORP_TRIGGER_PHRASES) ||
     text.includes('build_around_here') ||
     text.includes('build around here')
   );

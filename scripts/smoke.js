@@ -8096,11 +8096,20 @@ async function main() {
     JSON.stringify(shopEmoji),
   );
 
-  const staffButtons = (await import('../src/panels/hub.js')).staffHubPayload().components.flatMap((actionRow) => actionRow.components);
+  const { staffHubPayload } = await import('../src/panels/hub.js');
+  const staffPayload = staffHubPayload();
+  const staffButtons = staffPayload.components.flatMap((actionRow) => actionRow.components);
+  const staffValues = (staffPayload.components[0]?.components?.[0]?.options ?? []).map(
+    (option) => option.data?.value ?? option.value,
+  );
   ok(
-    'staff hub has an Analytics & Insights button',
-    staffButtons.some((component) => String(component.data?.custom_id ?? '').includes('analytics')),
-    JSON.stringify(staffButtons.map((component) => component.data?.label)),
+    'staff hub is the single staff panel with moderation, staff, wipes and status',
+    JSON.stringify(staffValues) === JSON.stringify(['mod', 'staff', 'wipe', 'status']) &&
+      ['mod', 'staff', 'wipe', 'status'].every((id) =>
+        staffButtons.some((component) => String(component.data?.custom_id ?? '').endsWith(`:${id}`)),
+      ) &&
+      !staffButtons.some((component) => String(component.data?.custom_id ?? '').includes('analytics')),
+    JSON.stringify({ options: staffValues, buttons: staffButtons.map((component) => component.data?.label) }),
   );
 
   // User options arrive as raw ids from ctx.option(); member data needs

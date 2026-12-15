@@ -1,11 +1,18 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { createLogger } from '../core/logger.js';
+import { matchesAnyChatPhrase } from '../utils/chat-text.js';
 
 const log = createLogger('night');
 
 /** Night window on the server clock: 19:30 to 07:00. */
 export const NIGHT_START = 19.5;
 export const DAY_START = 7;
+export const NIGHT_SKIP_PHRASES = Object.freeze(['Wait Here']);
+
+/** True when a chat line is the night skip vote. */
+export function isNightSkipVote(message) {
+  return matchesAnyChatPhrase(message, NIGHT_SKIP_PHRASES);
+}
 
 /** After a skip, ignore the night reading for this long so one night pays once. */
 const SKIP_COOLDOWN_MS = 10 * 60_000;

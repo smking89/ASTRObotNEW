@@ -1,4 +1,7 @@
 import { gridRef } from '../../utils/format.js';
+import { chatTriggerKey, matchesAnyChatPhrase, matchesChatPhrase, normalizeChatText } from '../../utils/chat-text.js';
+
+export { chatTriggerKey, matchesAnyChatPhrase, matchesChatPhrase, normalizeChatText };
 
 /**
  * Parses WebRCON console lines into typed telemetry events.
@@ -606,35 +609,14 @@ export const QUICK_CHAT_PHRASES = Object.freeze([
   'Sorry',
 ]);
 
-/** Lowercase, straighten apostrophes and drop punctuation for chat matching. */
-export function normalizeChatText(value) {
-  return String(value ?? '')
-    .replace(/[\u2018\u2019]/g, "'")
-    .toLowerCase()
-    .replace(/[^a-z0-9']+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /**
  * Parses a player chat line into an event join/leave trigger. Matches Quick
- * Chat wheel text and optional global-chat aliases. Short phrases such as
- * "No" must match the whole line so normal chat does not trigger a leave.
+ * Chat wheel text and optional global-chat aliases exactly, so normal chat
+ * such as "Nice shot" never triggers a leave.
  */
 export function parseQuickChatTrigger(message, { joinPhrases = [], leavePhrases = [] } = {}) {
-  const cleaned = String(message ?? '').replace(/^\s*\[qc\]\s*/i, '');
-  const text = normalizeChatText(cleaned);
-  if (!text) return null;
-  const matches = (phrases) => {
-    for (const raw of phrases) {
-      const phrase = normalizeChatText(raw);
-      if (!phrase) continue;
-      if (text === phrase) return true;
-    }
-    return false;
-  };
-  if (matches(leavePhrases)) return 'leave';
-  if (matches(joinPhrases)) return 'join';
+  if (matchesAnyChatPhrase(message, leavePhrases)) return 'leave';
+  if (matchesAnyChatPhrase(message, joinPhrases)) return 'join';
   return null;
 }
 

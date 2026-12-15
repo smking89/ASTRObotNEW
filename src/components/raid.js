@@ -37,9 +37,9 @@ export default {
       await ctx.deferUpdate();
       try {
         const result = await claimRaidKit({ guildId: ctx.guildId, userId: ctx.userId, connection });
-        return ctx.panel('player-panel', { notice: result.message });
+        return ctx.panel('player-actions', { notice: result.message });
       } catch (error) {
-        return ctx.panel('player-panel', { notice: `Warning: ${error.message}` });
+        return ctx.panel('player-actions', { notice: `Warning: ${error.message}` });
       }
     }
 
@@ -47,9 +47,9 @@ export default {
       await ctx.deferUpdate();
       try {
         const result = await setBaseRadar({ guildId: ctx.guildId, userId: ctx.userId, connection });
-        return ctx.panel('player-panel', { notice: result.message });
+        return ctx.panel('player-actions', { notice: result.message });
       } catch (error) {
-        return ctx.panel('player-panel', { notice: `Warning: ${error.message}` });
+        return ctx.panel('player-actions', { notice: `Warning: ${error.message}` });
       }
     }
 

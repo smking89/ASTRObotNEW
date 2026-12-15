@@ -215,7 +215,7 @@ attaches it to the parent's payload.
 | --- | --- | --- |
 | `/badge` | staff | `give`, `list`, `remove` |
 | `/coins` | player | `balance`, `send` |
-| `/config` | restricted | `battle-pass`, `shop`, `economy`, `events`, `misc`, `staff`, `killfeed`, `rules`, `features`, `messages`, `frank`, `clan`, `backup`, `template` |
+| `/config` | restricted | `battle-pass`, `shop`, `economy`, `events`, `misc`, `staff`, `killfeed`, `rules`, `features`, `messages`, `frank`, `clan` |
 | `/dev` | developer · dev guild only | `guild approve`, `guild revoke`, `guild list`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `plan assign`, `plan grant` |
 | `/leaderboards` | player (official sub: `official`) | `referrals`, `official` |
 | `/lfg` | player | `create`, `browse`, `manage`, `close` |
@@ -227,7 +227,7 @@ attaches it to the parent's payload.
 | `/referral` | player | `create`, `redeem`, `leaderboard` |
 | `/server` | admin | `manage`, `backup`, `template`, `wipe`, `repair`, `status` |
 | `/set` | restricted | `pricing`, `channel`, `message`, `style`, `roles`, `lfg` |
-| `/staff` | restricted | `panel`, `recruit`, `analytics` |
+| `/staff` | restricted | `panel`, `recruit` |
 | `/team` | player | `create`, `manage`, `invite`, `leave`, `config`, `war`, `orp`, `badge`, `rank` |
 | `/tp` | player | `home`, `booth` |
 
@@ -247,8 +247,8 @@ layouts. Save writes the matching killfeed layout and shows the full template in
 Staff: `/competition`, `/kill-race`, `/mod-panel`, `/role-backups`, `/shop-report`.
 
 Administrators and restricted roles: `/admin-panel`, `/announcements`, `/deploy-panels`,
-`/feature-switches`, `/game-asset`, `/give`, `/kit-panel`, `/market-panel`, `/nuke`, `/onboarding`,
-`/owner-panel`, `/poll`, `/qr`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`,
+`/game-asset`, `/give`, `/kit-panel`, `/market-panel`, `/nuke`, `/onboarding`,
+`/poll`, `/qr`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`,
 `/transfer`, `/link-roles`, `/server-name`, `/vip-store`, `/welcome-card`.
 
 `/support-setup` creates the AstroBot ticket layout: the **Bot Owner** and **Staff** roles, the
@@ -415,10 +415,12 @@ Events**.
   and clan rank.
 - The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs, killfeed placeholders, Combat Lock, Teleports and Dial-A-Ride. `/features` lists every system, `/commands` lists each member's unlocked commands, and `/placeholders` lists every killfeed and game-feed token.
 - **Combat Lock** blocks kits, shop deliveries, teleports and Dial-A-Ride after PvP damage or kills. Configure duration, triggers, optional Raid Block and per-feature switches in `/config` → **Combat & Safety**.
-- **Teleports** share one layer between `/player-panel`, `/tp home slot:<n>` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots (matching role bonuses add together, up to 20), optional extra role gates for TP Home, Team TP and Team Summon, Team TP, Team Summon with Accept/Decline prompts, a **Pending Summons** panel that shows every pending request across pages, a real warmup delay that blocks a second teleport, cancels when the player moves more than 1.5 m, and rechecks Combat Lock, cooldowns and connection before moving, and shared cooldowns. Configure in `/config` → **Teleports**.
-- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Rider, Pilot and Driver roles gate each vehicle category, and each vehicle can override that with its own role list. `/claim` and the Quick Chat menu show only vehicles the member's Discord roles allow. Configure roles, default fuel, distance and cooldowns in `/config` → **Dial-A-Ride**. Use the **Vehicle Settings Panel** button for per-vehicle roles, enable, fuel, rockets, rocket item, cooldown and reset controls; the Vehicles JSON field remains for advanced edits. Fuel applies only to vehicles that need Low Grade Fuel and rockets only to rocket-capable helis (Attack Heli and Scrap Transport Helicopter).
+- The **`/player-panel`** menu is the player home: it links **Teleports & Raid**, **Daily, Kits & Rides**, Shop, Marketplace, Free roles, Events, Games, Wallet, Leaderboards, Battle pass, Challenges, Bounties, Teams, LFG, Referrals and Support.
+- **Teleports** share one layer between `/player-panel` → **Teleports & Raid**, `/tp home slot:<n>` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots (matching role bonuses add together, up to 20), optional extra role gates for TP Home, Team TP and Team Summon, Team TP, Team Summon with Accept/Decline prompts, a **Pending Summons** panel that shows every pending request across pages, a real warmup delay that blocks a second teleport, cancels when the player moves more than 1.5 m, and rechecks Combat Lock, cooldowns and connection before moving, and shared cooldowns. Configure in `/config` → **Teleports**.
+- **Dial-A-Ride** runs from `/player-panel` → **Daily, Kits & Rides**, `/claim`, or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Rider, Pilot and Driver roles gate each vehicle category, and each vehicle can override that with its own role list. `/claim` and the Quick Chat menu show only vehicles the member's Discord roles allow. Configure roles, default fuel, distance and cooldowns in `/config` → **Dial-A-Ride**. Use the **Vehicle Settings Panel** button for per-vehicle roles, enable, fuel, rockets, rocket item, cooldown and reset controls; the Vehicles JSON field remains for advanced edits. Fuel applies only to vehicles that need Low Grade Fuel and rockets only to rocket-capable helis (Attack Heli and Scrap Transport Helicopter).
 - **Role gates** let owners pick Discord roles for each feature in `/config` → **Feature roles** (Shop, Marketplace, Casino, LFG, Claim, Battle Pass, Teams, Bounties, Challenges, Referrals, Leaderboards, Events, Support, Moderation, Free roles and Dial-A-Ride). Empty means everyone; staff and admins always pass. Role settings use native Discord role pickers in `/config` and `/set`, and templates ship Rider, Pilot and Driver roles wired to Dial-A-Ride.
-- Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
+- The **Staff Panel** (`/mod-panel` or the posted staff card) holds Moderation, Staff management, Wipes and Server status. The **Admin Panel** (`/admin-panel`) holds every administrator and owner tool, including QR broadcasts and signs.
+- Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels.
 - Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel; they use the global killfeed channel.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
@@ -451,7 +453,7 @@ icon to a 128 px PNG, uploads it as `astro_<name>` guild emoji and saves the ids
   when it becomes empty.
 - **TimeRoles** grants configured roles after members have stayed the configured number of minutes.
 - **Server analytics** in `/onboarding` shows joins, leaves and a 14-day growth strip; the existing
-  `/staff analytics` panel continues to show RCON session retention.
+  `/analytics` panel continues to show RCON session retention.
 
 ## Games & wagers
 
@@ -637,7 +639,7 @@ logo, but the AstroBot wordmark stays on the card.
 
 ## Scheduled announcements and plans
 
-- `/announcements` (also in the Staff, Admin and Owner hubs) schedules a message for a calendar date
+- `/announcements` (also in the Staff and Admin panels) schedules a message for a calendar date
   and clock time, delivered to a Discord channel, the game console through RCON, or both. `once`,
   `daily` and `weekly` repeat modes are supported; paused announcements can be resumed or sent
   immediately, and the Discord channel can be changed from the panel.
@@ -709,11 +711,10 @@ logo, but the AstroBot wordmark stays on the card.
 
 ## Feature switches
 
-- `/feature-switches` (also in the Owner and Admin hubs) lists every feature with an On or Off state.
-  Pick one to flip it. Each switch is saved for this Discord server only and applies at once to the
-  commands, panels and feeds that use it.
-- The same switches appear in `/config` → **Feature switches**. Both screens read one list, so they
-  cannot drift.
+- `/config features` lists every feature with an On or Off state. Pick one to flip it. Each switch is
+  saved for this Discord server only and applies at once to the commands, panels and feeds that use
+  it. The **Features** button in the Admin Panel opens the same list.
+- `/features` is the player feature guide, not a settings screen.
 - **Feature roles** in `/config` add an optional Discord role gate to each feature. Leave a list
   empty for everyone, or pick roles with the native role menu. Staff and admins always pass.
   Dial-A-Ride also has Rider, Pilot and Driver category lists plus per-vehicle role pickers in the

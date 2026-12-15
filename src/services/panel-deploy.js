@@ -61,7 +61,7 @@ export function featuresPayload(ids = null) {
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
           { name: '📺 QR broadcasts, signs and placeholders', value: 'Repeating QR broadcast presets from `/qrbroadcast`, entity and neon signs from `/sign`, and the `/placeholders` guide for every killfeed and game feed token. It covers PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
-          { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
+          { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, and an Admin Panel for every admin tool.', inline: false },
           {
             name: '⌨️ Command list',
             value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('player-panel', ids)}, ${commandLink('claim', ids)}, ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
@@ -104,7 +104,7 @@ export function wikiPayload() {
           { name: '📺 QR broadcasts and signs', value: 'Use `/qrbroadcast panel` to create, test, pause or delete repeating QR broadcast presets by name. Use `/sign` or `/sign panel:true` for entity and neon signs; staff manage saved signs by name in the Signs panel.', inline: false },
           { name: '📋 Killfeed placeholders', value: 'Run `/placeholders` to see every token and formatting rule. General tokens cover names, kills, deaths, streaks, K/D, wallets, XP, levels, ranks, rival points, clan and team tags, badges, currency, stolen coins and distance. PvP and PvE tokens use their own kills and deaths. K/D rounds to 2 decimals, and `{Distance}` shows Mystery Box when no position is tracked. Use the tokens in `/config` → Killfeed.', inline: false },
           { name: '🎭 Roles & feature gates', value: 'Use `/config` → **Feature roles** to choose which roles unlock each feature. Empty means everyone, and staff and admins always pass. Dial-A-Ride has Rider, Pilot and Driver roles plus per-vehicle role lists; teleports take extra role gates. Role settings use native Discord role pickers in `/config` and `/set`.', inline: false },
-          { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools. The staff panel also opens QR broadcasts and signs for any staff role.', inline: false },
+          { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools. The Staff Panel holds moderation, staff, wipes and status. The Admin Panel opens QR broadcasts and signs.', inline: false },
           { name: '❓ Still stuck?', value: 'Open a ticket from #player-support. Give your server name, your gamertag and a short description of the problem.', inline: false },
         ],
         footer: 'AstroBot panel · astro wiki · v6',
@@ -188,7 +188,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   // The staff master panel is posted in the staff area, never with the players.
   'staff-hub': {
     marker: 'AstroBot panel · staff hub',
-    revision: 4,
+    revision: 5,
     payload: () => staffHubPayload(),
   },
   qrbroadcast: {

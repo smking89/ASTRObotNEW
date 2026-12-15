@@ -37,11 +37,15 @@ export default {
     if (action === 'open-claim') return ctx.panel('claim');
 
     if (action === 'teammate-select') {
-      return ctx.panel('player-panel', { teammateId: ctx.values?.[0] });
+      return ctx.panel('player-actions', { teammateId: ctx.values?.[0] });
+    }
+
+    if (action === 'menu') {
+      return ctx.panel('player-panel');
     }
 
     if (action === 'select') {
-      return ctx.panel('player-panel', { selectedIndex: ctx.values?.[0] });
+      return ctx.panel('player-actions', { selectedIndex: ctx.values?.[0] });
     }
 
     if (action === 'claim') {
@@ -65,7 +69,7 @@ export default {
       const limit = homeSlotLimit(settings, ctx.member);
       const current = Math.max(1, Math.trunc(Number(arg) || 1));
       const next = current >= limit ? 1 : current + 1;
-      return ctx.panel('player-panel', { homeSlot: next });
+      return ctx.panel('player-actions', { homeSlot: next });
     }
 
     if (action === 'home-save') {
@@ -80,12 +84,12 @@ export default {
           member: ctx.member,
           client: ctx.client,
         });
-        return ctx.panel('player-panel', {
+        return ctx.panel('player-actions', {
           homeSlot: slot,
           notice: `Home slot ${slot} saved for **${gamertag}** at (${Math.round(position.x * 100) / 100}, ${Math.round(position.y * 100) / 100}, ${Math.round(position.z * 100) / 100}) · +0.75 Y offset applied from server.printpos.`,
         });
       } catch (error) {
-        return ctx.panel('player-panel', { homeSlot: slot, notice: `⚠️ ${error.message}` });
+        return ctx.panel('player-actions', { homeSlot: slot, notice: `⚠️ ${error.message}` });
       }
     }
 
@@ -102,8 +106,8 @@ export default {
         member: ctx.member,
         client: ctx.client,
       });
-      if (!result.ok) return ctx.panel('player-panel', { notice: `⚠️ ${result.message}`, homeSlot: slot });
-      return ctx.panel('player-panel', { notice: `✅ ${result.message}`, homeSlot: slot });
+      if (!result.ok) return ctx.panel('player-actions', { notice: `⚠️ ${result.message}`, homeSlot: slot });
+      return ctx.panel('player-actions', { notice: `✅ ${result.message}`, homeSlot: slot });
     }
 
     if (action === 'team-tp') {
@@ -120,8 +124,8 @@ export default {
         member: ctx.member,
         client: ctx.client,
       });
-      if (!result.ok) return ctx.panel('player-panel', { notice: `⚠️ ${result.message}`, teammateId: targetUserId });
-      return ctx.panel('player-panel', { notice: `✅ ${result.message}`, teammateId: targetUserId });
+      if (!result.ok) return ctx.panel('player-actions', { notice: `⚠️ ${result.message}`, teammateId: targetUserId });
+      return ctx.panel('player-actions', { notice: `✅ ${result.message}`, teammateId: targetUserId });
     }
 
     if (action === 'team-summon') {
@@ -189,7 +193,7 @@ export default {
       if (!sent) {
         return ephemeral(ctx, 'I could not send the summon prompt to that teammate. Ask them to open `/player-panel` or check their privacy settings.');
       }
-      return ctx.panel('player-panel', { notice: `📨 ${result.message}`, teammateId: targetUserId });
+      return ctx.panel('player-actions', { notice: `📨 ${result.message}`, teammateId: targetUserId });
     }
 
     if (action === 'summon-accept') {

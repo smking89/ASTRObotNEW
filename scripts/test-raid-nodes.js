@@ -82,7 +82,7 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
       Boolean(registry.commands.get('spawn')) &&
       !registry.commands.get('nodezone') &&
       !registry.commands.get('nodespawner') &&
-      registry.commands.size === 95,
+      registry.commands.size === 92,
   );
 
   const zoneJson = registry.commands.get('zone').data;
@@ -656,14 +656,14 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
     assert(kitAgain.ok, 'raid kit did not work after its cooldown');
   });
 
-  await okAsync('/player-panel shows the five raid alert buttons with SVG icons', async () => {
+  await okAsync('/player-actions shows the five raid alert buttons with SVG icons', async () => {
     const ctx = makeCtx();
     ctx.guildId = RAID_GUILD;
     ctx.userId = RAID_OWNER;
     ctx.guildConfig = getGuildSettings(RAID_GUILD);
     ctx.member = { id: RAID_OWNER, roles: { cache: new Map() }, guild: { id: RAID_GUILD, ownerId: RAID_OWNER }, permissions: { has: () => false } };
-    const payload = await registry.panels.get('player-panel').render({ ctx, params: {} });
-    assert(payload.components.length <= 5, 'player-panel exceeded the 5 action row limit');
+    const payload = await registry.panels.get('player-actions').render({ ctx, params: {} });
+    assert(payload.components.length <= 5, 'player-actions exceeded the 5 action row limit');
     const buttons = payload.components.flatMap((componentRow) => componentRow.components ?? []).map((entry) => entry.data ?? entry);
     const labels = buttons.map((button) => button.label);
     assert(
@@ -680,7 +680,67 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
     assert(emojis.every((name) => name.length > 0 && (name.startsWith('astro_') || /\p{Extended_Pictographic}/u.test(name))), 'raid buttons have no icons');
     assert(
       payload.components.every((componentRow) => (componentRow.components ?? []).length <= 5),
-      'a player-panel row has more than 5 components',
+      'a player-actions row has more than 5 components',
+    );
+  });
+
+  await okAsync('consolidated player and staff panels keep the right routes', async () => {
+    const { HUB_ADMIN_DESTINATIONS, HUB_MOD_DESTINATIONS, HUB_PLAYER_DESTINATIONS } = await import('../src/config/panel-hub.js');
+    const ctx = makeCtx();
+    ctx.guildId = RAID_GUILD;
+    ctx.userId = RAID_OWNER;
+    ctx.guildConfig = getGuildSettings(RAID_GUILD);
+    ctx.guild = { id: RAID_GUILD, name: 'Raid Smoke' };
+    ctx.member = { id: RAID_OWNER, roles: { cache: new Map() }, guild: { id: RAID_GUILD, ownerId: RAID_OWNER }, permissions: { has: () => false } };
+
+    const optionValues = (componentRow) =>
+      (componentRow.components[0].options ?? []).map((option) => option.data?.value ?? option.value);
+    const playerMenu = await registry.panels.get('player-panel').render({ ctx, params: {} });
+    assert(playerMenu.components.length <= 5, 'player-panel menu exceeded the 5 row limit');
+    const playerValues = optionValues(playerMenu.components[0]);
+    assert(
+      JSON.stringify(playerValues) === JSON.stringify(HUB_PLAYER_DESTINATIONS.map((entry) => entry.id)),
+      'player menu destinations do not match HUB_PLAYER_DESTINATIONS',
+    );
+    assert(
+      playerValues.includes('player-actions') && playerValues.includes('claim'),
+      'player menu is missing Teleports & Raid or Daily, Kits & Rides',
+    );
+
+    const featurePanel = await registry.panels.get('feature-switches').render({ ctx, params: { backPanel: 'config' } });
+    const featureIds = featurePanel.components
+      .flatMap((componentRow) => componentRow.components ?? [])
+      .map((entry) => String((entry.data ?? entry).custom_id ?? ''));
+    assert(featureIds.some((id) => id.includes('feature-switches:refresh:config')), 'feature switch Refresh lost the config target');
+    assert(featureIds.some((id) => id.includes('nav:back:config')), 'feature switch Back lost the config target');
+    const refreshCalls = [];
+    await registry.components.get('feature-switches').execute({
+      args: ['refresh', 'config'],
+      panel: (id, params) => refreshCalls.push({ id, params }),
+    });
+    assert(
+      refreshCalls[0]?.id === 'feature-switches' && refreshCalls[0]?.params?.backPanel === 'config',
+      'feature switch refresh component lost the back panel',
+    );
+
+    const kit = await registry.panels.get('kit-panel').render({ ctx, params: {} });
+    const kitIds = kit.components
+      .flatMap((componentRow) => componentRow.components ?? [])
+      .map((entry) => String((entry.data ?? entry).custom_id ?? ''));
+    assert(kitIds.some((id) => id.includes('nav:refresh:kit-panel')), 'kit panel Refresh does not reload kit-panel');
+    assert(kitIds.some((id) => id.includes('nav:back:admin-hub')), 'kit panel Back does not return to admin-hub');
+    assert(kitIds.some((id) => id.includes('kbuilder:open')), 'kit panel has no Visual Kit Builder button');
+
+    assert(!registry.panels.get('mod-hub'), 'old mod-hub panel still exists');
+    const staffPanel = await registry.panels.get('staff-hub').render({ params: {} });
+    assert(
+      JSON.stringify(optionValues(staffPanel.components[0])) === JSON.stringify(HUB_MOD_DESTINATIONS.map((entry) => entry.id)),
+      'staff panel destinations do not match HUB_MOD_DESTINATIONS',
+    );
+    const adminPanel = await registry.panels.get('admin-hub').render({ params: {} });
+    assert(
+      JSON.stringify(optionValues(adminPanel.components[0])) === JSON.stringify(HUB_ADMIN_DESTINATIONS.map((entry) => entry.id)),
+      'admin panel destinations do not match HUB_ADMIN_DESTINATIONS',
     );
   });
 }

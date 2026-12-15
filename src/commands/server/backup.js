@@ -3,7 +3,7 @@ import { exportGuild, importGuild } from '../../services/backup-service.js';
 
 export default {
   name: 'backup',
-  description: 'Export or restore server backups.',
+  description: 'Export or restore server settings JSON.',
   access: 'admin',
   defer: 'ephemeral',
   configure(sub) {

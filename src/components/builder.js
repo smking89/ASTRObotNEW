@@ -22,6 +22,10 @@ export default {
     const guildId = ctx.guildId;
     const userId = ctx.userId;
     const doc = getBuilderDoc(guildId, userId);
+    const renderPanel = async (params = {}) => {
+      if (ctx.isComponent || ctx.isModal) await ctx.deferUpdate().catch(() => null);
+      return ctx.panel('builder', params);
+    };
 
     if (action === 'hex') {
       if (!ctx.isModal) {
@@ -43,7 +47,7 @@ export default {
         );
       }
       const result = setBuilderHexColor(guildId, userId, ctx.option('hex'));
-      return ctx.panel('builder', {
+      return renderPanel({
         notice: `Color ${result.color} applied to ${result.target === 'base' ? 'the message base color' : 'the last token'}.`,
       });
     }
@@ -70,28 +74,28 @@ export default {
       if (doc.state.mode === 'in-game') word = sanitizeInGameText(word).trim();
       if (!word) throw new ValidationError('That word is empty after removing emojis for In-Game mode.');
       addBuilderToken(guildId, userId, word);
-      return ctx.panel('builder');
+      return renderPanel();
     }
 
     if (action === 'row1') {
       const value = String(ctx.values?.[0] ?? '');
       if (value.startsWith('mode:')) {
         setBuilderMode(guildId, userId, value.slice(5));
-        return ctx.panel('builder', {
+        return renderPanel({
           notice: `Target switched to ${getBuilderState(guildId, userId).mode === 'in-game' ? 'In-Game' : 'Discord'}.`,
         });
       }
       if (value.startsWith('preset:')) {
         loadBuilderPreset(guildId, userId, doc.state.mode, value.slice(7));
-        return ctx.panel('builder', { notice: 'Starter preset loaded.' });
+        return renderPanel({ notice: 'Starter preset loaded.' });
       }
-      return ctx.panel('builder');
+      return renderPanel();
     }
 
     if (action === 'row2' || action === 'row3') {
       const value = String(ctx.values?.[0] ?? '');
       if (value) addBuilderToken(guildId, userId, value);
-      return ctx.panel('builder');
+      return renderPanel();
     }
 
     if (action === 'row4') {
@@ -116,30 +120,30 @@ export default {
           );
         }
         const result = setBuilderHexColor(guildId, userId, value);
-        return ctx.panel('builder', {
+        return renderPanel({
           notice: `Color ${result.color} applied to ${result.target === 'base' ? 'the message base color' : 'the last token'}.`,
         });
       }
       if (value) addBuilderToken(guildId, userId, value);
-      return ctx.panel('builder');
+      return renderPanel();
     }
 
     if (action === 'undo') {
       const changed = undoBuilder(guildId, userId);
-      return ctx.panel('builder', { notice: changed ? 'Undid the last change.' : 'Nothing to undo.' });
+      return renderPanel({ notice: changed ? 'Undid the last change.' : 'Nothing to undo.' });
     }
 
     if (action === 'brush') {
       const next = doc.brush === 'base' ? 'token' : 'base';
       setBuilderBrush(guildId, userId, next);
-      return ctx.panel('builder', {
+      return renderPanel({
         notice: `Color brush now paints ${next === 'base' ? 'the message base color' : 'the last added token'}.`,
       });
     }
 
     if (action === 'newline') {
       addBuilderToken(guildId, userId, '\n');
-      return ctx.panel('builder');
+      return renderPanel();
     }
 
     if (action === 'save') {
@@ -148,12 +152,12 @@ export default {
         saved.state.mode === 'in-game' && saved.compiled.length > 200
           ? ' It is longer than 200 characters, so the game chat will cut the end.'
           : '';
-      return ctx.panel('builder', {
+      return renderPanel({
         notice: `Saved to **${saved.label}** (${saved.path}).${warning}`,
         copied: saved.compiled,
       });
     }
 
-    return ctx.panel('builder');
+    return renderPanel();
   },
 };

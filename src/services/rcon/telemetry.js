@@ -18,6 +18,7 @@ import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
 import { recordKillStreak } from '../killstreak-service.js';
 import { completeLinkFromChat } from '../link-challenge-service.js';
+import { isNightSkipVote } from '../night-skip-service.js';
 import { claimKitFromChat } from '../kit-service.js';
 import { teleportThroughPortal } from '../zones/portal-domes.js';
 import { parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
@@ -642,7 +643,7 @@ export class TelemetryRouter {
 
     // Rust Console has no typed chat command, so a vote is the "Wait Here"
     // quick chat line. The night service owns the state and the threshold.
-    if (/wait here/i.test(event.message)) {
+    if (isNightSkipVote(event.message)) {
       this.nightSkip
         ?.vote(server, event.player?.name)
         .catch((error) => log.warn('Night vote failed', error));

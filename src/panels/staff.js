@@ -46,7 +46,7 @@ export default {
         button({ id: customId('staff', 'publish'), label: 'Publish apply panel', emoji: '📌' }),
         button({ id: customId('staff', 'recruit'), label: 'Recruit to hub', emoji: '📡' }),
       ),
-      navRow({ backPanel: 'staff' }),
+      navRow({ backPanel: 'staff-hub', refreshArgs: ['staff'] }),
     ];
 
     return { embeds: [embed], components: controls };

@@ -8,7 +8,7 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 - **Combat Lock** starts from PvP damage or a PvP kill. Both linked players get the same lock
   timer. Optional Raid Block also locks the attacker and structure owner on raid damage.
   Set the duration, triggers and independent switches in `/config` → **Combat & Safety**.
-- **Teleports**: `/player-panel` and `/tp home slot:<n>` save Gather POS from `server.printpos`,
+- **Teleports**: `/player-panel` → **Teleports & Raid** and `/tp home slot:<n>` save Gather POS from `server.printpos`,
   add +0.75 Y and store it in the selected home slot. Role entries in
   `teleports.homeSlotsByRole` add together on top of `teleports.maxHomeSlots`, up to 20 slots.
   Every teleport waits `teleports.warmupSeconds` after the game warning. The player must stay
@@ -17,11 +17,11 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
   Home, Team TP and Team Summon share cooldowns, access mode and Combat Lock with in-game
   triggers. Configure in `/config` → **Teleports**.
 - **Team Summon** sends an Accept/Decline prompt to the teammate. The request also appears on
-  `/player-panel` with **Accept** and **Decline** buttons until it expires after
+  `/player-panel` → **Teleports & Raid** with **Accept** and **Decline** buttons until it expires after
   `teleports.summonPromptSeconds`; only the summoned teammate can answer. **Pending Summons**
   opens a paged panel that shows every pending request, four per page, with Accept and Decline
   buttons for each.
-- **Dial-A-Ride**: in Discord, `/claim` has the eligible kit picker and enabled vehicle picker.
+- **Dial-A-Ride**: in Discord, `/player-panel` → **Daily, Kits & Rides** (or `/claim`) has the eligible kit picker and enabled vehicle picker.
   In game, `[QC] Let's go!` opens a session for `dialARide.sessionSeconds`. Reply with the
   matching Quick Chat (`Yes` = Horse, `Goodbye` = RHIB, `No` = Minicopter, `OK` = Scrap Heli,
   `Hello` = Modular Car, `Thank You` = Bicycle, `No Problem` = Trike, `I'm Sorry` = Motorcycle,
@@ -92,7 +92,7 @@ press **Spawn now**.
 
 ## Kit trigger and cooldowns
 
-The **Kit Builder** panel sets a kit up without a command string:
+The **Kit Manager** panel (`/kit-panel`) sets a kit up without a command string:
 
 1. Press **Register kit** and pick a kit that exists on the server.
 2. Pick a trigger from the menu: **No trigger**, or a quick chat such as

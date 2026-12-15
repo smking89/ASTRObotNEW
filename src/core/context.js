@@ -1,5 +1,6 @@
 import { MessageFlags } from 'discord.js';
 import { openPanel } from './panel-kit.js';
+import { getPanel } from './registry.js';
 import { assertFeatureEnabled, featureForPanel } from '../services/feature-service.js';
 import { assertPanelRole } from '../services/role-gate-service.js';
 
@@ -155,6 +156,14 @@ export class InteractionContext {
   async panel(id, params = {}) {
     assertFeatureEnabled(this.guildConfig, featureForPanel(id));
     assertPanelRole({ settings: this.guildConfig, panelId: id, member: this.member, grants: this.grants });
+    // A slash command must acknowledge Discord before a slow panel render
+    // (canvas images, analytics, RCON or database work). Components keep their
+    // own update/modal rules, so defer only fresh command interactions.
+    if (!this.isComponent && !this.isModal && !this.deferred && !this.replied) {
+      const panel = getPanel(id);
+      const ephemeral = panel ? (panel.ephemeral ?? !panel.public) : true;
+      await this.defer({ ephemeral: Boolean(ephemeral) });
+    }
     return openPanel(this, id, params);
   }
 

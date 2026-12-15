@@ -282,17 +282,25 @@ export function bindMatches(bind, message) {
   return targetPhrase.length >= 4 && targetPhrase === text;
 }
 
+/** Every chat phrase a kit owns: bind, emote label and emote combo. */
+export function kitChatTriggers(kit) {
+  const name = kit?.name ?? 'kit';
+  const triggers = [];
+  if (kit?.bind) triggers.push({ label: `Kit ${name} bind`, phrase: String(kit.bind) });
+  const emoteLabel = kit?.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
+  if (emoteLabel) triggers.push({ label: `Kit ${name} emote`, phrase: emoteLabel });
+  if (kit?.emoteBind?.combo) triggers.push({ label: `Kit ${name} emote combo`, phrase: String(kit.emoteBind.combo) });
+  return triggers;
+}
+
+export function kitChatTriggersForGuild(kits) {
+  return (kits ?? []).flatMap((kit) => kitChatTriggers(kit));
+}
+
 /** The kit whose quick-chat or emote bind matches a chat line, or null. */
 export function findKitByBind(kits, message) {
   if (!normalizeBind(message)) return null;
-  return (
-    (kits ?? []).find((kit) => {
-      if (bindMatches(kit.bind, message)) return true;
-      const emoteLabel = kit.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
-      if (emoteLabel && bindMatches(emoteLabel, message)) return true;
-      return Boolean(kit.emoteBind?.combo && bindMatches(kit.emoteBind.combo, message));
-    }) ?? null
-  );
+  return (kits ?? []).find((kit) => kitChatTriggers(kit).some((entry) => bindMatches(entry.phrase, message))) ?? null;
 }
 
 /** Shared server cooldown for a kit, in milliseconds. 0 means none. */

@@ -1,5 +1,9 @@
 import { ValidationError } from '../core/errors.js';
+import { hasAccess } from '../core/permissions.js';
+import { HUB_MOD_DESTINATIONS } from '../config/panel-hub.js';
 import { canViewAnalytics } from '../services/analytics-access.js';
+
+const STAFF_TIER_PANELS = new Set([...HUB_MOD_DESTINATIONS.map((entry) => entry.id), 'staff-hub']);
 
 /**
  * Entry point for the staff master panel's buttons.
@@ -30,12 +34,17 @@ export const STAFF_PANELS = new Set([
   'qrbroadcast',
   'signs',
   'admin-hub',
-  'owner-hub',
   'feature-switches',
-  'mod-hub',
   'astro-hub',
   'server',
   'setup-wizard',
+  'events',
+  'shop-manage',
+  'vip-store-admin',
+  'kit-panel',
+  'leaderboard-prizes',
+  'wipe',
+  'status',
 ]);
 
 export default {
@@ -47,7 +56,9 @@ export default {
     // open it without the wider admin grant.
     if (panelId === 'analytics') {
       if (!canViewAnalytics(ctx)) throw new ValidationError('That panel is for the server owner and co-owners only.');
-    } else if (!ctx.grants?.has?.('admin')) {
+    } else if (STAFF_TIER_PANELS.has(panelId)) {
+      if (!hasAccess(ctx.grants, 'staff')) throw new ValidationError('That panel is for staff only.');
+    } else if (!hasAccess(ctx.grants, 'admin')) {
       throw new ValidationError('That panel is for staff only.');
     }
     if (!STAFF_PANELS.has(panelId)) throw new ValidationError('That panel is not available from this button.');

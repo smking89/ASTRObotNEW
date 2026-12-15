@@ -2,8 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
-import { icon } from '../ui/icons.js';
-import { HUB_ADMIN_DESTINATIONS, HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
+import { HUB_MOD_DESTINATIONS, HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 
 const optionsFor = (entries) =>
   entries.map((entry) => ({
@@ -21,11 +20,11 @@ export function hubPayload() {
         title: '🎮 AstroBot Player Panel',
         color: COLORS.brand,
         description:
-          'Everything you can do as a player, without typing a slash command. Pick a destination from the menu below.',
+          'Everything you can do as a player, without typing a slash command. Pick a destination from the menu below. `/player-panel` opens the same menu.',
         fields: [
           {
             name: '🎮 Player tools',
-            value: 'Shop · kit claim · games · daily rewards · wallet · leaderboards · battle pass · challenges · bounties · teams · LFG · referrals · support',
+            value: 'Teleports & Raid · Daily, Kits & Rides · Shop · Marketplace · Free roles · Events · Games · Wallet · Leaderboards · Battle pass · Challenges · Bounties · Teams · LFG · Referrals · Support',
           },
         ],
         footer: 'AstroBot panel · hub',
@@ -34,13 +33,13 @@ export function hubPayload() {
     components: [
       row(
         stringSelect({
-          id: customId('hub', 'player'),
-          placeholder: 'Player menu — shop, kits, games, rewards…',
+          id: customId('hub', 'menu', 'hub'),
+          placeholder: 'Player menu — teleports, rewards, kits, games…',
           options: optionsFor(HUB_PLAYER_DESTINATIONS),
         }),
       ),
       row(
-        button({ id: customId('openpanel', 'claim'), label: 'Daily', emoji: '🎁', style: ButtonStyle.Success }),
+        button({ id: customId('openpanel', 'claim'), label: 'Daily & Kits', emoji: '🎁', style: ButtonStyle.Success }),
         button({ id: customId('openpanel', 'shop'), label: 'Shop', emoji: '🛒' }),
         button({ id: customId('openpanel', 'play'), label: 'Play', emoji: '🎮' }),
         button({ id: customId('openpanel', 'support'), label: 'Support', emoji: '🎫' }),
@@ -49,7 +48,7 @@ export function hubPayload() {
   };
 }
 
-/** Staff master panel: every admin tool, separate from the player panel. */
+/** Staff master panel: moderation, staff management, wipes and live server status. */
 export function staffHubPayload() {
   return {
     embeds: [
@@ -57,41 +56,29 @@ export function staffHubPayload() {
         title: '🛡️ AstroBot Staff Panel',
         color: COLORS.gold,
         description:
-          'Server operations for staff. These panels are protected: only members with a staff or admin role can open them.',
+          'Staff tools for moderation, staff management, wipes and live server status. These panels are protected: only members with a staff role can open them. Admin tools are in the Admin Panel.',
         fields: [
           {
             name: '🛡️ Staff tools',
-            value: 'Announcements · polls · server · staff · moderation · configuration · shop admin · kits · templates · game setup · licenses · analytics · QR broadcasts · signs',
+            value: HUB_MOD_DESTINATIONS.map((entry) => `${entry.emoji ? `${entry.emoji} ` : ''}${entry.label}`).join(' · '),
           },
         ],
-        footer: 'AstroBot panel · staff hub · v4',
+        footer: 'AstroBot panel · staff hub · v5',
       }),
     ],
     components: [
       row(
         stringSelect({
-          id: customId('hub', 'admin'),
-          placeholder: 'Staff menu — server, config, shop admin…',
-          options: optionsFor(HUB_ADMIN_DESTINATIONS),
+          id: customId('hub', 'menu', 'staff-hub'),
+          placeholder: 'Staff menu — moderation, staff, wipes, status…',
+          options: optionsFor(HUB_MOD_DESTINATIONS),
         }),
       ),
       row(
-        button({ id: customId('openpanel-admin', 'templates'), label: 'Templates', emoji: '🧱' }),
-        button({ id: customId('openpanel-admin', 'analytics'), label: 'Analytics & Insights', emoji: '📊', style: ButtonStyle.Primary }),
-        button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: '📣' }),
-        button({ id: customId('openpanel-admin', 'config'), label: 'Config', emoji: '⚙️' }),
         button({ id: customId('openpanel-admin', 'mod'), label: 'Moderation', emoji: '🔨' }),
-      ),
-      row(
-        button({
-          id: customId('openpanel-admin', 'setup-wizard'),
-          label: 'Setup wizard',
-          emoji: icon('hub'),
-          style: ButtonStyle.Success,
-        }),
-        button({ id: customId('openpanel-admin', 'qrbroadcast'), label: 'QR broadcasts', emoji: '📺' }),
-        button({ id: customId('openpanel-admin', 'signs'), label: 'Signs' }),
-        button({ id: customId('pprofile', 'lookup'), label: 'Player lookup', emoji: '🔎' }),
+        button({ id: customId('openpanel-admin', 'staff'), label: 'Staff', emoji: '🛡️' }),
+        button({ id: customId('openpanel-admin', 'wipe'), label: 'Wipes', emoji: '🧨' }),
+        button({ id: customId('openpanel-admin', 'status'), label: 'Status', emoji: '📡' }),
       ),
     ],
   };

@@ -15,7 +15,7 @@ export const PREVIEW_PANELS = Object.freeze([
   { type: 'support', label: 'Support tickets', panel: 'support' },
   { type: 'player-profile', label: 'Player profile', panel: 'player-profile' },
   { type: 'shop', label: 'Shop and kits', panel: 'shop' },
-  { type: 'player-panel', label: 'Kit claim', panel: 'player-panel' },
+  { type: 'player-panel', label: 'Player panel', panel: 'player-panel' },
   { type: 'leaderboards', label: 'Leaderboards', panel: 'leaderboards' },
 ]);
 

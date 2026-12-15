@@ -189,7 +189,20 @@ export default {
     }
     if (pointRow.length > 0) controls.push(row(...pointRow));
 
-    controls.push(navRow({ backPanel: 'events', refreshArgs: ['events'] }));
+    controls.push(
+      navRow({
+        backPanel: 'events',
+        refreshArgs: ['events'],
+        extra: [
+          button({
+            id: customId('events-config', 'concurrent', type),
+            label: options.allowConcurrent ? 'Concurrent: On' : 'Concurrent: Off',
+            emoji: '🧩',
+            style: options.allowConcurrent ? ButtonStyle.Success : ButtonStyle.Secondary,
+          }),
+        ],
+      }),
+    );
     return { embeds: [embed], components: controls };
   },
 };

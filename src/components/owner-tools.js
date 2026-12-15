@@ -3,7 +3,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../db/index.js';
 
-/** Owner hub actions that need a real file instead of a settings edit. */
+/** Admin hub backup actions that need a real file instead of a settings edit. */
 export default {
   id: 'ownertools',
   access: 'admin',

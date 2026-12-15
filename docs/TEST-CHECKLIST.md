@@ -141,7 +141,7 @@ The request expires after 5 minutes.
 | [ ] | Booth without a marker | Walk into a booth and read chat | Chat shows only the enter text, no `[BOOTH:…]`; the kit or teleport still runs within about 10 seconds (7 s position tracker + 3 s watch) | `sweepBooths` |
 | [ ] | Spawn picker | `/spawn` with no options | A panel opens with Category, Entity and How many selects, plus **Spawn now** and **Repeat every…**. Pick a bear, press Spawn now, and a bear appears at your feet | `src/panels/spawn.js` |
 | [ ] | Repeating spawn from the panel | Pick an entity → **Repeat every…** → name and minutes | The embed says the point repeats; `/spawn list:True` shows it | `src/components/spawn-panel.js` |
-| [ ] | Kit quick-chat trigger | Kit Builder → a kit → **Trigger phrase** → `I need Wood - I Need`, then use that quick chat in game | The kit arrives and chat shows the claim message; a second claim inside the player cooldown says the wait | `findKitByBind`, `claimKitFromChat` |
+| [ ] | Kit quick-chat trigger | `/kit-panel` → a kit → **Trigger phrase** → `I need Wood - I Need`, then use that quick chat in game | The kit arrives and chat shows the claim message; a second claim inside the player cooldown says the wait | `findKitByBind`, `claimKitFromChat` |
 | [ ] | Kit server cooldown | **Cooldown & messages** → server cooldown 30, then claim on two accounts | The second player gets the cooldown text, not the kit | `serverCooldownLeft` |
 | [ ] | Booth line-up buttons | Open the booth panel and press `X +0.1`, `Z -0.1`, `Lift 0.1` and `Turn left 5°` | The glow moves and turns a little on each press, the reply shows the new position and yaw, and `booths.json` matches | `boothAdjustRows`, `nudgeBoxBooth` |
 | [ ] | Booth return box | Stand at the far end, press **Return box here**, then walk into that box | A second glow box goes up, chat shows `Back to q1`, and the player lands back in the booth once, not in a loop | `handleBoothReturn` |
@@ -272,7 +272,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Warn, mute, kick, ban `[DISCORD]` | `/mod` actions | Punishment applied, case recorded | `src/components/mod-panel.js` |
 | [ ] | Case list | `/mod` panel | Active punishments and history | `src/panels/mod.js` |
 | [ ] | Appeal queue | Submit an appeal | Appeal appears for staff | `src/db/repositories/moderation.js` |
-| [ ] | Staff analytics | `/staff analytics` | Session retention and staff stats load | `src/commands/staff/analytics.js` |
+| [ ] | Server analytics | `/analytics` | Activity, economy and session retention load | `src/commands/analytics.js` |
 
 ## 11. Onboarding
 
@@ -310,7 +310,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | `/dev membership` `[DISCORD]` | `/dev membership grant user:@x tier:pro` then `/dev membership revoke user:@x` | Membership set then removed | `src/commands/dev/membership/` |
 | [ ] | `/dev license list` `[DISCORD]` | `/dev license list user:@x` | That account's licenses, not an error | `src/commands/dev/license/list.js` |
 | [ ] | Plan limits | Try a second RCON server on Basic | Blocked with the plan limit message | `src/services/plan-service.js` |
-| [ ] | Feature switches | `/feature-switches` | Every switch shows On or Off, a choice flips it for this server | `src/panels/feature-switches.js` |
+| [ ] | Feature switches | `/config features` | Every switch shows On or Off, a choice flips it for this server | `src/panels/feature-switches.js` |
 | [ ] | Custom events panel | Run `/events` | Node Pyramid, Bridge Building, Gun Game, Docked Cargo and The Booth appear; players can join and leave | `src/panels/events.js`, `src/components/events.js` |
 | [ ] | Gather POS points | Admin opens an event → Configure → **Gather POS** | Live `server.printpos` saved; Bridge Building has separate Start and Finish buttons | `src/components/events-config.js` |
 | [ ] | Booth moved into Events | Check `/commands` | `/the-booth` command is gone; Booth settings open from `/events` | `src/panels/the-booth.js`, `src/components/events.js` |
@@ -330,7 +330,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Manual command | `/server manage` console command | Raw frame sent, response matched by identifier | `RconConnection.request` |
 | [ ] | Repair | `/server repair` | Layout scan report, no writes | `src/services/repair-service.js` |
 | [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore. Built-in categories use emojis and bold letters; channels use emojis and thin letters. No local `killfeed` channel is created; only `global-killfeed` stays | `src/services/template-service.js`, `src/config/server-templates.js` |
-| [ ] | Template staff cards | Preview any built-in layout, then apply it in a test server | The staff panel channel gets Staff Panel, **QR Broadcasts** and **Signs** cards; the staff panel card shows both new tools; the cards open the panels by name | `src/config/server-templates.js`, `src/services/panel-deploy.js` |
+| [ ] | Template staff cards | Preview any built-in layout, then apply it in a test server | The staff panel channel gets Staff Panel, **QR Broadcasts** and **Signs** cards; the Staff Panel lists moderation, staff, wipes and status; the QR Broadcasts and Signs cards open their panels by name | `src/config/server-templates.js`, `src/services/panel-deploy.js` |
 
 ## 15. Live stats channels `[RCON]`
 
@@ -357,9 +357,9 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Game-feed placeholders | Use `{KillerPlayerName}`, `{KillerKD}` | Names, stats and ratios filled | `placeholders.js` |
 | [ ] | Placeholder list | Run `/placeholders` | Lists General, PvP, PvE and legacy tokens, formatting rules and the example | `src/commands/placeholders.js` |
 | [ ] | Command and feature guides | Run `/commands` and `/features` | `/commands` has a category dropdown (All, Player, Staff, Admin, Restricted). **All** shows compact names plus a **New and updated** field with `/features`, `/player-panel`, `/claim`, `/config`, `/placeholders`, `/qrbroadcast` (staff only) and `/sign`. Selecting a category shows every command in it with descriptions and subcommands, split across fields with no `...` truncation. `/white-label`, `/dev` and `/superadmin-panel` never appear, even with developer access. `/features` lists QR broadcasts, signs, placeholders, Combat Lock, Teleports and Dial-A-Ride | `src/commands/commands.js`, `src/components/commands.js`, `src/services/panel-deploy.js` |
-| [ ] | Home slots | `/player-panel` and `/tp home slot:2` | Each saved slot has its own position; matching `homeSlotsByRole` bonuses add together up to 20; saving adds +0.75 Y from `server.printpos`; a slot above the role limit is refused on save and on teleport | `src/services/home-slots.js`, `src/services/tp-service.js`, `src/commands/tp/home.js`, `src/ui/tp-views.js` |
+| [ ] | Home slots | `/player-panel` → **Teleports & Raid** and `/tp home slot:2` | Each saved slot has its own position; matching `homeSlotsByRole` bonuses add together up to 20; saving adds +0.75 Y from `server.printpos`; a slot above the role limit is refused on save and on teleport | `src/services/home-slots.js`, `src/services/tp-service.js`, `src/commands/tp/home.js`, `src/ui/tp-views.js` |
 | [ ] | Teleport warmup | Set `teleports.warmupSeconds` to 3, then TP Home | Game chat warns first, the bot waits 3 seconds, then moves; moving during the wait cancels the teleport with no move and no cooldown; Combat Lock starting during the wait also cancels; a second teleport during warmup is blocked | `src/services/action-engine.js` |
-| [ ] | Pending summon buttons | Summon a teammate, then open `/player-panel` as that teammate | Pending request appears with **Accept 1** and **Decline 1** buttons; Accept teleports the teammate and marks the request accepted | `src/panels/player-panel.js`, `src/components/player-panel.js`, `src/db/repositories/unified-actions.js` |
+| [ ] | Pending summon buttons | Summon a teammate, then open `/player-panel` → **Teleports & Raid** as that teammate | Pending request appears with **Accept 1** and **Decline 1** buttons; Accept teleports the teammate and marks the request accepted | `src/panels/player-actions.js`, `src/components/player-panel.js`, `src/db/repositories/unified-actions.js` |
 | [ ] | All pending summons | Create five unexpired summon requests, then press **Pending Summons (5)** | Every request appears across page 1 and page 2 (four per page); Accept/Decline works for each request and the page refreshes | `src/panels/summons.js`, `src/components/summons.js` |
 | [ ] | Vehicle settings panel | `/config` → **Dial-A-Ride** → **Vehicle Settings Panel** | Pick a vehicle; toggle enabled/fuel/rockets, edit amounts, rocket item and cooldown, pick per-vehicle roles or clear them, reset; fuel/rocket controls are disabled when the vehicle does not support them | `src/panels/vehicle-settings.js`, `src/components/vehicle-settings.js` |
 | [ ] | Feature role gates | `/config` → **Feature roles** | Pick roles with the native role menu for a feature, clear them, confirm non-staff without a role is blocked while staff/admin still pass | `src/config/settings-schema.js`, `src/ui/settings-view.js`, `src/services/role-gate-service.js` |
@@ -367,8 +367,8 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Teleport role gates | Set TP Home, Team TP or Team Summon extra roles | Members without the role are refused; staff/admin still pass | `src/services/action-engine.js` |
 | [ ] | Dial-A-Ride fuel and rockets | Edit `dialARide.vehicles` in `/config` → **Dial-A-Ride** or use the vehicle settings panel | Fuel off stops fuel on a fuel vehicle; rockets on grants rockets only on Attack Heli or Scrap Transport Helicopter; Horse, Bicycle, Trike and RHIB never receive fuel or rockets when the switches say otherwise | `src/config/dial-a-ride.js`, `src/services/action-engine.js` |
 | [ ] | Changelog channel mention fallback | Run `/changelog` in a server where `#bot-updates` is not cached or not readable | The description shows `#bot-updates` as plain text, never `#unknown` or a channel link from another server | `src/ui/embeds.js`, `src/core/client.js` |
-| [ ] | Wiki card | Open `#astro-wiki` or deploy panels | Wiki lists `/features`, `/player-panel`, `/claim`, Combat Lock, Teleports, Dial-A-Ride, QR broadcasts, signs and **Killfeed placeholders**; the card refreshes at revision 5 and covers Feature roles and Rider/Pilot/Driver gates | `src/services/panel-deploy.js`, `wikiPayload` |
-| [ ] | Features card | Open `#astro-features` or deploy panels | Features shows Combat Lock, Teleports, Dial-A-Ride, QR broadcasts, signs and placeholders; white-label and developer commands are not shown; the card refreshes at revision 9 and covers Feature roles and Rider/Pilot/Driver gates | `src/services/panel-deploy.js`, `featuresPayload` |
+| [ ] | Wiki card | Open `#astro-wiki` or deploy panels | Wiki lists `/features`, `/player-panel`, `/claim`, Combat Lock, Teleports, Dial-A-Ride, QR broadcasts, signs and **Killfeed placeholders**; the card refreshes at revision 6 and covers Feature roles and Rider/Pilot/Driver gates | `src/services/panel-deploy.js`, `wikiPayload` |
+| [ ] | Features card | Open `#astro-features` or deploy panels | Features shows Combat Lock, Teleports, Dial-A-Ride, QR broadcasts, signs and placeholders; white-label and developer commands are not shown; the card refreshes at revision 10 and covers Feature roles and Rider/Pilot/Driver gates | `src/services/panel-deploy.js`, `featuresPayload` |
 | [ ] | Embed mode | Enable `killfeed.embed` | Killer rank badge attached as thumbnail | `src/services/rcon/killfeed.js` |
 | [ ] | NPC filter | Kill a scientist | Hidden when `killfeed.showNpc` is off, coins still paid | `telemetry.js` → `handleKill` |
 | [ ] | Global feed | Enable `killfeed.globalEnabled`, set `channels.globalKillfeed` | Kill published within 5 seconds with the server label | `src/services/global-killfeed-service.js` |
@@ -438,7 +438,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | --- | --- | --- | --- | --- |
 | [ ] | Settings backup | `/server backup` create | File written, no RCON passwords in it | `src/services/backup-service.js` |
 | [ ] | Restore | Restore that backup | Settings restored, audit rows written | same file |
-| [ ] | Database backup | `/config backup` | `VACUUM INTO` copy in `data/backups/` | `src/services/database-backup-service.js` |
+| [ ] | Full server backup | `/backup action:create` | Full server snapshot in `data/backups/` | `src/services/server-backup.js` |
 | [ ] | Role backup | `/role-backups` | Role snapshot saved and restorable | `src/services/role-backup-service.js` |
 | [ ] | Old copies | Take five backups | Old files pruned or reported | backup service |
 | [ ] | Double purchase guard | Press a shop buy button twice quickly | One charge, second reply `That purchase is already processing. Wait for the receipt.` | `src/components/shop-panel.js` |

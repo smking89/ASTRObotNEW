@@ -2,6 +2,7 @@ import { CONFIG_SECTIONS, sectionById } from '../config/settings-schema.js';
 import { settingsPanelPayload, sectionListPayload } from '../ui/settings-view.js';
 import { icon } from '../ui/icons.js';
 import nodeSpawnersPanel from './node-spawners.js';
+import featureSwitchesPanel from './feature-switches.js';
 
 /**
  * /config fallback panel. Also the target of `/config panel` and the nav
@@ -14,6 +15,9 @@ export default {
   async render({ ctx, params }) {
     if (params.section === 'node-spawners') {
       return nodeSpawnersPanel.render({ ctx, params });
+    }
+    if (params.section === 'features') {
+      return featureSwitchesPanel.render({ ctx, params: { ...params, backPanel: 'config' } });
     }
     if (params.section) {
       const section = sectionById(params.section);

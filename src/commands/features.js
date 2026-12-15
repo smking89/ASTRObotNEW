@@ -9,6 +9,7 @@ export default {
     .setDescription('List every AstroBot feature in one place.')
     .setDMPermission(false),
   access: 'player',
+  defer: 'ephemeral',
   async execute(ctx) {
     // With live command ids the command names are clickable.
     const ids = await commandIdsFor(ctx.guildId);

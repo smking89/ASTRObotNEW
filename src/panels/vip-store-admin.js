@@ -165,7 +165,7 @@ export default {
             style: ButtonStyle.Secondary,
           }),
         ),
-        navRow({ backPanel: 'owner-hub' }),
+        navRow({ backPanel: 'admin-hub' }),
       ],
     };
   },
@@ -229,7 +229,7 @@ function couponView({ ctx, params }) {
         button({ id: customId('vip-store', 'storeview'), label: 'Back to kits', emoji: '↩️', style: ButtonStyle.Secondary }),
         button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
       ),
-      navRow({ backPanel: 'owner-hub', showRefresh: false, showClose: false }),
+      navRow({ backPanel: 'admin-hub', showRefresh: false, showClose: false }),
     ],
   };
 }
@@ -275,7 +275,7 @@ function purchaseView({ ctx, params }) {
         button({ id: customId('vip-store', 'purchases'), label: 'Refresh', emoji: '🔄', style: ButtonStyle.Secondary }),
         button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
       ),
-      navRow({ backPanel: 'owner-hub', showRefresh: false, showClose: false }),
+      navRow({ backPanel: 'admin-hub', showRefresh: false, showClose: false }),
     ],
   };
 }

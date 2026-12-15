@@ -10,6 +10,11 @@ export default {
   id: 'feature-switches',
   access: 'restricted',
   async execute(ctx) {
+    const action = ctx.args?.[0];
+    const backPanel = ctx.args?.[1] ?? 'admin-hub';
+    if (action === 'refresh') {
+      return ctx.panel('feature-switches', { backPanel });
+    }
     const path = String(ctx.values?.[0] ?? '').trim();
     const field = FIELDS.get(path);
     if (!field) throw new ValidationError('That feature switch no longer exists.');
@@ -20,6 +25,7 @@ export default {
 
     return ctx.panel('feature-switches', {
       notice: `**${field.label}** is now ${current ? 'off' : 'on'} in this server.`,
+      backPanel,
     });
   },
 };

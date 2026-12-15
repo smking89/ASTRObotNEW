@@ -19,7 +19,7 @@ import {
 import { DIAL_A_RIDE_VEHICLES, normalizeDialARideConfig } from '../src/config/dial-a-ride.js';
 import { homeView } from '../src/ui/tp-views.js';
 import { runtime } from '../src/core/runtime.js';
-import playerPanel from '../src/panels/player-panel.js';
+import playerPanel from '../src/panels/player-actions.js';
 import playerPanelComponent from '../src/components/player-panel.js';
 import summonsPanel from '../src/panels/summons.js';
 import summonsComponent from '../src/components/summons.js';

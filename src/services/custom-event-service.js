@@ -12,7 +12,6 @@ import {
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
-import { normalizeDialARideConfig } from '../config/dial-a-ride.js';
 import { getDb } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getLink, getLinkByGamertag } from '../db/repositories/links.js';
@@ -24,14 +23,15 @@ import { uniqueId } from '../utils/random.js';
 import { sendGameSay } from './action-engine.js';
 import { credit } from './economy-service.js';
 import { recordEventWin } from './history-service.js';
-import { buildKitCommand, kitEmoteLabel } from './kit-service.js';
-import { LINK_PHRASES } from './link-challenge-service.js';
-import { ORP_TRIGGER_PHRASES } from './orp-zones.js';
-import { arenaChatPhrasesForGuild } from './zones/arena-zones.js';
+import { buildKitCommand } from './kit-service.js';
+import {
+  eventChatPhraseLists,
+  eventChatTriggerProblems,
+  reservedEventChatSystems,
+} from './chat-trigger-service.js';
 import { positionForUser } from './player-pose.js';
 import { trackedPosition } from './position-tracker.js';
-import { normalizeChatText, parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
-import { PANIC_PHRASES } from './raid-alert-service.js';
+import { chatTriggerKey, parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
 import { buildItemCommand } from './rust-items.js';
 import {
   activeTheBoothRound,
@@ -252,8 +252,8 @@ export function saveCustomEventConfig(guildId, type, patch = {}) {
     type,
   );
   const triggersChanged =
-    normalizeChatText(next.options.quickChatJoin) !== normalizeChatText(current.options.quickChatJoin) ||
-    normalizeChatText(next.options.quickChatLeave) !== normalizeChatText(current.options.quickChatLeave);
+    chatTriggerKey(next.options.quickChatJoin) !== chatTriggerKey(current.options.quickChatJoin) ||
+    chatTriggerKey(next.options.quickChatLeave) !== chatTriggerKey(current.options.quickChatLeave);
   if (!eventDef(type)?.booth && next.enabled && triggersChanged) {
     const triggerProblems = eventChatTriggerProblems(type, next);
     if (triggerProblems.length > 0) throw new ValidationError(triggerProblems[0]);
@@ -341,65 +341,7 @@ export function eventHouses(config) {
   return config?.center ? [{ ...config.center, label: 'Fallback center' }] : [];
 }
 
-/**
- * Chat phrases another system owns. Event triggers must not reuse them, or one
- * Quick Chat line would run two actions.
- */
-export function reservedEventChatSystems(guildId = '') {
-  const settings = getGuildSettings(guildId);
-  const list = [];
-  const add = (label, phrase) => {
-    const key = normalizeChatText(phrase);
-    if (key) list.push({ label, phrase: String(phrase), key });
-  };
-  const dar = normalizeDialARideConfig(settings);
-  if (dar.enabled) {
-    add('Dial-A-Ride trigger', dar.quickChatTrigger);
-    add('Dial-A-Ride trigger', "Let's go!");
-    for (const vehicle of dar.vehicles ?? []) {
-      if (vehicle.enabled !== false) add(`Dial-A-Ride ${vehicle.name} reply`, vehicle.quickChat);
-    }
-  }
-  for (const phrase of PANIC_PHRASES) add('Panic Button', phrase);
-  add('Night skip vote', 'Wait Here');
-  for (const phrase of ORP_TRIGGER_PHRASES) add('ORP zone trigger', phrase);
-  for (const phrase of arenaChatPhrasesForGuild(guildId)) add('Arena control', phrase);
-  for (const phrase of LINK_PHRASES) add('Link verification', phrase);
-  for (const phrase of ['join', '!join', 'event join', 'leave', '!leave', 'event leave']) add('event chat alias', phrase);
-  for (const kit of settings?.misc?.kits ?? []) {
-    if (kit?.bind) add(`Kit ${kit.name ?? 'kit'} bind`, kit.bind);
-    const emoteLabel = kit?.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
-    if (emoteLabel) add(`Kit ${kit.name ?? 'kit'} emote`, emoteLabel);
-    if (kit?.emoteBind?.combo) add(`Kit ${kit.name ?? 'kit'} emote combo`, kit.emoteBind.combo);
-  }
-  return list;
-}
-
-/** Problems that make an event's Quick Chat triggers collide with another system. */
-export function eventChatTriggerProblems(type, config) {
-  const def = eventDef(type);
-  if (!def || def.booth) return [];
-  const options = config?.options ?? {};
-  const problems = [];
-  const join = normalizeChatText(options.quickChatJoin);
-  const leave = normalizeChatText(options.quickChatLeave);
-  if (join && leave && join === leave) {
-    problems.push('Quick Chat join and leave triggers must be different.');
-  }
-  const reserved = reservedEventChatSystems(config?.guildId ?? '');
-  for (const [kind, raw] of [
-    ['join', options.quickChatJoin],
-    ['leave', options.quickChatLeave],
-  ]) {
-    const key = normalizeChatText(raw);
-    if (!key) continue;
-    const hit = reserved.find((entry) => entry.key === key);
-    if (hit) {
-      problems.push(`Quick Chat ${kind} trigger "${String(raw).trim()}" is used by ${hit.label}. Pick a different phrase.`);
-    }
-  }
-  return problems;
-}
+export { eventChatTriggerProblems, reservedEventChatSystems };
 
 /** Why a custom event cannot start. Empty means ready. */
 export function customEventProblems(type, config) {
@@ -581,8 +523,8 @@ function otherEventBlockProblem(guildId, type, config, actives) {
   if (!config?.options?.allowConcurrent) {
     return `**${otherLabel}** ${status}. End it before you start another event, or turn on Allow concurrent.`;
   }
-  const candidateJoin = normalizeChatText(config?.options?.quickChatJoin);
-  const candidateLeave = normalizeChatText(config?.options?.quickChatLeave);
+  const candidateJoin = chatTriggerKey(config?.options?.quickChatJoin);
+  const candidateLeave = chatTriggerKey(config?.options?.quickChatLeave);
   for (const active of actives) {
     const activeLabel = eventDef(active.event_type)?.label ?? 'Another event';
     if (active.status === 'lobby_open') {
@@ -592,8 +534,8 @@ function otherEventBlockProblem(guildId, type, config, actives) {
     if (isMajorEvent(active.event_type, activeConfig)) {
       return `**${activeLabel}** is a major event and cannot overlap another event.`;
     }
-    const activeJoin = normalizeChatText(activeConfig?.options?.quickChatJoin);
-    const activeLeave = normalizeChatText(activeConfig?.options?.quickChatLeave);
+    const activeJoin = chatTriggerKey(activeConfig?.options?.quickChatJoin);
+    const activeLeave = chatTriggerKey(activeConfig?.options?.quickChatLeave);
     for (const own of [candidateJoin, candidateLeave]) {
       if (own && (own === activeJoin || own === activeLeave)) {
         return `Quick Chat trigger "${own}" is also used by active event **${activeLabel}**. Change one event's Quick Chat phrase before running both.`;
@@ -1955,15 +1897,7 @@ export async function handleEventChat({ guildId, gamertag, message, client = nul
     if (!def) continue;
     const config = getCustomEventConfig(guildId, active.event_type);
     const options = config.options ?? {};
-    const joinPhrases = [
-      options.quickChatJoin,
-      ...(options.globalChatJoin !== false ? ['join', '!join', 'event join'] : []),
-    ];
-    const leavePhrases = [
-      options.quickChatLeave,
-      ...(options.globalChatJoin !== false ? ['leave', '!leave', 'event leave'] : []),
-    ];
-    const action = parseQuickChatTrigger(message, { joinPhrases, leavePhrases });
+    const action = parseQuickChatTrigger(message, eventChatPhraseLists(options));
     if (action) matches.push({ active, def, config, action });
   }
   if (matches.length === 0) return null;

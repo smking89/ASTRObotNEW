@@ -30,10 +30,13 @@ import {
   stripChatColors,
 } from './kit-service.js';
 import {
+  dialARideTriggerPhrases,
+  findDialARideReplyVehicle,
   findDialARideVehicle,
   normalizeDialARideConfig,
   normalizeQuickChatReply,
 } from '../config/dial-a-ride.js';
+import { matchesAnyChatPhrase } from '../utils/chat-text.js';
 import { homeSlotLimit } from './home-slots.js';
 import { buildEntitySpawnCommand } from '../config/entities.js';
 import { buildItemCommand } from './rust-items.js';
@@ -1148,9 +1151,7 @@ export async function handleDialARideQuickChat({
   const link = getLinkByGamertag(guildId, gamertag);
   if (!link?.user_id) return null;
 
-  const normalized = normalizeQuickChatReply(message);
-  const trigger = normalizeQuickChatReply(cfg.quickChatTrigger);
-  if (normalized === trigger || normalized === 'lets go!' || normalized === "let's go!") {
+  if (matchesAnyChatPhrase(message, dialARideTriggerPhrases(cfg))) {
     const started = await startDialARideSession({ guildId, gamertag, userId: link.user_id, connection, client, now });
     if (!started.ok && started.message) await sendGameSay(connection, started.message, { global: true });
     return started;
@@ -1159,9 +1160,7 @@ export async function handleDialARideQuickChat({
   const session = getDarSession(guildId, link.user_id, now);
   if (!session) return null;
 
-  const vehicle = dialARideVehicleList(cfg, { enabledOnly: true }).find(
-    (entry) => normalizeQuickChatReply(entry.quickChat) === normalized,
-  );
+  const vehicle = findDialARideReplyVehicle(cfg, message);
   if (!vehicle) return null;
 
   clearDarSession(guildId, link.user_id);
