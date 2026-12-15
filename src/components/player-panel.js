@@ -32,6 +32,8 @@ export default {
 
     if (action === 'open') return ctx.panel('player-panel');
 
+    if (action === 'summons') return ctx.panel('summons');
+
     if (action === 'open-claim') return ctx.panel('claim');
 
     if (action === 'teammate-select') {
@@ -67,8 +69,9 @@ export default {
     }
 
     if (action === 'home-save') {
+      const slot = Math.max(1, Math.trunc(Number(arg) || 1));
+      await ctx.deferUpdate();
       try {
-        const slot = Math.max(1, Math.trunc(Number(arg) || 1));
         const { position, gamertag } = await saveHomeHere({
           guildId: ctx.guildId,
           userId: ctx.userId,
@@ -82,12 +85,13 @@ export default {
           notice: `Home slot ${slot} saved for **${gamertag}** at (${Math.round(position.x * 100) / 100}, ${Math.round(position.y * 100) / 100}, ${Math.round(position.z * 100) / 100}) · +0.75 Y offset applied from server.printpos.`,
         });
       } catch (error) {
-        return ephemeral(ctx, error.message);
+        return ctx.panel('player-panel', { homeSlot: slot, notice: `⚠️ ${error.message}` });
       }
     }
 
     if (action === 'home-go') {
       const slot = Math.max(1, Math.trunc(Number(arg) || 1));
+      await ctx.deferUpdate();
       const result = await executeTeleport({
         guildId: ctx.guildId,
         userId: ctx.userId,
@@ -98,13 +102,14 @@ export default {
         member: ctx.member,
         client: ctx.client,
       });
-      if (!result.ok) return ephemeral(ctx, result.message);
+      if (!result.ok) return ctx.panel('player-panel', { notice: `⚠️ ${result.message}`, homeSlot: slot });
       return ctx.panel('player-panel', { notice: `✅ ${result.message}`, homeSlot: slot });
     }
 
     if (action === 'team-tp') {
       const targetUserId = arg && arg !== 'none' ? arg : null;
       if (!targetUserId) return ephemeral(ctx, 'Pick a linked online teammate first.');
+      await ctx.deferUpdate();
       const result = await executeTeleport({
         guildId: ctx.guildId,
         userId: ctx.userId,
@@ -115,7 +120,7 @@ export default {
         member: ctx.member,
         client: ctx.client,
       });
-      if (!result.ok) return ephemeral(ctx, result.message);
+      if (!result.ok) return ctx.panel('player-panel', { notice: `⚠️ ${result.message}`, teammateId: targetUserId });
       return ctx.panel('player-panel', { notice: `✅ ${result.message}`, teammateId: targetUserId });
     }
 
@@ -190,6 +195,7 @@ export default {
     if (action === 'summon-accept') {
       const requestId = arg;
       if (!requestId) return ephemeral(ctx, 'That summon request is missing.');
+      await ctx.deferUpdate();
       const result = await acceptTeamSummonRequest({
         guildId: ctx.guildId,
         requestId,
@@ -197,9 +203,13 @@ export default {
         connection,
         client: ctx.client,
       });
-      if (!result.ok) return ephemeral(ctx, result.message);
-      return ctx.update({
-        embeds: [buildEmbed({ description: `✅ ${result.message}`, color: COLORS.success })],
+      return ctx.edit({
+        embeds: [
+          buildEmbed({
+            description: result.ok ? `✅ ${result.message}` : `⚠️ ${result.message}`,
+            color: result.ok ? COLORS.success : COLORS.warning,
+          }),
+        ],
         components: [],
       });
     }

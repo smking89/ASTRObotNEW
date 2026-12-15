@@ -60,14 +60,14 @@ export function featuresPayload(ids = null) {
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
           { name: '📺 QR broadcasts, signs and placeholders', value: 'Repeating QR broadcast presets from `/qrbroadcast`, entity and neon signs from `/sign`, and the `/placeholders` guide for every killfeed and game feed token. It covers PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
-          { name: '🎨 White-label branding', value: 'Backup-first brand controls from `/white-label`, with transparent favicon and wordmark uploads, a reusable asset library and reset-to-default.', inline: false },
+          { name: '🎨 White-label branding', value: 'Backup-first global brand controls from `/white-label`: brand name, favicon and wordmark URLs, colour scheme and reset-to-default. Developer only.', inline: false },
           {
             name: '⌨️ Command list',
             value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('player-panel', ids)}, ${commandLink('claim', ids)}, ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v6',
+        footer: 'AstroBot panel · astro features · v7',
       }),
     ],
     components: [
@@ -112,7 +112,7 @@ export function wikiPayload() {
 }
 
 const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
-  { label: 'White-label branding', tokens: [/white-label/i, /transparent favicon/i, /asset library/i] },
+  { label: 'White-label branding', tokens: [/white-label/i, /favicon and wordmark URLs/i, /reset-to-default/i, /developer only/i] },
   { label: 'Polls', tokens: [/poll/i] },
   { label: 'Economy', tokens: [/economy/i] },
   { label: 'Server operations', tokens: [/RCON/i] },
@@ -383,7 +383,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 6,
+    revision: 7,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },

@@ -10,6 +10,7 @@ import { modal, customId } from '../ui/components.js';
 import { formatSettingValue } from '../ui/settings-view.js';
 import { economyScopeKey, migrateLocalBalances } from '../services/economy-service.js';
 import { formatNumber } from '../utils/format.js';
+import { isStatsChannel } from '../services/stats-channels.js';
 
 function resolveSection(panelId, sectionId) {
   if (panelId === 'set') return QUICK_SECTIONS[sectionId] ? { id: sectionId, ...QUICK_SECTIONS[sectionId] } : null;
@@ -35,6 +36,8 @@ export default {
       const page = parseIntStrict(sectionId ?? 1, { min: 1, max: 999, label: 'page' });
       return ctx.panel(panelId === 'set' ? 'set' : 'config', { page });
     }
+
+    if (action === 'vehicles') return ctx.panel('vehicle-settings', { vehicleId: pathArg ?? null });
 
     const section = resolveSection(panelId, sectionId);
     if (!section) throw new ValidationError('That settings section no longer exists.');
@@ -108,6 +111,9 @@ export default {
 
       const channel = await ctx.guild.channels.fetch(id).catch(() => null);
       if (!channel) throw new ValidationError('That channel no longer exists.');
+      if (isStatsChannel(channel)) {
+        throw new ValidationError('Player count and queue channels are view only. Pick a different channel.');
+      }
 
       const { settings } = patchGuildSetting(ctx.guildId, field.path, id, { actorId: ctx.userId });
       ctx.guildConfig = settings;
@@ -162,6 +168,10 @@ function coerce(field, raw, ctx = null) {
     case 'channel': {
       const id = resolveChannel(ctx, value);
       if (!id) throw new ValidationError('Pick a channel with #mention or its exact name.');
+      const channel = ctx?.guild?.channels?.cache?.get?.(id);
+      if (isStatsChannel(channel)) {
+        throw new ValidationError('Player count and queue channels are view only. Pick a different channel.');
+      }
       return id;
     }
     case 'role': {

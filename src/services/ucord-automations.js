@@ -7,8 +7,19 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { formatNumber, truncate } from '../utils/format.js';
 import { normalizeStructureName } from './template-builder.js';
+import { getStatsChannelName } from '../db/repositories/player-stats.js';
+import { isStatsChannel } from './stats-channels.js';
 
 const log = createLogger('ucord:automations');
+
+function isKnownStatsChannelId(id) {
+  if (!id) return false;
+  try {
+    return Boolean(getStatsChannelName(String(id)));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Phase 8: a small per-guild rule runner fed by confirmed UCORD events.
@@ -108,14 +119,15 @@ export function automationConfig(settings) {
   for (const rule of UCORD_AUTOMATION_RULES) {
     const value = stored[rule.id] ?? {};
     const chain = rule.fallbackChannels ?? [rule.fallbackChannel];
-    const fallback = chain.map((key) => settings?.channels?.[key]).find(Boolean) ?? null;
+    const storedChannelId = value.channelId && !isKnownStatsChannelId(value.channelId) ? value.channelId : null;
+    const fallback = chain.map((key) => settings?.channels?.[key]).find((id) => id && !isKnownStatsChannelId(id)) ?? null;
     const entry = {
       enabled: value.enabled ?? rule.enabled,
-      channelId: value.channelId ?? null,
-      channel: value.channelId ?? fallback,
+      channelId: storedChannelId,
+      channel: storedChannelId ?? fallback,
       // `none` on an enabled rule means it cannot post. Panels and the live
       // check say so, instead of showing a green rule that stays silent.
-      channelSource: value.channelId ? 'rule' : fallback ? 'default' : 'none',
+      channelSource: storedChannelId ? 'rule' : fallback ? 'default' : 'none',
     };
     if (rule.layers) entry.layer = rule.layers.includes(value.layer) ? value.layer : rule.layer;
     if (rule.milestones) entry.milestones = normalizeMilestones(value.milestones ?? rule.milestones);
@@ -172,7 +184,11 @@ export async function resolveAutomationChannel({ client = null, guildId, ruleId,
   const state = config ?? automationConfig(getGuildSettings(guildId))[rule.id];
   if (state?.channel) {
     const channel = await Promise.resolve(client?.channels?.fetch?.(String(state.channel))).catch(() => null);
-    return channel?.send ? { channel, id: String(state.channel), source: state.channelSource } : { channel: null, id: null, source: 'none' };
+    if (channel && isStatsChannel(channel)) {
+      log.warn(`automation ${rule.id} in ${guildId}: channel ${channel.id} is a view-only stats channel`);
+    } else {
+      return channel?.send ? { channel, id: String(state.channel), source: state.channelSource } : { channel: null, id: null, source: 'none' };
+    }
   }
 
   // No id anywhere: look for a channel with a known name in this guild.
@@ -181,7 +197,10 @@ export async function resolveAutomationChannel({ client = null, guildId, ruleId,
     if (!channels?.find) return null;
     for (const pattern of rule.channelNames ?? []) {
       const found = channels.find(
-        (channel) => channel?.isTextBased?.() && pattern.test(normalizeStructureName(channel.name)),
+        (channel) =>
+          channel?.isTextBased?.() &&
+          !isStatsChannel(channel) &&
+          pattern.test(normalizeStructureName(channel.name)),
       );
       if (found) return found;
     }
@@ -315,6 +334,7 @@ export async function runUcordAutomation({
   if (!client?.channels?.fetch) return 'no client';
   const resolved = await resolveAutomationChannel({ client, guildId, ruleId: rule.id, config });
   if (!resolved.channel) return 'missing channel';
+  if (isStatsChannel(resolved.channel)) return 'stats-readonly';
 
   try {
     await resolved.channel.send({ embeds: [embed], allowedMentions: { parse: [] } });

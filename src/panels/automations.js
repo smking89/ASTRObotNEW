@@ -13,6 +13,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, channelSelect, customId, navRow, row } from '../ui/components.js';
 import { formatNumber, truncate } from '../utils/format.js';
+import { isStatsChannel } from '../services/stats-channels.js';
 
 /** Staff controls for the UCORD automation rules that follow confirmed events. */
 export default {
@@ -30,7 +31,9 @@ export default {
       const cache = ctx.guild?.channels?.cache;
       if (!cache?.find) return null;
       for (const pattern of rule.channelNames ?? []) {
-        const found = cache.find((channel) => channel?.isTextBased?.() && pattern.test(String(channel.name ?? '')));
+        const found = cache.find(
+          (channel) => channel?.isTextBased?.() && !isStatsChannel(channel) && pattern.test(String(channel.name ?? '')),
+        );
         if (found) return found;
       }
       return null;
@@ -91,7 +94,7 @@ export default {
     if (selected) {
       fields.push({
         name: `Editing ${selected.label}`,
-        value: `${selected.help}\nChoose a channel below, or leave it empty with **Use default channel**.`,
+        value: `${selected.help}\nChoose a channel below, or use **Use default channel**. Player count and queue channels are view only and cannot receive alerts.`,
       });
     }
 

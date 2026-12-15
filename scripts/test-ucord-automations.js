@@ -4,6 +4,7 @@ import { initDatabase, closeDatabase } from '../src/db/index.js';
 import { getGuildSettings, patchGuildSetting } from '../src/db/repositories/guilds.js';
 import { automationSentCounts, countAutomationRuns } from '../src/db/repositories/ucord-automations.js';
 import { listRaidHistory, worldEventCounts } from '../src/db/repositories/ucord-intel.js';
+import { saveStatsChannelName } from '../src/db/repositories/player-stats.js';
 import { processUcordEvent, recordTelemetryEvent } from '../src/services/ucord-service.js';
 import {
   automationConfig,
@@ -318,6 +319,29 @@ export async function testUcordAutomations() {
 
   await automationsComponent.execute({ ...componentCtx, args: ['clear', 'worldEvent'] });
   is(getGuildSettings(GUILD).ucord.automations.worldEvent.channelId, null, 'clear did not remove the channel');
+
+  // A stats channel is view only: its stored id is ignored and save/test refuse it.
+  const statsChannelId = '300000000000000498';
+  saveStatsChannelName({ channelId: statsChannelId, guildId: GUILD, scope: 'regional', base: 'players-queue' });
+  patchGuildSetting(GUILD, 'ucord.automations.worldEvent.channelId', statsChannelId, { actorId: 'admin' });
+  is(
+    automationConfig(getGuildSettings(GUILD)).worldEvent.channelId,
+    null,
+    'a stats channel id was kept as an alert target',
+  );
+  let statsDenied = null;
+  try {
+    await automationsComponent.execute({
+      ...componentCtx,
+      guild: { id: GUILD, channels: { fetch: async (id) => ({ id, name: 'players-queue' }) } },
+      args: ['channelsave', 'worldEvent'],
+      values: [statsChannelId],
+    });
+  } catch (error) {
+    statsDenied = error.message;
+  }
+  ok(/view only/i.test(statsDenied ?? ''), 'a stats channel was accepted as an alert target');
+  patchGuildSetting(GUILD, 'ucord.automations.worldEvent.channelId', null, { actorId: 'admin' });
 
   // --- test alert ---------------------------------------------------------
   // A rule with no channel must refuse the test and say why.

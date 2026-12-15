@@ -141,6 +141,17 @@ export function getSummonRequest(id) {
   );
 }
 
+/** Pending, unexpired summon requests addressed to one member, newest first. */
+export function listPendingSummonRequests(guildId, userId, now = Date.now()) {
+  return getDb()
+    .prepare(
+      `SELECT * FROM teleport_summon_requests
+       WHERE guild_id = ? AND to_user_id = ? AND status = 'pending' AND expires_at > ?
+       ORDER BY created_at DESC`,
+    )
+    .all(String(guildId), String(userId), Number(now));
+}
+
 export function resolveSummonRequest(id, status, now = Date.now()) {
   getDb()
     .prepare("UPDATE teleport_summon_requests SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'")

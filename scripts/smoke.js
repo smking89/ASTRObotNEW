@@ -409,6 +409,7 @@ import {
 import { getMembership, revokeMembership } from '../src/db/repositories/memberships.js';
 import { issueLicense } from '../src/db/repositories/licenses.js';
 import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../src/services/license-service.js';
+import { testUnifiedActions } from './test-unified-actions.js';
 
 /**
  * Runtime smoke test with no gateway connection and an in-memory database.
@@ -7629,7 +7630,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v6') &&
+    footerHas(featureData.footer.text, 'v7') &&
       /QR broadcast/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
@@ -7639,6 +7640,15 @@ async function main() {
       /Team TP/i.test(featureText) &&
       /Dial-A-Ride/i.test(featureText),
     featureText.slice(0, 300),
+  );
+  ok(
+    'white-label card text matches real URL and reset controls, with no upload claims',
+    /white-label/i.test(featureText) &&
+      /favicon and wordmark URLs/i.test(featureText) &&
+      /reset-to-default/i.test(featureText) &&
+      /developer only/i.test(featureText) &&
+      !/asset library|uploads/i.test(featureText),
+    featureText.slice(-600),
   );
   const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
   const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
@@ -7659,7 +7669,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 6 && panelDefinitions.wiki.revision === 4,
+    panelDefinitions.features.revision === 7 && panelDefinitions.wiki.revision === 4,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -7742,6 +7752,8 @@ async function main() {
       payloadLimitIssues(adminPayload).length === 0,
     JSON.stringify({ fields: adminPayload?.embeds?.[0]?.data?.fields?.length, issues: payloadLimitIssues(adminPayload) }),
   );
+
+  await testUnifiedActions({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
 
   // --- analytics --------------------------------------------------------
   const tracker = await import('../src/services/analytics-tracker.js');

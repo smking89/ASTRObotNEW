@@ -27,7 +27,7 @@ function brandFields(branding) {
 export default {
   data: new SlashCommandBuilder()
     .setName('white-label')
-    .setDescription('Back up the database and rebrand AstroBot (superadmin only).')
+    .setDescription('Back up the database and rebrand AstroBot (developer only).')
     .setDMPermission(false)
     .addStringOption((option) =>
       option.setName('brand-name').setDescription('Display name shown across the bot.').setMaxLength(40),
@@ -74,7 +74,7 @@ export default {
             description:
               'Set any of the options below to update the brand. Colours accept a name (red orange, blurple, sky blue…) or a hex code like #e62127. Run /colors for all names. A database backup is created before the first change.',
             fields: brandFields(current),
-            footer: 'Superadmin · white-label',
+            footer: 'Developer · white-label',
             color: COLORS.brand,
           }),
         ],

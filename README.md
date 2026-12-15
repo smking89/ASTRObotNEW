@@ -409,8 +409,8 @@ Events**.
   and clan rank.
 - The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs, killfeed placeholders, Combat Lock, Teleports and Dial-A-Ride. `/features` lists every system, `/commands` lists each member's unlocked commands, and `/placeholders` lists every killfeed and game-feed token.
 - **Combat Lock** blocks kits, shop deliveries, teleports and Dial-A-Ride after PvP damage or kills. Configure duration, triggers, optional Raid Block and per-feature switches in `/config` → **Combat & Safety**.
-- **Teleports** share one layer between `/player-panel`, `/tp home` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots, Team TP, Team Summon with Accept/Decline prompts, warmup, cooldowns and Combat Lock. Configure in `/config` → **Teleports**.
-- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Configure vehicle roles, fuel, distance and cooldowns in `/config` → **Dial-A-Ride**.
+- **Teleports** share one layer between `/player-panel`, `/tp home slot:<n>` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots (matching role bonuses add together, up to 20), Team TP, Team Summon with Accept/Decline prompts, a **Pending Summons** panel that shows every pending request across pages, a real warmup delay that blocks a second teleport, cancels when the player moves more than 1.5 m, and rechecks Combat Lock, cooldowns and connection before moving, and shared cooldowns. Configure in `/config` → **Teleports**.
+- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Configure vehicle roles, default fuel, distance and cooldowns in `/config` → **Dial-A-Ride**. Use the **Vehicle Settings Panel** button for per-vehicle enable, fuel, rockets, rocket item, cooldown and reset controls; the Vehicles JSON field remains for advanced edits. Fuel applies only to vehicles that need Low Grade Fuel and rockets only to rocket-capable helis (Attack Heli and Scrap Transport Helicopter).
 - Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
 - Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel; they use the global killfeed channel.
 
@@ -498,10 +498,10 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
   `BOT_ENCRYPTION_KEY`; credentials are never exported by backups.
 - The manager keeps one WebRCON connection per enabled server, reconnects with backoff, and fans
   frames out to the parser.
-- The live `global-players-queue` and per-server `players-queue` lines are backed by SQLite. Every
-  `serverinfo` poll updates `server_live_stats`, and the five-second publisher reads the aggregate
-  from the database, ignores snapshots older than two minutes, and persists each channel message id
-  in `stats_channel_messages` so restarts edit the existing line instead of posting a duplicate.
+- The live `global-players-queue` and per-server `players-queue` channels are view-only. The bot
+  denies post permissions and updates only the channel name (for example `🌐0｜⏰0`) from SQLite
+  `server_live_stats`; it never posts stats messages. Old bot messages in those channels are
+  removed once per process, and automation alert targets refuse those channel ids.
 - Killfeed layout is a template with `{killer}`, `{victim}`, `{weapon}`, `{distance}`, `{grid}`,
   `{killer_clan}`, `{victim_clan}`, `{killer_id}`, `{victim_id}`, `{server}`, `{time}`. Clan tokens
   accept `{clan}`, `[clan]` and `[{clan}]`; empty clans never leave `[]`.

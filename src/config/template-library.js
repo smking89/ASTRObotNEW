@@ -62,6 +62,13 @@ const readOnlyCategory = (staff) => [
   ...staff.map((name) => ({ type: 'role', name, allow: VIEW_TALK, deny: '0' })),
 ];
 
+/** Player count and queue channels only change their name; nobody can post. */
+const POST_DENY = bits('SendMessages', 'SendMessagesInThreads', 'CreatePublicThreads', 'CreatePrivateThreads', 'AddReactions', 'AttachFiles', 'EmbedLinks');
+const viewOnlyChannelOverwrites = (staff = []) => [
+  { type: 'role', name: '@everyone', allow: READ, deny: POST_DENY },
+  ...staff.map((name) => ({ type: 'role', name, allow: READ, deny: POST_DENY })),
+];
+
 /** Hidden from players; every listed role can see and post. */
 const privateOverwrites = (roles) => [
   { type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') },
@@ -276,7 +283,7 @@ const standard = preset({
     text('server-information', 'information', 'Rates, map seeds and connect instructions.'),
     text('wipe-schedule', 'information', 'Map and blueprint reset schedule.'),
     text('link-account', 'information', 'Xbox/PSN gamertag verification.'),
-    text('players-queue', 'server-status', 'Live player population and queue tracking.'),
+    text('players-queue', 'server-status', 'Live player population and queue tracking.', viewOnlyChannelOverwrites(STANDARD_STAFF)),
     text('server-status', 'server-status', 'Real-time online/offline monitoring.'),
     text('general-chat', 'community', 'Main player chat.'),
     text('screenshots-and-clips', 'community', 'Media and gameplay clips.'),
@@ -327,7 +334,7 @@ const professional = preset({
     text('server-information', 'information'),
     text('wipe-information', 'information', 'Wipe schedule, safe hours and blueprints.'),
     text('link-account', 'information'),
-    text('players-queue', 'server-status'),
+    text('players-queue', 'server-status', undefined, viewOnlyChannelOverwrites([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager'])),
     text('server-status', 'server-status'),
     text('server-statistics', 'server-status', 'Daily population analytics.'),
     text('general-chat', 'community'),
@@ -391,10 +398,10 @@ const network = preset({
     text('network-rules', 'network-information'),
     text('network-information', 'network-information'),
     text('link-account', 'network-information'),
-    text('network-players-queue', 'network-status', 'Total population across the whole cluster.'),
+    text('network-players-queue', 'network-status', 'Total population across the whole cluster.', viewOnlyChannelOverwrites(networkStaff)),
     text('global-killfeed', 'network-status', 'Combined killfeed from every connected server, updated every 5 seconds.'),
     text('network-statistics', 'network-status', 'Global activity comparison.'),
-    text('players-queue', 'server-01', 'Server-specific connections and queue.'),
+    text('players-queue', 'server-01', 'Server-specific connections and queue.', viewOnlyChannelOverwrites(networkStaff)),
     text('raid-alerts', 'server-01', 'Local structure damage warnings.'),
     text('server-chat', 'server-01', 'Isolated local chat.'),
     text('leaderboard', 'server-01', 'Specific player standings.'),

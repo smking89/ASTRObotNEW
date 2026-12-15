@@ -34,6 +34,7 @@ import {
   normalizeDialARideConfig,
   normalizeQuickChatReply,
 } from '../config/dial-a-ride.js';
+import { homeSlotLimit } from './home-slots.js';
 import { buildEntitySpawnCommand } from '../config/entities.js';
 import { buildItemCommand } from './rust-items.js';
 import { buildTeleportCommand } from './zones/portal-domes.js';
@@ -46,6 +47,12 @@ const log = createLogger('actions');
 
 export const CHAT_CLAIM_GAP_MS = 10_000;
 const chatClaims = new Map();
+const activeWarmups = new Set();
+const MOVE_TOLERANCE = 1.5;
+
+function poseMoved(first, second) {
+  return ['x', 'y', 'z'].some((axis) => Math.abs(Number(second?.[axis]) - Number(first?.[axis])) > MOVE_TOLERANCE);
+}
 
 const round = (value) => Math.round(Number(value) * 100) / 100;
 
@@ -475,7 +482,10 @@ export async function executeTeleport({
   member = null,
   client = null,
   now = Date.now(),
+  sleep = null,
 }) {
+  const waitForWarmup =
+    typeof sleep === 'function' ? sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const settings = getGuildSettings(guildId);
   const cfg = settings.teleports ?? {};
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
@@ -530,13 +540,14 @@ export async function executeTeleport({
 
   const cooldownMs = teleportCooldownMs(settings, action);
   const cdKey = teleportCooldownKey(action);
+  const cooldownLabel = action === 'home' ? 'TP Home' : action === 'team-tp' ? 'Team TP' : 'Team Summon';
   const cooling = cooldownBlocked({
     guildId,
     userId: actorId,
     key: cdKey,
     ms: cooldownMs,
     now,
-    label: action === 'home' ? 'TP Home' : action === 'team-tp' ? 'Team TP' : 'Team Summon',
+    label: cooldownLabel,
   });
   if (cooling) return cooling;
 
@@ -548,15 +559,32 @@ export async function executeTeleport({
   let movedGamertag = actorGamertag;
 
   if (action === 'home') {
-    const home = getHome(guildId, actorId, slot);
+    const slotProvided = slot !== null && slot !== undefined && slot !== '';
+    const slotNumber = slotProvided ? Math.max(1, Math.trunc(Number(slot) || 1)) : null;
+    const memberObj = await resolveMember({ guildId, userId: actorId, client, member });
+    const limit = homeSlotLimit(settings, memberObj);
+    if (slotNumber !== null && slotNumber > limit) {
+      return {
+        ok: false,
+        reason: 'slot-limit',
+        message: `Your role allows ${limit} home slot${limit === 1 ? '' : 's'}. Pick a slot up to ${limit}.`,
+      };
+    }
+    const home = slotNumber === null ? getHome(guildId, actorId) : getHome(guildId, actorId, slotNumber);
+    if (home && Number(home.slot) > limit) {
+      return {
+        ok: false,
+        reason: 'slot-limit',
+        message: `Your role allows ${limit} home slot${limit === 1 ? '' : 's'}. Pick a slot up to ${limit}.`,
+      };
+    }
     if (!home) {
       return {
         ok: false,
         reason: 'no-home',
-        message:
-          slot !== null && slot !== undefined && slot !== ''
-            ? `You have no home saved in slot ${Math.max(1, Math.trunc(Number(slot) || 1))}. Press **Gather POS** there first.`
-            : 'You have no home yet. Press **Gather POS** while standing at your home.',
+        message: slotNumber === null
+          ? 'You have no home yet. Press **Gather POS** while standing at your home.'
+          : `You have no home saved in slot ${slotNumber}. Press **Gather POS** there first.`,
       };
     }
     destination = { x: Number(home.x), y: Number(home.y), z: Number(home.z) };
@@ -586,12 +614,80 @@ export async function executeTeleport({
   }
 
   const warmupSeconds = Math.max(0, Number(cfg.warmupSeconds) || 0);
+  let effectiveNow = Number(now);
   if (warmupSeconds > 0) {
-    await sendGameSay(
-      conn,
-      `Teleporting ${movedGamertag} in ${warmupSeconds}s. Stay still.`,
-      { global: true },
-    );
+    const movedUserId = action === 'team-summon' && targetUserId ? String(targetUserId) : actorId;
+    const warmupKey = `${guildId}:${movedUserId}`;
+    if (activeWarmups.has(warmupKey)) {
+      return { ok: false, reason: 'warmup', message: 'A teleport is already warming up. Wait for it to finish.' };
+    }
+    activeWarmups.add(warmupKey);
+    try {
+      let startPose = null;
+      try {
+        startPose = await livePosition({
+          guildId,
+          connection: conn,
+          gamertag: movedGamertag,
+          userId: movedUserId,
+        });
+      } catch {
+        // Movement checks need a live server position. Skip only that check when printpos is unavailable.
+      }
+      await sendGameSay(
+        conn,
+        `Teleporting ${movedGamertag} in ${warmupSeconds}s. Stay still.`,
+        { global: true },
+      );
+      await waitForWarmup(warmupSeconds * 1000);
+      effectiveNow += warmupSeconds * 1000;
+      const relocked = combatBlocked({ guildId, userId: actorId, feature: 'teleports', settings, now: effectiveNow });
+      if (relocked) {
+        return { ...relocked, reason: 'combat-lock-warmup', message: `Teleport cancelled: ${relocked.message}` };
+      }
+      if (action === 'team-summon' && targetUserId) {
+        const targetRelocked = combatBlocked({
+          guildId,
+          userId: String(targetUserId),
+          feature: 'teleports',
+          settings,
+          now: effectiveNow,
+        });
+        if (targetRelocked) {
+          return { ...targetRelocked, reason: 'combat-lock-warmup', message: `Teleport cancelled: ${targetRelocked.message}` };
+        }
+      }
+      const recooling = cooldownBlocked({
+        guildId,
+        userId: actorId,
+        key: cdKey,
+        ms: cooldownMs,
+        now: effectiveNow,
+        label: cooldownLabel,
+      });
+      if (recooling) return recooling;
+      if (!conn?.connected && typeof conn?.request !== 'function') {
+        return { ok: false, reason: 'offline', message: 'The Rust server is not connected right now.' };
+      }
+      if (startPose) {
+        let endPose = null;
+        try {
+          endPose = await livePosition({
+            guildId,
+            connection: conn,
+            gamertag: movedGamertag,
+            userId: movedUserId,
+          });
+        } catch {
+          // Treat a failed second read as unknown, not as movement.
+        }
+        if (endPose && poseMoved(startPose, endPose)) {
+          return { ok: false, reason: 'moved', message: 'Teleport cancelled: the player moved. Stay still during the warmup.' };
+        }
+      }
+    } finally {
+      activeWarmups.delete(warmupKey);
+    }
   }
 
   const command = buildTeleportCommand({ gamertag: movedGamertag, ...destination });
@@ -605,7 +701,7 @@ export async function executeTeleport({
     return { ok: false, reason: 'refused', message: `The server refused the teleport: ${reply}` };
   }
 
-  startCooldown({ guildId, userId: actorId, key: cdKey, ms: cooldownMs, now });
+  startCooldown({ guildId, userId: actorId, key: cdKey, ms: cooldownMs, now: effectiveNow });
 
   const label = action === 'home' ? 'home' : action === 'team-tp' ? 'to your teammate' : 'to your position';
   return {
@@ -701,6 +797,7 @@ export async function acceptTeamSummonRequest({
   connection = null,
   client = null,
   now = Date.now(),
+  sleep = null,
 }) {
   const request = getSummonRequest(requestId);
   if (!request) return { ok: false, reason: 'missing', message: 'That summon request no longer exists.' };
@@ -724,6 +821,7 @@ export async function acceptTeamSummonRequest({
     client,
     source: 'discord',
     now,
+    sleep,
   });
   if (result.ok) resolveSummonRequest(request.id, 'accepted', now);
   return result;
@@ -864,8 +962,13 @@ export async function executeDialARide({
   }
 
   const grants = [];
-  if (vehicle.needsFuel !== false && cfg.fuelAmount > 0) {
-    grants.push({ shortname: 'lowgradefuel', quantity: cfg.fuelAmount });
+  const fuelAmount = Math.max(0, Number(vehicle.fuelAmount ?? cfg.fuelAmount) || 0);
+  if (vehicle.needsFuel && vehicle.giveFuel !== false && fuelAmount > 0) {
+    grants.push({ shortname: 'lowgradefuel', quantity: fuelAmount });
+  }
+  const rocketAmount = Math.max(0, Math.trunc(Number(vehicle.rocketAmount) || 0));
+  if (vehicle.canUseRockets && vehicle.giveRockets && vehicle.rocketItem && rocketAmount > 0) {
+    grants.push({ shortname: String(vehicle.rocketItem), quantity: rocketAmount });
   }
   for (const item of vehicle.items ?? []) {
     const quantity = Math.max(0, Math.trunc(Number(item?.quantity ?? 0)));
@@ -905,6 +1008,7 @@ export async function executeDialARide({
     shortname: vehicle.shortname,
     position: spawnPosition,
     spawnCommand,
+    grants,
     grantCommands,
     grantFailures,
     message: `🚗 **${vehicle.name}** spawned south of you (${round(spawnPosition.x)}, ${round(spawnPosition.y)}, ${round(spawnPosition.z)})${grantText}.${failureText}`,

@@ -14,11 +14,19 @@ Run these in order with at least one player online. Tick each box and note the r
 - [ ] `/player-panel` → **Gather POS (Set Home)**: the reply shows a home point with the +0.75 Y offset.
 - [ ] Press **TP Home**: the player moves to that point; press it again and the remaining cooldown shows.
 - [ ] Set `maxHomeSlots` above 1 and give a role extra slots in `/config` → **Teleports**; the **Home Slot** button cycles slots and saves each one.
+- [ ] `/tp home slot:2` opens slot 2; the **Home Slot** button cycles every allowed slot and each slot saves its own point.
+- [ ] Press **Gather POS** on slot 2: the reply shows slot 2, the point and the +0.75 Y offset.
+- [ ] Set Warmup to 3 seconds in `/config` → **Teleports**, then press **TP Home**: the game says the player moves in 3 seconds, waits, then moves. Move during the wait and confirm the teleport cancels; press TP Home twice and confirm the second press is blocked.
 - [ ] `/player-panel`: pick a linked online teammate, then **TP to Teammate**; the player moves to the teammate.
-- [ ] Press **Summon Teammate**: the teammate gets an Accept/Decline prompt and the prompt timeout matches `summonPromptSeconds`.
+- [ ] Press **Summon Teammate**: the teammate gets an Accept/Decline prompt and the same request shows **Accept** and **Decline** buttons on their `/player-panel`.
+- [ ] Press **Pending Summons** on `/player-panel` after several requests: every pending request shows across the pages; Accept or Decline works for each.
+- [ ] Press **Accept** on the summoned teammate's `/player-panel`: the teammate moves to the sender.
 - [ ] With two linked players in a team online, damage one in PvP and immediately press **TP Home** in Discord and type `!home` in game: both show the same Combat Lock timer.
 - [ ] While Combat Locked, buy a shop item on Discord: the purchase is refused before any coins are taken.
 - [ ] `/config` → **Dial-A-Ride** and `/claim`: choose a vehicle and press **Summon Vehicle**; the vehicle spawns south of the player with fuel and gear.
+- [ ] Press **Vehicle Settings Panel** on `/config` → **Dial-A-Ride**: pick Attack Heli, toggle fuel off and set rockets, then summon it: settings match the panel.
+- [ ] Check both stats channels (`#players-queue` and `#global-players-queue`): they are view-only, have no bot posts, and only the channel name updates with player counts.
+- [ ] Set `giveRockets:true` on Scrap Heli, then summon it: HV rockets are granted. Horse, Bicycle and Trike never get fuel or rockets even when those switches are true.
 - [ ] In game, send `[QC] Let's go!`: game chat lists the Quick Chat keys and waits 15 seconds.
 - [ ] Reply `Follow Me` within 15 seconds: an Attack Heli spawns south of the player with Low Grade Fuel and HV rockets.
 

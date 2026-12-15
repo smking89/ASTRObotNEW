@@ -3,6 +3,11 @@
  *
  * The phrase is the Rust Console Quick Chat wheel line a player sends after
  * `[QC] Let's go!`. The shortname is the `entity.spawn` name.
+ *
+ * Capabilities (`needsFuel`, `canUseRockets`) come from the vehicle itself.
+ * Admin switches (`giveFuel`, `giveRockets`) only work when the vehicle has
+ * that capability, so fuel never appears on a bicycle and rockets never appear
+ * on a vehicle that cannot fire them.
  */
 export const DIAL_A_RIDE_VEHICLES = Object.freeze([
   {
@@ -12,6 +17,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'Yes',
     category: 'rider',
     needsFuel: false,
+    canUseRockets: false,
+    giveFuel: false,
     cooldownSeconds: 120,
     roleIds: [],
     items: [
@@ -27,6 +34,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'Goodbye',
     category: 'driver',
     needsFuel: true,
+    canUseRockets: false,
+    giveFuel: true,
     cooldownSeconds: 120,
     roleIds: [],
     items: [],
@@ -38,6 +47,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'No',
     category: 'pilot',
     needsFuel: true,
+    canUseRockets: false,
+    giveFuel: true,
     cooldownSeconds: 120,
     roleIds: [],
     items: [],
@@ -49,6 +60,11 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'OK',
     category: 'pilot',
     needsFuel: true,
+    canUseRockets: true,
+    giveFuel: true,
+    giveRockets: false,
+    rocketItem: 'ammo.rocket.hv',
+    rocketAmount: 8,
     cooldownSeconds: 180,
     roleIds: [],
     items: [],
@@ -60,6 +76,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'Hello',
     category: 'driver',
     needsFuel: true,
+    canUseRockets: false,
+    giveFuel: true,
     cooldownSeconds: 180,
     roleIds: [],
     items: [{ shortname: 'vehicle.1mod.engine', quantity: 1 }],
@@ -71,6 +89,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'Thank You',
     category: 'driver',
     needsFuel: false,
+    canUseRockets: false,
+    giveFuel: false,
     cooldownSeconds: 60,
     roleIds: [],
     items: [],
@@ -82,6 +102,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'No Problem',
     category: 'driver',
     needsFuel: false,
+    canUseRockets: false,
+    giveFuel: false,
     cooldownSeconds: 60,
     roleIds: [],
     items: [],
@@ -93,6 +115,8 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: "I'm Sorry",
     category: 'driver',
     needsFuel: true,
+    canUseRockets: false,
+    giveFuel: true,
     cooldownSeconds: 90,
     roleIds: [],
     items: [],
@@ -104,9 +128,14 @@ export const DIAL_A_RIDE_VEHICLES = Object.freeze([
     quickChat: 'Follow Me',
     category: 'pilot',
     needsFuel: true,
+    canUseRockets: true,
+    giveFuel: true,
+    giveRockets: true,
+    rocketItem: 'ammo.rocket.hv',
+    rocketAmount: 8,
     cooldownSeconds: 300,
     roleIds: [],
-    items: [{ shortname: 'ammo.rocket.hv', quantity: 8 }],
+    items: [],
   },
 ]);
 
@@ -119,6 +148,8 @@ export const DIAL_A_RIDE_ALIASES = Object.freeze({
   scrapheli: 'scrap',
   'scrap heli': 'scrap',
   'scrap transport helicopter': 'scrap',
+  'transport heli': 'scrap',
+  'transport helicopter': 'scrap',
   modular: 'modular',
   modularcar: 'modular',
   'modular car': 'modular',
@@ -143,9 +174,22 @@ export const DIAL_A_RIDE_CATEGORY_LISTS = Object.freeze({
 });
 
 const toNumber = (value, fallback) => {
+  if (value === null || value === undefined || value === '') return fallback;
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
 };
+
+const toBoolean = (value, fallback) => {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+  }
+  return Boolean(value);
+};
+
+const isRocketItem = (item) => /^ammo\.rocket\./i.test(String(item?.shortname ?? ''));
 
 /** Merges guild overrides over the vehicle defaults. */
 export function normalizeDialARideConfig(settings) {
@@ -153,10 +197,27 @@ export function normalizeDialARideConfig(settings) {
   const defaults = DIAL_A_RIDE_VEHICLES;
   const defaultById = new Map(defaults.map((vehicle) => [vehicle.id, vehicle]));
   const rawVehicles = Array.isArray(raw.vehicles) && raw.vehicles.length > 0 ? raw.vehicles : defaults;
+  const defaultFuelAmount = Math.max(0, toNumber(raw.fuelAmount, 100));
   const vehicles = rawVehicles
     .map((vehicle) => {
       const id = DIAL_A_RIDE_ALIASES[String(vehicle?.id ?? '').toLowerCase()] ?? String(vehicle?.id ?? '').toLowerCase();
       const base = defaultById.get(id) ?? {};
+      const needsFuel = base.id ? Boolean(base.needsFuel) : Boolean(vehicle?.needsFuel);
+      const canUseRockets = base.id ? Boolean(base.canUseRockets) : Boolean(vehicle?.canUseRockets);
+      const rawItems = Array.isArray(vehicle?.items) ? vehicle.items : base.items ?? [];
+      const rocketItems = rawItems.filter(isRocketItem);
+      const items = rawItems.filter((item) => !isRocketItem(item));
+      const legacyRocketQuantity = Math.max(0, Math.trunc(toNumber(rocketItems[0]?.quantity, 0)));
+      const giveFuel = needsFuel ? toBoolean(vehicle?.giveFuel, base.giveFuel ?? true) : false;
+      const fuelAmount = needsFuel ? Math.max(0, toNumber(vehicle?.fuelAmount, defaultFuelAmount)) : 0;
+      const rocketItem = canUseRockets ? String(vehicle?.rocketItem ?? base.rocketItem ?? 'ammo.rocket.hv') : null;
+      const rocketAmount = canUseRockets
+        ? Math.max(0, Math.trunc(toNumber(vehicle?.rocketAmount, base.rocketAmount ?? legacyRocketQuantity ?? 8)))
+        : 0;
+      const defaultGiveRockets = base.id
+        ? Boolean(base.giveRockets)
+        : legacyRocketQuantity > 0 || toNumber(vehicle?.rocketAmount, 0) > 0;
+      const giveRockets = canUseRockets ? toBoolean(vehicle?.giveRockets, defaultGiveRockets) : false;
       return {
         ...base,
         ...vehicle,
@@ -166,10 +227,16 @@ export function normalizeDialARideConfig(settings) {
         quickChat: String(vehicle?.quickChat ?? base.quickChat ?? ''),
         category: String(vehicle?.category ?? base.category ?? 'driver').toLowerCase(),
         enabled: vehicle?.enabled !== false,
-        needsFuel: vehicle?.needsFuel ?? base.needsFuel ?? true,
+        needsFuel,
+        canUseRockets,
+        giveFuel,
+        fuelAmount,
+        giveRockets,
+        rocketItem,
+        rocketAmount,
         cooldownSeconds: Math.max(0, toNumber(vehicle?.cooldownSeconds, base.cooldownSeconds ?? 120)),
         roleIds: Array.isArray(vehicle?.roleIds) ? vehicle.roleIds.map(String) : base.roleIds ?? [],
-        items: Array.isArray(vehicle?.items) ? vehicle.items : base.items ?? [],
+        items,
       };
     })
     .filter((vehicle) => vehicle.id && vehicle.shortname);
@@ -179,7 +246,7 @@ export function normalizeDialARideConfig(settings) {
     quickChatTrigger: String(raw.quickChatTrigger ?? "Let's go!"),
     sessionSeconds: Math.max(1, toNumber(raw.sessionSeconds, 15)),
     cooldownSeconds: Math.max(0, toNumber(raw.cooldownSeconds, 120)),
-    fuelAmount: Math.max(0, toNumber(raw.fuelAmount, 100)),
+    fuelAmount: defaultFuelAmount,
     spawnDistance: Math.max(0, toNumber(raw.spawnDistance, 4)),
     ridersList: Array.isArray(raw.ridersList) ? raw.ridersList.map(String) : [],
     pilotsList: Array.isArray(raw.pilotsList) ? raw.pilotsList.map(String) : [],

@@ -8,17 +8,13 @@ import { findBooth, moveBoxBoothHere, placeReturnBoxHere, setBoothDestination } 
 import { buildTeleportCommand, setDomeDestination } from './zones/portal-domes.js';
 import { positionForUser, serverPrintPos } from './player-pose.js';
 import { executeTeleport } from './action-engine.js';
+import { assertHomeSlotAllowed, homeSlotLimit } from './home-slots.js';
+
+export { homeSlotLimit };
 
 const log = createLogger('tp');
 
 /** Shared work for /tp home and /tp booth, used by the commands and buttons. */
-
-function memberHasRole(member, roleId) {
-  if (!member || !roleId) return false;
-  const cache = member.roles?.cache;
-  if (cache?.has) return cache.has(String(roleId));
-  return Array.isArray(member.roles) && member.roles.includes(String(roleId));
-}
 
 async function resolveMember({ guildId, userId, client = null, member = null }) {
   if (member) return member;
@@ -32,20 +28,6 @@ async function resolveMember({ guildId, userId, client = null, member = null }) 
   } catch {
     return null;
   }
-}
-
-/** Base home slots plus the largest extra-slot role bonus the member has. */
-export function homeSlotLimit(settings, member = null) {
-  const cfg = settings?.teleports ?? {};
-  const base = Math.max(1, Math.trunc(Number(cfg.maxHomeSlots) || 1));
-  const entries = Array.isArray(cfg.homeSlotsByRole) ? cfg.homeSlotsByRole : [];
-  let extra = 0;
-  for (const entry of entries) {
-    const roleId = entry?.roleId ?? entry?.role;
-    const slots = Math.max(0, Math.trunc(Number(entry?.slots ?? entry?.extraSlots) || 0));
-    if (slots > extra && memberHasRole(member, roleId)) extra = slots;
-  }
-  return Math.min(20, base + extra);
 }
 
 async function sendTeleport({ guildId, userId, connection, position }) {
@@ -82,13 +64,7 @@ export async function saveHomeHere({
   }
   const settings = getGuildSettings(guildId);
   const memberObj = await resolveMember({ guildId, userId, client, member });
-  const limit = homeSlotLimit(settings, memberObj);
-  const slotNumber = Math.max(1, Math.trunc(Number(slot) || 1));
-  if (slotNumber > limit) {
-    throw new ValidationError(
-      `Your role allows ${limit} home slot${limit === 1 ? '' : 's'}. Pick a slot up to ${limit}.`,
-    );
-  }
+  const slotNumber = assertHomeSlotAllowed(settings, memberObj, slot);
   const printed = await serverPrintPos({ connection, gamertag: link.gamertag });
   if (!printed) {
     throw new ValidationError('The server did not report your position. Stand still for a moment and try again.');
@@ -98,7 +74,7 @@ export async function saveHomeHere({
   return { position, gamertag: link.gamertag, source: 'server.printpos', slot: slotNumber };
 }
 
-export async function teleportHome({ guildId, userId, connection, client = null, member = null, slot = null }) {
+export async function teleportHome({ guildId, userId, connection, client = null, member = null, slot = null, now = Date.now(), sleep = null }) {
   const result = await executeTeleport({
     guildId,
     userId,
@@ -108,6 +84,8 @@ export async function teleportHome({ guildId, userId, connection, client = null,
     client,
     member,
     source: 'discord',
+    now,
+    sleep,
   });
   if (!result.ok) throw new ValidationError(result.message);
   return result;

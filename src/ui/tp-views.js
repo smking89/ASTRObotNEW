@@ -19,15 +19,43 @@ function lastEntryText(entry) {
 }
 
 /** Shared panels for /tp home and /tp booth, so buttons can redraw them. */
-export function homeView({ home = null, notice = null } = {}) {
+export function homeView({ home = null, homes = null, notice = null, slot = 1, slotLimit = 1 } = {}) {
+  const slotNumber = Math.max(1, Math.trunc(Number(slot) || 1));
+  const limit = Math.max(1, Math.trunc(Number(slotLimit) || 1));
   const lines = [];
   if (notice) lines.push(notice);
   lines.push(
     home
-      ? `Home: **(${number(home.x)}, ${number(home.y)}, ${number(home.z)})**\nSaved <t:${Math.floor(Number(home.updated_at) / 1000)}:R>`
-      : 'No home saved yet.',
+      ? `Home · slot **${slotNumber}/${limit}**: **(${number(home.x)}, ${number(home.y)}, ${number(home.z)})**\nSaved <t:${Math.floor(Number(home.updated_at) / 1000)}:R>`
+      : `No home saved yet in slot **${slotNumber}/${limit}**.`,
   );
+  if (Array.isArray(homes) && homes.length > 0) {
+    lines.push(
+      `Saved slots: ${homes
+        .map((entry) => `${Number(entry.slot) === slotNumber ? '▶ ' : ''}${entry.slot}`)
+        .join(' · ')}`,
+    );
+  }
   lines.push('Stand where you want your home and press **Gather POS**. The bot reads your live position from the server.');
+
+  const controls = [
+    button({
+      id: customId('tp', 'home-save', String(slotNumber)),
+      label: 'Gather POS',
+      emoji: icon('map'),
+      style: ButtonStyle.Primary,
+    }),
+    button({ id: customId('tp', 'home-go', String(slotNumber)), label: 'Go home', emoji: icon('play'), disabled: !home }),
+  ];
+  if (limit > 1) {
+    controls.push(
+      button({
+        id: customId('tp', 'home-slot', String(slotNumber)),
+        label: `Home Slot ${slotNumber}/${limit}`,
+        emoji: icon('map'),
+      }),
+    );
+  }
 
   return {
     embeds: [
@@ -37,12 +65,7 @@ export function homeView({ home = null, notice = null } = {}) {
         color: COLORS.brand,
       }),
     ],
-    components: [
-      row(
-        button({ id: customId('tp', 'home-save'), label: 'Gather POS', emoji: icon('map'), style: ButtonStyle.Primary }),
-        button({ id: customId('tp', 'home-go'), label: 'Go home', emoji: icon('play'), disabled: !home }),
-      ),
-    ],
+    components: [row(...controls)],
   };
 }
 

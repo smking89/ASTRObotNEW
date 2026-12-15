@@ -8,6 +8,7 @@ import {
 } from '../services/ucord-automations.js';
 import { customId, modal } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
+import { isStatsChannel } from '../services/stats-channels.js';
 
 /** Staff panel controls for one automation rule. */
 export default {
@@ -80,6 +81,9 @@ export default {
       if (!/^\d{17,20}$/.test(id)) throw new ValidationError('Pick a channel from the dropdown.');
       const channel = await ctx.guild.channels.fetch(id).catch(() => null);
       if (!channel) throw new ValidationError('That channel no longer exists.');
+      if (isStatsChannel(channel)) {
+        throw new ValidationError('Player count and queue channels are view only. Pick a different alert channel.');
+      }
 
       patchGuildSetting(ctx.guildId, `ucord.automations.${rule.id}.channelId`, id, { actorId: ctx.userId });
       return ctx.panel('automations', { notice: `${rule.label} now posts in <#${id}>.` });
@@ -94,6 +98,9 @@ export default {
       const resolved = await resolveAutomationChannel({ client: ctx.client, guildId: ctx.guildId, ruleId: rule.id });
       if (!resolved.channel) {
         throw new ValidationError(`Pick a channel for ${rule.label} first. A rule with no channel cannot post.`);
+      }
+      if (isStatsChannel(resolved.channel)) {
+        throw new ValidationError('Player count and queue channels are view only. Pick a different alert channel.');
       }
 
       // A test sends one embed and writes nothing: no event row, no dedupe

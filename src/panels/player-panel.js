@@ -1,6 +1,8 @@
 import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { listHomes } from '../db/repositories/homes.js';
+import { getLink } from '../db/repositories/links.js';
+import { listPendingSummonRequests } from '../db/repositories/unified-actions.js';
 import { runtime } from '../core/runtime.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -22,8 +24,8 @@ export default {
   id: 'player-panel',
   async render({ ctx, params }) {
     const settings = getGuildSettings(ctx.guildId);
-    const homes = listHomes(ctx.guildId, ctx.userId);
     const slotLimit = homeSlotLimit(settings, ctx.member);
+    const homes = listHomes(ctx.guildId, ctx.userId).filter((entry) => Number(entry.slot) <= slotLimit);
     const requestedSlot = Math.trunc(Number(params.homeSlot) || 0);
     const selectedSlot = requestedSlot >= 1 && requestedSlot <= slotLimit ? requestedSlot : Number(homes[0]?.slot ?? 1);
     const home = homes.find((entry) => Number(entry.slot) === selectedSlot) ?? null;
@@ -45,6 +47,11 @@ export default {
     const selected = teammates.find((entry) => entry.userId === requestedId) ?? teammates[0] ?? null;
     const teleports = settings.teleports ?? {};
     const combat = settings.combat ?? {};
+    const pendingAll = listPendingSummonRequests(ctx.guildId, ctx.userId);
+    const pendingRequests = pendingAll.map((request) => ({
+      ...request,
+      fromGamertag: getLink(ctx.guildId, request.from_user_id)?.gamertag ?? 'Teammate',
+    }));
 
     const embed = buildEmbed({
       title: '📍 Teleports',
@@ -84,6 +91,22 @@ export default {
             1024,
           ),
         },
+        ...(pendingAll.length > 0
+          ? [
+              {
+                name: `Pending summons · ${pendingAll.length}`,
+                value: truncate(
+                  `${pendingRequests
+                    .map(
+                      (request, index) =>
+                        `${index + 1}. **${request.fromGamertag}** asks you to teleport to them · expires <t:${Math.floor(Number(request.expires_at) / 1000)}:R>`,
+                    )
+                    .join('\n')}${pendingAll.length > 2 ? `\nUse **Pending Summons (${pendingAll.length})** to answer every request.` : ''}`,
+                  1024,
+                ),
+              },
+            ]
+          : []),
         {
           name: 'Selected teammate',
           value: selected ? `**${selected.gamertag}**` : 'Pick a teammate from the dropdown below.',
@@ -155,23 +178,44 @@ export default {
       ),
     );
 
-    controls.push(
-      row(
+    if (pendingRequests.length > 0) {
+      const pendingButtons = pendingRequests.slice(0, 2).flatMap((request, index) => [
         button({
-          id: customId('ppanel', 'open-claim'),
-          label: 'Claim Kits & Rides',
-          emoji: icon('kit'),
+          id: customId('summons', 'accept', request.id, '1'),
+          label: `Accept ${index + 1}`,
+          emoji: icon('check'),
           style: ButtonStyle.Success,
         }),
         button({
-          id: customId('nav', 'refresh', 'player-panel'),
-          label: 'Refresh',
-          emoji: icon('refresh'),
+          id: customId('summons', 'decline', request.id, '1'),
+          label: `Decline ${index + 1}`,
+          emoji: icon('close'),
+          style: ButtonStyle.Danger,
         }),
-      ),
-    );
+      ]);
+      controls.push(row(...pendingButtons));
+    }
 
-    controls.push(navRow({ backPanel: 'player-panel', showRefresh: false }));
+    controls.push(
+      navRow({
+        backPanel: 'player-panel',
+        extra: [
+          button({
+            id: customId('ppanel', 'summons'),
+            label: `Pending Summons (${pendingAll.length})`,
+            emoji: icon('mail'),
+            style: ButtonStyle.Primary,
+            disabled: pendingAll.length === 0,
+          }),
+          button({
+            id: customId('ppanel', 'open-claim'),
+            label: 'Claim Kits & Rides',
+            emoji: icon('kit'),
+            style: ButtonStyle.Success,
+          }),
+        ],
+      }),
+    );
 
     return { embeds: [embed], components: controls };
   },

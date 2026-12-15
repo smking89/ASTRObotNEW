@@ -3,7 +3,8 @@ import { ACCESS, hasAccess } from '../core/permissions.js';
 import { PermissionError, ValidationError } from '../core/errors.js';
 import { colourWordFor } from '../config/colour-words.js';
 import { runtime } from '../core/runtime.js';
-import { getHome } from '../db/repositories/homes.js';
+import { getGuildSettings } from '../db/repositories/guilds.js';
+import { getHome, listHomes } from '../db/repositories/homes.js';
 import {
   boothMessages,
   findBooth,
@@ -17,6 +18,7 @@ import {
 import { domeMessages, findDome, setDomeMessages } from '../services/zones/portal-domes.js';
 import { customId, modal } from '../ui/components.js';
 import {
+  homeSlotLimit,
   saveBoothDestinationHere,
   saveBoothOriginHere,
   saveBoothReturnBoxHere,
@@ -35,19 +37,59 @@ export default {
     const [action, boothName] = ctx.args;
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
 
-    if (action === 'home-save') {
-      const { position, gamertag, source } = await saveHomeHere({ guildId: ctx.guildId, userId: ctx.userId, connection });
-      return ctx.update(
-        homeView({
-          home: getHome(ctx.guildId, ctx.userId),
-          notice: `Home saved for **${gamertag}** at (${position.x}, ${position.y}, ${position.z}) · position from **${source}**.`,
-        }),
-      );
-    }
+    if (action === 'home-save' || action === 'home-go' || action === 'home-slot') {
+      const settings = getGuildSettings(ctx.guildId);
+      const limit = homeSlotLimit(settings, ctx.member);
+      const requested = Math.max(1, Math.trunc(Number(boothName) || 1));
+      const current = requested > limit ? 1 : requested;
+      const view = (selected, notice = null) => {
+        const slot = Math.max(1, Math.trunc(Number(selected) || 1));
+        const homes = listHomes(ctx.guildId, ctx.userId).filter((entry) => Number(entry.slot) <= limit);
+        return homeView({
+          home: getHome(ctx.guildId, ctx.userId, slot),
+          homes,
+          slot,
+          slotLimit: limit,
+          ...(notice ? { notice } : {}),
+        });
+      };
 
-    if (action === 'home-go') {
-      const result = await teleportHome({ guildId: ctx.guildId, userId: ctx.userId, connection });
-      return ctx.update(homeView({ home: getHome(ctx.guildId, ctx.userId), notice: `Teleported **${result.gamertag}** home.` }));
+      if (action === 'home-slot') {
+        const next = current >= limit ? 1 : current + 1;
+        return ctx.update(view(next));
+      }
+
+      await ctx.deferUpdate();
+      try {
+        if (action === 'home-save') {
+          const { position, gamertag, source } = await saveHomeHere({
+            guildId: ctx.guildId,
+            userId: ctx.userId,
+            connection,
+            slot: current,
+            member: ctx.member,
+            client: ctx.client,
+          });
+          return ctx.edit(
+            view(
+              current,
+              `Home slot ${current} saved for **${gamertag}** at (${position.x}, ${position.y}, ${position.z}) · position from **${source}** · +0.75 Y offset.`,
+            ),
+          );
+        }
+
+        const result = await teleportHome({
+          guildId: ctx.guildId,
+          userId: ctx.userId,
+          connection,
+          slot: current,
+          member: ctx.member,
+          client: ctx.client,
+        });
+        return ctx.edit(view(current, `Teleported **${result.gamertag}** to home slot ${current}.`));
+      } catch (error) {
+        return ctx.edit(view(current, `⚠️ ${error.message}`));
+      }
     }
 
     if (action === 'booth-save' || action === 'booth-go') {

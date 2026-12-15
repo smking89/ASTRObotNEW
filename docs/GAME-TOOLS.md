@@ -8,18 +8,33 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 - **Combat Lock** starts from PvP damage or a PvP kill. Both linked players get the same lock
   timer. Optional Raid Block also locks the attacker and structure owner on raid damage.
   Set the duration, triggers and independent switches in `/config` → **Combat & Safety**.
-- **Teleports**: `/player-panel` saves Gather POS from `server.printpos`, adds +0.75 Y and
-  stores it in the selected home slot. Role entries in `teleports.homeSlotsByRole` add extra
-  slots on top of `teleports.maxHomeSlots`. TP Home, Team TP and Team Summon share cooldowns,
-  access mode and Combat Lock with in-game triggers. Configure in `/config` → **Teleports**.
-- **Team Summon** sends an Accept/Decline prompt to the teammate. The prompt expires after
-  `teleports.summonPromptSeconds`; only the summoned teammate can answer.
+- **Teleports**: `/player-panel` and `/tp home slot:<n>` save Gather POS from `server.printpos`,
+  add +0.75 Y and store it in the selected home slot. Role entries in
+  `teleports.homeSlotsByRole` add together on top of `teleports.maxHomeSlots`, up to 20 slots.
+  Every teleport waits `teleports.warmupSeconds` after the game warning. The player must stay
+  still (moving more than 1.5 m cancels the teleport), a second teleport is blocked while the
+  warmup runs, and Combat Lock, cooldown and server connection are rechecked before moving. TP
+  Home, Team TP and Team Summon share cooldowns, access mode and Combat Lock with in-game
+  triggers. Configure in `/config` → **Teleports**.
+- **Team Summon** sends an Accept/Decline prompt to the teammate. The request also appears on
+  `/player-panel` with **Accept** and **Decline** buttons until it expires after
+  `teleports.summonPromptSeconds`; only the summoned teammate can answer. **Pending Summons**
+  opens a paged panel that shows every pending request, four per page, with Accept and Decline
+  buttons for each.
 - **Dial-A-Ride**: in Discord, `/claim` has the eligible kit picker and enabled vehicle picker.
   In game, `[QC] Let's go!` opens a session for `dialARide.sessionSeconds`. Reply with the
   matching Quick Chat (`Yes` = Horse, `Goodbye` = RHIB, `No` = Minicopter, `OK` = Scrap Heli,
   `Hello` = Modular Car, `Thank You` = Bicycle, `No Problem` = Trike, `I'm Sorry` = Motorcycle,
   `Follow Me` = Attack Heli). The vehicle spawns south of the live position and gives fuel and
   gear. Configure roles, fuel, distance and cooldowns in `/config` → **Dial-A-Ride**.
+- **Dial-A-Ride vehicle settings**: on `/config` → **Dial-A-Ride**, press **Vehicle Settings
+  Panel** to pick a vehicle and change enabled, fuel on/off, fuel amount, rockets on/off, rocket
+  amount, rocket item, cooldown, or reset defaults. Controls for fuel and rockets are disabled
+  when the vehicle cannot use them. `dialARide.vehicles` JSON remains as an advanced option.
+  Fuel is granted only to vehicles that use Low Grade Fuel; setting fuel on Horse, Bicycle or
+  Trike does nothing. Rockets are granted only to rocket-capable helis (Attack Heli, Scrap
+  Transport Helicopter) when rockets are on. Attack Heli gives 100 fuel and 8 HV rockets by
+  default; Scrap Heli has rockets ready but off by default.
 - Blocked Discord actions return the exact remaining timer. In-game blocks and cooldown notices
   use `global.say`. Cooldowns are shared in `player_cooldowns` and Combat Lock in `combat_state`.
 

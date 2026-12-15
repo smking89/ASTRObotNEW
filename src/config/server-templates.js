@@ -116,6 +116,40 @@ const READ_ONLY_CATEGORY_OVERWRITES = Object.freeze([
   ...STAFF_ROLES.map((name) => Object.freeze({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' })),
 ]);
 
+/** Player count and queue channels only change their name; nobody can post. */
+const VIEW_ONLY_CHANNEL_OVERWRITES = Object.freeze([
+  Object.freeze({
+    type: 'role',
+    name: '@everyone',
+    allow: READ_ONLY,
+    deny: bits(
+      'SendMessages',
+      'SendMessagesInThreads',
+      'CreatePublicThreads',
+      'CreatePrivateThreads',
+      'AddReactions',
+      'AttachFiles',
+      'EmbedLinks',
+    ),
+  }),
+  ...STAFF_ROLES.map((name) =>
+    Object.freeze({
+      type: 'role',
+      name,
+      allow: READ_ONLY,
+      deny: bits(
+        'SendMessages',
+        'SendMessagesInThreads',
+        'CreatePublicThreads',
+        'CreatePrivateThreads',
+        'AddReactions',
+        'AttachFiles',
+        'EmbedLinks',
+      ),
+    }),
+  ),
+]);
+
 /** Hidden from players; visible to every staff tier. */
 const STAFF_ONLY_OVERWRITES = Object.freeze([
   Object.freeze({ type: 'role', name: '@everyone', allow: '0', deny: bits('ViewChannel') }),
@@ -1074,17 +1108,20 @@ const BASE_PRESETS = Object.freeze([
       text('applications', 'info', 'Staff applications and recruitment.'),
       text('wipe-schedule', 'info', 'Wipe schedules, ORP and raid rules.'),
       text('link-account', 'info', 'Connect your console account to AstroBot with /link.'),
-      text(
-        'global-players-queue',
-        'global-status',
-        'Combined live player population and queue information across all connected AstroBot Rust Console servers.',
-      ),
+      {
+        ...text(
+          'global-players-queue',
+          'global-status',
+          'Combined live player population and queue information across all connected AstroBot Rust Console servers.',
+        ),
+        overwrites: VIEW_ONLY_CHANNEL_OVERWRITES,
+      },
       text(
         'global-killfeed',
         'global-status',
         'Combined killfeed from every connected AstroBot Rust server, validated and updated every 5 seconds.',
       ),
-      text('players-queue', 'rust-server', 'Live server population and player queue.'),
+      { ...text('players-queue', 'rust-server', 'Live server population and player queue.'), overwrites: VIEW_ONLY_CHANNEL_OVERWRITES },
       text('raid-alerts', 'rust-server', 'Server-specific RaidLink alerts.'),
       text('pve-feed', 'rust-server', 'Animal, scientist and other NPC kills.'),
       text('leaderboard', 'rust-server', 'Server-specific player rankings.'),

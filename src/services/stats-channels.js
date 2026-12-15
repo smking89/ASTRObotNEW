@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from 'discord.js';
 import { createLogger } from '../core/logger.js';
 import { LIVE_STATS_STALE_MS, liveTotals, syncLiveStats } from './server-live-service.js';
 import {
@@ -9,8 +10,28 @@ import {
   saveStatsRenameAt,
 } from '../db/repositories/player-stats.js';
 import { queueChannelRename } from './channel-edit-queue.js';
+import { getStatsChannelName } from '../db/repositories/player-stats.js';
 
 const log = createLogger('stats');
+const lockWarned = new Set();
+const POST_PERMISSIONS = [
+  'SendMessages',
+  'SendMessagesInThreads',
+  'CreatePublicThreads',
+  'CreatePrivateThreads',
+  'AddReactions',
+  'AttachFiles',
+  'EmbedLinks',
+];
+const DENY_POST = Object.freeze({
+  SendMessages: false,
+  SendMessagesInThreads: false,
+  CreatePublicThreads: false,
+  CreatePrivateThreads: false,
+  AddReactions: false,
+  AttachFiles: false,
+  EmbedLinks: false,
+});
 
 /** The old posted line, kept so it can be found and removed. */
 const LINE = /^🌐\s*\d+\s*｜\s*⏰\s*\d+$/u;
@@ -109,6 +130,63 @@ function claimsByName(channel, scope) {
   return false;
 }
 
+/** True for a live player/queue channel, including one already renamed to counts only. */
+export function isStatsChannel(channel) {
+  if (!channel) return false;
+  try {
+    if (channel.id && getStatsChannelName(channel.id)) return true;
+  } catch {
+    // A pre-migration read must not fail a send check.
+  }
+  return claimsByName(channel, 'regional') || claimsByName(channel, 'global');
+}
+
+const hasBit = (flags, bit) => {
+  if (typeof flags?.has === 'function') return flags.has(bit);
+  if (typeof flags === 'bigint' || typeof flags === 'number') return (BigInt(flags) & bit) === bit;
+  if (typeof flags === 'string' && /^\d+$/.test(flags)) return (BigInt(flags) & bit) === bit;
+  return false;
+};
+
+/** Denies posting for every existing role overwrite without hiding the channel or blocking cleanup. */
+export async function ensureStatsChannelReadOnly(channel) {
+  const everyoneId = channel?.guild?.roles?.everyone?.id ?? channel?.guild?.id ?? channel?.guildId ?? null;
+  const manager = channel?.permissionOverwrites;
+  if (!everyoneId || typeof manager?.edit !== 'function') return false;
+
+  const cache = manager.cache ?? new Map();
+  const overwriteIds = new Set([String(everyoneId)]);
+  for (const id of cache.keys?.() ?? []) overwriteIds.add(String(id));
+  for (const id of channel?.parent?.permissionOverwrites?.cache?.keys?.() ?? []) overwriteIds.add(String(id));
+
+  const everyone = cache.get(String(everyoneId));
+  const everyoneDenied = overwriteIds.has(String(everyoneId)) && Boolean(everyone) && POST_PERMISSIONS.every((name) => hasBit(everyone.deny, PermissionFlagsBits[name]));
+  const everyoneView = hasBit(everyone?.allow, PermissionFlagsBits.ViewChannel) && hasBit(everyone?.allow, PermissionFlagsBits.ReadMessageHistory);
+  const othersDenied = [...overwriteIds]
+    .filter((id) => id !== String(everyoneId))
+    .every((id) => {
+      const overwrite = cache.get(id);
+      return Boolean(overwrite) && POST_PERMISSIONS.every((name) => hasBit(overwrite.deny, PermissionFlagsBits[name]));
+    });
+  if (everyoneDenied && everyoneView && othersDenied) return false;
+
+  try {
+    await manager.edit(String(everyoneId), { ViewChannel: true, ReadMessageHistory: true, ...DENY_POST }, { reason: 'Stats channels are view only' });
+    for (const id of overwriteIds) {
+      if (id === String(everyoneId)) continue;
+      await manager.edit(id, DENY_POST, { reason: 'Stats channels are view only' });
+    }
+    lockWarned.delete(String(channel.id));
+    return true;
+  } catch (error) {
+    if (!lockWarned.has(String(channel.id))) {
+      lockWarned.add(String(channel.id));
+      log.warn(`Could not lock stats channel ${channel.id} to view only: ${error.message}`);
+    }
+    return false;
+  }
+}
+
 function statsChannels(guild, scope, known) {
   return [...guild.channels.cache.values()].filter(
     (channel) => channel?.isTextBased?.() && claimsStatsChannel(channel, scope, known.get(String(channel.id)) ?? null),
@@ -129,21 +207,23 @@ function rememberStatsChannel(channel, { guildId, scope }) {
   }
 }
 
-/** Removes the old stats message, so the channel holds no bot text. */
+/** Removes bot posts from a stats channel, so the channel holds no bot text. */
 async function removeOldLine(channel) {
   const saved = getStatsChannelState(channel.id);
   if (saved?.message_id) {
     const message = await channel.messages.fetch(saved.message_id).catch(() => null);
     if (message) await message.delete().catch(() => null);
     clearStatsChannelState(channel.id);
-    return;
   }
 
-  const recent = await channel.messages.fetch({ limit: 20 }).catch(() => null);
-  const old = recent?.find?.(
-    (message) => message.author?.id === channel.client?.user?.id && LINE.test(String(message.content ?? '').trim()),
+  const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  if (!recent) return;
+  const botId = channel.client?.user?.id ?? null;
+  const messages = [...(recent.values?.() ?? [])].filter(
+    (message) => (botId ? message.author?.id === botId : message.author?.bot) || LINE.test(String(message.content ?? '').trim()),
   );
-  if (old) await old.delete().catch(() => null);
+  for (const message of messages) await message.delete().catch(() => null);
+  clearStatsChannelState(channel.id);
 }
 
 async function writeName(channel, text, { guildId, scope }) {
@@ -156,6 +236,7 @@ async function writeName(channel, text, { guildId, scope }) {
     await removeOldLine(channel).catch(() => null);
     cleaned.add(channel.id);
   }
+  await ensureStatsChannelReadOnly(channel).catch(() => null);
   if (!text || channel.name === text) return;
 
   // The cap must survive a restart: without the stored time, a quick restart

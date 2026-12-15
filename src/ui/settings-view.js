@@ -153,7 +153,18 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
       ),
     );
   } else {
-    controls.push(navRow({ backPanel: backPanel ?? panelId }));
+    const extra =
+      panelId === 'config' && section.id === 'dial-a-ride'
+        ? [
+            button({
+              id: customId('cfg', 'vehicles', 'config', section.id),
+              label: 'Vehicle Settings Panel',
+              emoji: '🚗',
+              style: ButtonStyle.Primary,
+            }),
+          ]
+        : [];
+    controls.push(navRow({ backPanel: backPanel ?? panelId, extra }));
   }
 
   return { embeds: [embed], components: controls };
