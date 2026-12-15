@@ -373,6 +373,13 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     }),
   },
   {
+    key: 'events',
+    parent: 'community',
+    types: [CHANNEL_TYPE.text],
+    match: /\bevents?\b|event.?hub/i,
+    build: (parent) => text('events', parent, 'Custom events, schedules and The Booth.'),
+  },
+  {
     key: 'shop',
     parent: 'community',
     types: [CHANNEL_TYPE.text],
@@ -812,7 +819,7 @@ function addEssentials(template) {
   const panelTypes = new Set(
     panels.map((entry) => (String(entry?.type ?? '').toLowerCase() === 'tickets' ? 'support' : String(entry?.type ?? '').toLowerCase())),
   );
-  for (const type of ['support', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs', 'player-profile', 'bot-previews']) {
+  for (const type of ['support', 'events', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs', 'player-profile', 'bot-previews']) {
     if (panelTypes.has(type)) continue;
     // Two master panels, two homes: players get the control-panel channel,
     // staff get the staff panel channel. QR broadcasts and signs are staff
@@ -1228,9 +1235,8 @@ if (!officialPanels.some((entry) => entry.type === 'features')) {
 if (!officialPanels.some((entry) => entry.type === 'wiki')) {
   officialPanels.push({ type: 'wiki', channelName: OFFICIAL_WIKI_CHANNEL });
 }
-const officialEventsChannel = officialChannels.find((entry) => /events?/i.test(String(entry.name ?? '')))?.name;
-if (officialEventsChannel && !officialPanels.some((entry) => entry.type === 'events')) {
-  officialPanels.push({ type: 'events', channelName: officialEventsChannel });
+if (!officialPanels.some((entry) => entry.type === 'events')) {
+  officialPanels.push({ type: 'events', channelName: 'events' });
 }
 
 const OFFICIAL_PRESET = addEssentials({
