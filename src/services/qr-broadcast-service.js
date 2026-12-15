@@ -3,7 +3,7 @@ import { ValidationError } from '../core/errors.js';
 import { resolveColor } from '../config/colour-words.js';
 import {
   buildQrBroadcastLayout,
-  buildQrSayText,
+  buildQrZoneText,
   sendQrSay,
   splitQrText,
   QR_FONT_DEFAULT,
@@ -88,7 +88,7 @@ export function buildQrBroadcastPreset(input = {}) {
     size,
     bold,
   });
-  const zoneMessage = buildQrSayText(layout.lines);
+  const zoneMessage = buildQrZoneText(layout.lines);
   if (hudMode === 'zone' && zoneMessage.length > QR_BROADCAST_LIMITS.zoneMessageMax) {
     throw new ValidationError(
       `The console cuts Custom Zone entry messages at ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +
@@ -127,7 +127,7 @@ export function qrBroadcastLayout(row) {
 export function buildQrZoneCommand({ zoneName, layout }) {
   const zone = cleanZoneName(zoneName);
   if (!zone) throw new ValidationError('Zone Banner mode needs a Custom Zone title.');
-  const text = buildQrSayText(layout.lines).replaceAll('"', "'");
+  const text = buildQrZoneText(layout.lines).replaceAll('"', "'");
   return `zones.editcustomzone "${zone}" entermessage "${text}"`;
 }
 
@@ -193,7 +193,7 @@ export async function sendQrBroadcast({ guildId, connection, broadcast, layout =
   const built = layout ?? qrBroadcastLayout(broadcast);
 
   if (broadcast.hud_mode === 'zone') {
-    const text = buildQrSayText(built.lines);
+    const text = buildQrZoneText(built.lines);
     if (text.length > QR_BROADCAST_LIMITS.zoneMessageMax) {
       throw new ValidationError(
         `The console cuts Custom Zone entry messages at ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +

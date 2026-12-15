@@ -5843,11 +5843,12 @@ async function main() {
     qr.modules === 25 && qr.width === 27 && qr.rows === 14 && qr.plain.every((line) => line.length === 27),
   );
   ok(
-    'qr rows use light blocks, transparent dark blocks, the wrapper and the gold promo',
+    'qr rows use light blocks, spaces for dark blocks, the wrapper and the gold promo',
     qr.plain.some((line) => /[█▀▄]/.test(line)) &&
+      qr.plain.some((line) => line.includes(' ')) &&
+      !qr.lines.some((line) => line.includes('<color=#00000000>')) &&
       qr.lines[0].startsWith('<line-height=55%><mspace=0.52em>') &&
       qr.lines.at(-1).endsWith('</mspace></line-height>') &&
-      qr.lines.some((line) => line.includes('<color=#00000000>█</color>')) &&
       qr.lines[3].includes('</mspace><color=#FFD700><b>JOIN</b></color><mspace=0.52em>'),
   );
   ok(
@@ -5867,10 +5868,19 @@ async function main() {
     matrixToBlockRows([[true, true, false, false], [true, false, false, true]]).join('') === ' ▄█▀',
   );
   ok(
-    'qr say text joins rows with the two characters backslash and n',
-    buildQrSayText(['ab', 'cd']) === 'ab\\ncd' &&
-      !buildQrSayText(['ab', 'cd']).includes('\n') &&
-      buildQrSayCommand(['ab', 'cd']) === 'global.say "ab\\ncd"',
+    'qr say text joins rows with real newline bytes and no outer quotes',
+    (() => {
+      const NL = String.fromCharCode(10);
+      const BS_N = String.fromCharCode(92) + 'n';
+      const text = buildQrSayText(['ab', 'cd']);
+      const command = buildQrSayCommand(['ab', 'cd']);
+      return (
+        text === `ab${NL}cd` &&
+        !text.includes(BS_N) &&
+        command === `global.say ab${NL}cd` &&
+        !command.startsWith('global.say "')
+      );
+    })(),
   );
   ok(
     'qr broadcast layout supports colour, size clamp, bold and QR alignment',
@@ -5976,7 +5986,9 @@ async function main() {
     };
     const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
     if (
-      !commands[0]?.startsWith('global.say "<line-height=55%>') ||
+      !commands[0]?.startsWith('global.say <line-height=55%>') ||
+      !commands[0].includes(String.fromCharCode(10)) ||
+      commands[0].includes('<color=#00000000>') ||
       !commands[0].includes('<color=#FF0000><size=80%><b>FREE VIP+</b></size></color>') ||
       !tested.reply.includes('Command executed')
     ) {

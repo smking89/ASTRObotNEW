@@ -3,26 +3,22 @@ import { ValidationError } from '../core/errors.js';
 import { resolveColor } from '../config/colour-words.js';
 
 /**
- * A QR code as Unicode block characters, for one game chat line.
+ * A QR code as Unicode block characters, for one game chat message.
  *
  * The code has a one-module light quiet zone. Two module rows become one text
- * row. Light modules are visible blocks and dark modules are transparent
- * blocks, so the chat shows a light code on the dark game background and every
- * cell keeps the same width. Error correction is L, so the code stays small.
+ * row. Light modules are visible blocks and dark modules are spaces: WebRCON
+ * keeps spaces, so the payload stays small and every cell keeps the same
+ * width. Error correction is L, so the code stays small.
  *
- * The wrapper tags, the transparent block and the promo layout match the
- * command a rival tool sent to the live Rust server:
- *
- *   global.say "<line-height=55%><mspace=0.52em>...row...
- *   ...row</mspace><color=#FFD700><b>FREE VIP+</b></color><mspace=0.52em>...
- *   ...last row</mspace></line-height>"
+ * The wrapper tags and promo layout match the method tested on the live Rust
+ * server. Rows use real newline bytes, and `global.say` carries no outer
+ * quotes.
  */
 
 export const QR_ECC = 'L';
 /** Version 1 is 21x21, version 2 is 25x25. */
 export const QR_SIZES = Object.freeze({ 1: 21, 2: 25 });
 export const QR_BLOCKS = Object.freeze({ bothLight: '█', topLight: '▀', bottomLight: '▄', bothDark: ' ' });
-export const QR_HIDDEN_BLOCK = '<color=#00000000>█</color>';
 export const QR_QUIET_ZONE = 1;
 export const QR_LINE_HEIGHT = 55;
 export const QR_MSPACE = '0.52em';
@@ -90,8 +86,8 @@ export function addQuietZone(rows, border = QR_QUIET_ZONE) {
 /**
  * Two module rows become one text row. Light modules are visible blocks:
  * both light is a full block, top light is an upper half block, bottom light
- * is a lower half block. Two dark modules become `darkCell` (a space in plain
- * text, or the transparent full block in game chat).
+ * is a lower half block. Two dark modules become `darkCell` (a standard space
+ * by default, which WebRCON keeps).
  */
 export function matrixToBlockRows(rows, { darkCell = QR_BLOCKS.bothDark } = {}) {
   const lines = [];
@@ -157,8 +153,8 @@ export function promoMarkup(text, index = 0) {
  * The finished text rows. The code carries a one-module quiet zone.
  * `promo` goes to the right of the middle rows: the first two lines are gold
  * and bold, the third is small, and the fourth is small and bold. `tags`
- * wraps the code in `<line-height=55%><mspace=0.52em>` and uses transparent
- * blocks for dark modules; without it the rows are plain text.
+ * wraps the code in `<line-height=55%><mspace=0.52em>`; without it the rows
+ * are plain text. Dark modules are spaces in both forms.
  */
 export function buildQrLines({ url, promo = '', version = null, tags = true } = {}) {
   const qr = buildQrMatrix(url, { version });
@@ -170,15 +166,14 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
 
   let lines;
   if (tags) {
-    const hidden = matrixToBlockRows(framed, { darkCell: QR_HIDDEN_BLOCK });
-    lines = hidden.map((line, index) => {
+    lines = plain.map((line, index) => {
       const promoIndex = index - firstPromoRow;
       const withPromo =
         promoIndex >= 0 && promoIndex < promos.length
           ? `${line}${MSPACE_CLOSE}${promoMarkup(promos[promoIndex], promoIndex)}${MSPACE_OPEN}`
           : line;
       const open = index === 0 ? WRAP_OPEN : '';
-      const close = index === hidden.length - 1 ? WRAP_CLOSE : '';
+      const close = index === plain.length - 1 ? WRAP_CLOSE : '';
       return `${open}${withPromo}${close}`;
     });
   } else {
@@ -228,7 +223,6 @@ export function buildQrBroadcastLayout({
   const qr = buildQrMatrix(url, { version });
   const framed = addQuietZone(qr.rows);
   const plainQr = matrixToBlockRows(framed);
-  const hiddenQr = tags ? matrixToBlockRows(framed, { darkCell: QR_HIDDEN_BLOCK }) : null;
   const top = splitQrText(topText);
   const side = splitQrText(sideText);
   const bottom = splitQrText(bottomText);
@@ -252,14 +246,14 @@ export function buildQrBroadcastLayout({
 
   let lines;
   if (tags) {
-    const block = hiddenQr.map((row, index) => {
+    const block = plainQr.map((row, index) => {
       const words = sideStyled[sideIndex(index)];
       let line = '';
       if (index === 0) line += MSPACE_OPEN;
       if (position === 'right' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
       line += row;
       if (position === 'left' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
-      if (index === hiddenQr.length - 1) line += MSPACE_CLOSE;
+      if (index === plainQr.length - 1) line += MSPACE_CLOSE;
       return line;
     });
 
@@ -296,14 +290,20 @@ export function buildQrBroadcastLayout({
   };
 }
 
-/** One `global.say` command: the rows joined with the two characters `\` and `n`. */
+/** One `global.say` message: rows joined with real newline characters (0x0A). */
 export function buildQrSayText(lines) {
+  return (lines ?? []).join('\n');
+}
+
+/** One `zones.editcustomzone` value: rows joined with the two characters `\` and `n`. */
+export function buildQrZoneText(lines) {
   return (lines ?? []).join('\\n');
 }
 
+/** `global.say` carries no outer quotes, so no quotation marks show in chat. */
 export function buildQrSayCommand(lines) {
   const text = buildQrSayText(lines).replaceAll('"', "'");
-  return `global.say "${text}"`;
+  return `global.say ${text}`;
 }
 
 /** Sends the code to game chat and returns the console reply. */

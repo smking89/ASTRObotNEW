@@ -78,16 +78,16 @@ The **Kit Builder** panel sets a kit up without a command string:
 
 - The link becomes a QR code with a one-module light quiet zone. Two module
   rows are one text row: light modules are visible blocks (`█` both light,
-  `▀` top light, `▄` bottom light) and two dark modules are
-  `<color=#00000000>█</color>`. Every cell has the same width, and the chat
-  shows a light code on the dark game background.
+  `▀` top light, `▄` bottom light) and two dark modules are standard spaces.
+  WebRCON keeps spaces, so every cell has the same width and the payload is
+  about 700 characters instead of about 1,983.
 - Error correction is L. Version 1 is 21×21 and gives 12 text rows of 23
   columns; version 2 is 25×25 and gives 14 text rows of 27 columns. A longer
   link grows to the smallest version that fits.
-- The rows go out as one `global.say "…"` command inside
-  `<line-height=55%><mspace=0.52em>` … `</mspace></line-height>`, joined with
-  the two characters `\` and `n`. This matches the command a rival tool sent
-  to the live server.
+- The rows go out as one `global.say <message>` command with no outer
+  quotes, inside `<line-height=55%><mspace=0.52em>` … `</mspace></line-height>`.
+  Rows are joined with real newline bytes (0x0A), not the two characters `\`
+  and `n`.
 - `promo` holds up to 4 lines split by `|`, to the right of the middle rows.
   The first two lines are gold and bold, the third is `<size=80%>`, and the
   fourth is `<size=80%>` and bold. Each promo row closes and reopens `<mspace>`.
@@ -96,11 +96,13 @@ The **Kit Builder** panel sets a kit up without a command string:
   characters, and a QR code needs more than that. Tested live on 15 December
   2026. `zones.customzoneinfo` does keep block characters in a stored message.
 - Live test on Astro 3X (15 December 2026): a version 1 code with 4 promo lines
-  (1,983 characters) ran and came back as one `SERVER` chat message. In the
-  WebRCON chat frame, block, box-drawing and braille characters came back as
-  spaces, the quotes around `global.say "…"` came back inside the message, and
-  a real newline stayed a newline while the two characters `\` + `n` stayed
-  text. No player was online to check the in-game look.
+  ran and came back as one `SERVER` chat message. In the WebRCON chat frame,
+  block, box-drawing and braille characters came back as spaces, the quotes
+  around `global.say "…"` came back inside the message, and a real newline
+  stayed a newline while the two characters `\` + `n` stayed text. The sender
+  now drops the outer quotes, uses real newline characters, and uses spaces for
+  dark modules to cut the payload size. No player was online to check the
+  in-game look.
 
 ## Repeating QR broadcasts
 

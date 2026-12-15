@@ -35,7 +35,7 @@ export default {
       option.setName('send').setDescription('Send it now. Default yes.').setRequired(false),
     )
     .addBooleanOption((option) =>
-      option.setName('tags').setDescription('Use the <line-height> and <mspace> tags and transparent blocks. Default yes.').setRequired(false),
+      option.setName('tags').setDescription('Use the <line-height> and <mspace> tags. Dark blocks stay spaces. Default yes.').setRequired(false),
     ),
   access: 'restricted',
   cooldownMs: 10_000,
