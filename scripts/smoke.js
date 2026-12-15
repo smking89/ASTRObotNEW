@@ -96,6 +96,7 @@ import {
   boothsFilePath,
 } from '../src/services/zones/box-booths.js';
 import { boothDirectionOffset } from '../src/services/zones/box-booths.js';
+import { filterZoneNames, parseZoneList } from '../src/services/zones/zone-cleanup.js';
 import {
   buildOrpStateCommands,
   buildOrpZoneCommands,
@@ -7107,6 +7108,24 @@ async function main() {
       DEFAULT_COOLDOWN_MESSAGE.includes('<#EF4444>{time}') &&
       !stripChatColors(DEFAULT_COOLDOWN_MESSAGE).includes('<#'),
     'kit colours failed',
+  );
+  ok(
+    'zone list parser reads names, info lines and comma lists',
+    (() => {
+      const one = parseZoneList('alpha\nbeta\n');
+      const info = parseZoneList('Name [sign_1] Enabled [True] Position [(1.00, 2.00, 3.00)]');
+      const commas = parseZoneList('Zones (2): orp_1, booth_2');
+      const none = parseZoneList('No custom zones found');
+      return (
+        one.join(',') === 'alpha,beta' &&
+        info.join(',') === 'sign_1' &&
+        commas.join(',') === 'orp_1,booth_2' &&
+        none.length === 0 &&
+        filterZoneNames([...one, ...info, ...commas], 'sign_').join(',') === 'sign_1' &&
+        filterZoneNames(one, '').length === 2
+      );
+    })(),
+    'zone list parse failed',
   );
   ok(
     'ORP chat trigger takes only the set phrases',
