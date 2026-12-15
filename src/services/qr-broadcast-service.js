@@ -35,12 +35,25 @@ export const QR_BROADCAST_LIMITS = Object.freeze({
 export const QR_BROADCAST_HUD_MODES = Object.freeze(['top-right', 'zone']);
 export const QR_BROADCAST_DEFAULT_COLOR = '#FFD700';
 
+const BOT_ZONE_PREFIXES = /^(protect_|sign[-_]|booth_|dome_|arena_|orp_)/i;
+const ZONE_LIST_ERROR = /^(error|unknown|invalid|cannot|usage|please|could not|not found)\b/i;
+
 function cleanZoneName(value) {
   return String(value ?? '')
     .replaceAll('"', "'")
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 48);
+}
+
+function zoneListError(reply) {
+  return ZONE_LIST_ERROR.test(String(reply ?? '').trim());
+}
+
+function refuseZone(name, reason) {
+  throw new ValidationError(
+    `**${name}** is ${reason}. Use a dedicated Custom Zone, because this changes the zone entry message.`,
+  );
 }
 
 /** A link that is safe inside a quoted console command and rich-text chat. */
@@ -129,7 +142,7 @@ export function buildQrBroadcastPreset(input = {}) {
     size: layout ? layout.size : clampQrFontSize(size),
     bold,
     hud_mode: hudMode,
-    zone_name: zoneName || null,
+    zone_name: hudMode === 'zone' ? zoneName || null : null,
     interval_minutes: intervalMinutes,
   };
 }
@@ -194,7 +207,7 @@ export async function checkQrBroadcastZone({ guildId, connection, zoneName }) {
   }
 
   const { raw, names } = await listServerZones({ guildId, connection });
-  if (/^(error|unknown|invalid|cannot|usage|please)\b/i.test(String(raw ?? '').trim())) {
+  if (zoneListError(raw)) {
     throw new ValidationError('The console did not list Custom Zones. Try again when the server is ready.');
   }
   const actual = names.find((name) => String(name).toLowerCase() === wanted.toLowerCase());
@@ -206,17 +219,14 @@ export async function checkQrBroadcastZone({ guildId, connection, zoneName }) {
 
   const monumentReply = zoneReplyText(await queueZoneCommand(guildId, connection, 'zones.listmonumentkillzones'));
   const monuments = parseZoneList(monumentReply);
+  if (zoneListError(monumentReply) || monuments.length === 0) {
+    throw new ValidationError('The console did not list the game monument zones. Try again when the server is ready.');
+  }
   if (monuments.some((name) => String(name).toLowerCase() === actual.toLowerCase())) {
-    throw new ValidationError(
-      `**${actual}** is a game monument zone. Use a dedicated Custom Zone, because this changes the zone entry message.`,
-    );
+    refuseZone(actual, 'a game monument zone');
   }
 
-  if (/^(protect_|sign[-_]|booth_|dome_|arena_)/i.test(actual)) {
-    throw new ValidationError(
-      `**${actual}** is used by AstroBot. Use a dedicated Custom Zone, because this changes the zone entry message.`,
-    );
-  }
+  if (BOT_ZONE_PREFIXES.test(actual)) refuseZone(actual, 'used by AstroBot');
 
   const arenas = await listArenas({ guildId });
   if (
@@ -226,9 +236,7 @@ export async function checkQrBroadcastZone({ guildId, connection, zoneName }) {
         .some((name) => String(name).toLowerCase() === actual.toLowerCase()),
     )
   ) {
-    throw new ValidationError(
-      `**${actual}** is an arena zone. Use a dedicated Custom Zone, because this changes the zone entry message.`,
-    );
+    refuseZone(actual, 'an arena zone');
   }
 
   return actual;
@@ -239,7 +247,7 @@ export async function createQrBroadcast({ guildId, input, connection = null, now
   const zoneName =
     clean.hud_mode === 'zone'
       ? await checkQrBroadcastZone({ guildId, connection, zoneName: clean.zone_name })
-      : clean.zone_name;
+      : null;
   return createQrBroadcastRow({
     guildId,
     url: clean.url,

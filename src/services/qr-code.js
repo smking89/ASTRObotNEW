@@ -144,13 +144,13 @@ function wrapPromoPart(text) {
     );
   }
   const lineCount = Math.max(1, Math.ceil(text.length / QR_PROMO_LINE_LENGTH));
-  const width = Math.min(QR_PROMO_LINE_LENGTH, Math.ceil(text.length / lineCount));
+  const width = Math.ceil(text.length / lineCount);
   const wrap = (limit) => {
     const lines = [];
     let current = '';
     for (const word of words) {
       if (!current) current = word;
-      else if (`${current} ${word}`.length <= limit) current = `${current} ${word}`;
+      else if (current.length + 1 + word.length <= limit) current = `${current} ${word}`;
       else {
         lines.push(current);
         current = word;
@@ -225,7 +225,6 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
   return {
     lines,
     plain,
-    preview: plain,
     promos,
     version: qr.version,
     modules: qr.size,

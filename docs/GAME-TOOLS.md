@@ -124,9 +124,9 @@ The **Kit Builder** panel sets a kit up without a command string:
   longer. The bot refuses banner text over 100 characters. Before saving, it
   checks that the zone exists on the connected server. It refuses game
   monument zones, arena zones, and zones used by AstroBot (signs, booths,
-  domes, and protect boxes). Use a dedicated Custom Zone, because this changes
-  the zone's own entry message. The banner URL is cleaned: whitespace,
-  newlines, `<` and `>` are removed, and quotes become `'`.
+  domes, protect boxes, and ORP zones). Use a dedicated Custom Zone, because
+  this changes the zone's own entry message. The banner URL is cleaned:
+  whitespace, newlines, `<` and `>` are removed, and quotes become `'`.
 - Presets are saved in the `qr_broadcasts` table with the URL, position, text,
   colour, size, interval and enabled state. The scheduler sends each enabled
   preset every `interval_minutes` when the Rust server is connected: top-right

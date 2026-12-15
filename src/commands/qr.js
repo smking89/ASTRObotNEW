@@ -64,7 +64,7 @@ export default {
         buildEmbed({
           title: `QR code: ${qr.modules}×${qr.modules} (version ${qr.version})`,
           description: [
-            `\`\`\`\n${qr.preview.join('\n')}\n\`\`\``,
+            `\`\`\`\n${qr.plain.join('\n')}\n\`\`\``,
             qr.promos.length > 0 ? `Promo lines:\n${qr.promos.map((line) => `• ${line}`).join('\n')}` : null,
             `${qr.rows} text rows · ${qr.width} columns · error correction L · ${url}`,
             note,

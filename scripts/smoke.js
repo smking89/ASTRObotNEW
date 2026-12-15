@@ -6143,7 +6143,7 @@ async function main() {
         wrapped.promos.join('|') === 'Join The Discord|for Free VIP Kit' &&
         wrapped.lines[3].includes('Join The Discord') &&
         wrapped.lines[4].includes('for Free VIP Kit') &&
-        wrapped.preview.every((line) => line.length === wrapped.width) &&
+        wrapped.plain.every((line) => line.length === wrapped.width) &&
         tooMany.includes('needs 5 lines') &&
         longWord.includes('longer than 32 characters')
       );
@@ -6382,6 +6382,7 @@ async function main() {
       'Name [harbor_1] Enabled [True]',
       'Name [protect_sign-X] Enabled [True]',
       'Name [booth_q1] Enabled [True]',
+      'Name [orp_123456] Enabled [True]',
     ].join('\n');
     const monumentReply = 'Name [harbor_1] Enabled [True]';
     const checkFake = {
@@ -6397,10 +6398,45 @@ async function main() {
       .get(guildId).n;
     const refusals = [
       [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'missing_zone' }, /No Custom Zone named/],
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'harbor_1' }, /monument zone/],
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'Harbor_1' }, /monument zone/],
       [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'protect_sign-X' }, /used by AstroBot/],
       [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'booth_q1' }, /used by AstroBot/],
+      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'ORP_123456' }, /used by AstroBot/],
     ];
+    for (const monumentReply of ['Unknown command', '']) {
+      const errorFake = {
+        connected: true,
+        request: async (command) => (command === 'zones.listcustomzones' ? listReply : monumentReply),
+      };
+      let monumentError = '';
+      try {
+        await createQrBroadcast({
+          guildId,
+          connection: errorFake,
+          input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+          now: 1_000_000,
+        });
+      } catch (error) {
+        monumentError = error.message;
+      }
+      if (!/did not list the game monument zones/.test(monumentError)) {
+        throw new Error(`monument list failure was not reported for "${monumentReply}": ${monumentError}`);
+      }
+    }
+    let customError = '';
+    try {
+      await createQrBroadcast({
+        guildId,
+        connection: { connected: true, request: async () => 'Unknown command' },
+        input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+        now: 1_000_000,
+      });
+    } catch (error) {
+      customError = error.message;
+    }
+    if (!/did not list Custom Zones/.test(customError)) {
+      throw new Error(`custom zone list failure was not reported: ${customError}`);
+    }
     for (const [input, expected] of refusals) {
       let message = '';
       try {
@@ -6434,10 +6470,11 @@ async function main() {
         url: 'https://discord.gg/astrobot',
         top_text: 'FREE VIP+',
         hud_mode: 'zone',
-        zone_name: 'qr_banner',
+        zone_name: 'QR_BANNER',
       },
       now: 1_000_000,
     });
+    if (created.zone_name !== 'qr_banner') throw new Error(`zone name was not canonical: ${created.zone_name}`);
     const commands = [];
     const fake = {
       connected: true,
