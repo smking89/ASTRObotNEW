@@ -15,7 +15,7 @@ import devPanel from '../src/components/dev-panel.js';
 import wipeComponent from '../src/components/wipe.js';
 import { resolveGrants, hasAccess, hasPermissionBits, ACCESS } from '../src/core/permissions.js';
 import { ValidationError } from '../src/core/errors.js';
-import { colourHex, colourLabel, colourWordFor } from '../src/config/colour-words.js';
+import { colourHex, colourLabel, colourNames, colourWordFor, resolveColor } from '../src/config/colour-words.js';
 import { parseHexColor } from '../src/utils/parse.js';
 import { reportError } from '../src/core/reporter.js';
 import { InteractionContext } from '../src/core/context.js';
@@ -52,11 +52,15 @@ import {
   buildEntitySignPlan,
   buildSignEditPlan,
   buildSignProtectPlan,
+  clampSignSpacing,
   deriveSignYaw,
   directionYaw,
   parseSpawnedEntityId,
   signZoneName,
   renderSignPreview,
+  MAX_PLAYER_SIGN_PIXELS,
+  MAX_PLAYER_SIGNS,
+  MAX_PLAYER_SPACING,
 } from '../src/services/entity-signs.js';
 import { parseServerUptime, serverRestarted } from '../src/services/sign-rebuild-watch.js';
 import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
@@ -85,7 +89,7 @@ import { buyJackpotTicket, drawJackpot, getJackpotDrawHistory, getJackpotDrawSta
 import { getGameConfig } from '../src/services/games/game-config.js';
 import { awardGamePrize } from '../src/services/game-prize-service.js';
 import { liveTotals, recordLiveStats } from '../src/services/server-live-service.js';
-import { gradientColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
+import { gradientColor, parseColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
 import { textToPixels } from '../src/services/zones/font-5x7.js';
 import { buildSignCommands } from '../src/services/zones/neon-signs.js';
 import { buildQrLines, buildQrSayCommand, buildQrSayText, matrixToBlockRows } from '../src/services/qr-code.js';
@@ -5717,13 +5721,71 @@ async function main() {
   ok(
     'colour words replace hex codes',
     parseHexColor('red') === 0xff0000 &&
+      parseHexColor('red orange') === 0xff4500 &&
       parseHexColor('#8b5cf6') === 0x8b5cf6 &&
-      colourHex('orange') === '#ff8c00' &&
+      colourHex('orange') === '#ffa500' &&
       colourHex('nope') === null &&
       colourWordFor('#ff0000') === 'red' &&
       colourWordFor('#123456') === null &&
       colourLabel('#00ffff') === 'cyan (#00ffff)' &&
       (() => { try { parseHexColor('nope'); return false; } catch { return true; } })(),
+  );
+  ok(
+    'resolveColor handles multi-word, spaced, gaming and hex colours',
+    resolveColor('red orange').hex === '#FF4500' &&
+      resolveColor('red orange').rgb === '(255,69,0)' &&
+      resolveColor('Red-Orange').hex === '#FF4500' &&
+      resolveColor('redorange').hex === '#FF4500' &&
+      resolveColor('LIME GREEN').hex === '#32CD32' &&
+      resolveColor('lime_green').hex === '#32CD32' &&
+      resolveColor('limegreen').hex === '#32CD32' &&
+      resolveColor('blurple').hex === '#5865F2' &&
+      resolveColor('neon pink').channels.join(',') === '255,16,240' &&
+      resolveColor('light grey').hex === '#D3D3D3' &&
+      resolveColor('lightgray').hex === '#D3D3D3' &&
+      resolveColor('violet').hex === '#8F00FF' &&
+      resolveColor('sky blue').hex === '#87CEEB' &&
+      resolveColor('rose gold').hex === '#B76E79' &&
+      resolveColor('off white').hex === '#FAF9F6' &&
+      resolveColor('#ff5f1f').hex === '#FF5F1F' &&
+      resolveColor('00FF64').hex === '#00FF64' &&
+      resolveColor('abc').hex === '#AABBCC' &&
+      parseColor('red orange').join(',') === '255,69,0' &&
+      parseColorList('red orange, lime green').length === 2 &&
+      colourNames().includes('red orange') &&
+      colourNames().includes('blurple') &&
+      (() => {
+        try {
+          resolveColor('nope');
+          return false;
+        } catch (error) {
+          return /not a colour/.test(error.message) && error.message.includes('#FF5F1F') && error.message.includes('/colors');
+        }
+      })(),
+  );
+  ok(
+    'neon sign colours accept multi-word names and hex codes',
+    buildSignCommands({ signName: 'colors', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'red orange, sky blue', random: () => 0 }).colors.join(',') ===
+      '#ff4500,#87ceeb' &&
+      buildSignCommands({ signName: 'hex', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: '#FF5F1F, blurple', random: () => 0 }).colors.join(',') ===
+        '#ff5f1f,#5865f2',
+  );
+  ok(
+    'sign spacing is clamped and player signs have a dot cap',
+    clampSignSpacing(0) === 3 &&
+      clampSignSpacing(9) === 5 &&
+      clampSignSpacing(2.5) === 2.5 &&
+      renderSignPreview({ text: 'HI', spacing: 99 }).spacing === 5 &&
+      MAX_PLAYER_SIGNS === 2 &&
+      MAX_PLAYER_SPACING === 3 &&
+      (() => {
+        try {
+          buildEntitySignPlan({ text: 'WELCOME', x: 0, y: 0, z: 0, maxPixels: MAX_PLAYER_SIGN_PIXELS });
+          return false;
+        } catch (error) {
+          return error.message.includes(`limit is ${MAX_PLAYER_SIGN_PIXELS}`);
+        }
+      })(),
   );
   ok('zone gradient walks between two colours', new Set([0, 1, 2, 3].map((i) => gradientColor([[255, 255, 255], [0, 0, 255]], i, 4, 'vertical').join(','))).size > 2);
   ok('5x7 font renders text and rejects unknown glyphs', textToPixels('AB').pixels.length > 20 && textToPixels('\u2603').text === '');
@@ -6187,7 +6249,7 @@ async function main() {
         color: 'orange',
         sizeMetres: '2.7x4x3',
       });
-      if (styled.color !== '#ff8c00' || styled.sizeX !== 2.7 || styled.sizeZ !== 4 || styled.sizeY !== 3 || styled.y !== 11.5) {
+      if (styled.color !== '#ffa500' || styled.sizeX !== 2.7 || styled.sizeZ !== 4 || styled.sizeY !== 3 || styled.y !== 11.5) {
         throw new Error(`style failed: ${styled.color} ${styled.sizeX}x${styled.sizeZ}x${styled.sizeY} y=${styled.y}`);
       }
 

@@ -3,7 +3,8 @@ import { CONFIG_SECTIONS, sectionById } from '../config/settings-schema.js';
 import { QUICK_SECTIONS } from '../panels/set.js';
 import { patchGuildSetting } from '../db/repositories/guilds.js';
 import { getPath } from '../utils/object.js';
-import { parseHexColor, parseIntStrict } from '../utils/parse.js';
+import { parseIntStrict } from '../utils/parse.js';
+import { resolveColor } from '../config/colour-words.js';
 import { ValidationError } from '../core/errors.js';
 import { modal, customId } from '../ui/components.js';
 import { formatSettingValue } from '../ui/settings-view.js';
@@ -153,8 +154,7 @@ function coerce(field, raw) {
       return ids[0];
     }
     case 'color':
-      parseHexColor(value);
-      return value.startsWith('#') ? value : `#${value}`;
+      return resolveColor(value).hex;
     case 'json':
       try {
         return JSON.parse(value);

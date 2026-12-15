@@ -29,6 +29,19 @@ export function directionYaw(value) {
 
 export const MAX_SIGN_PIXELS = 140;
 export const MAX_SIGN_TEXT = 12;
+/** Player signs stay small: fewer dots, tighter spacing and two saved signs each. */
+export const MAX_PLAYER_SIGN_PIXELS = 80;
+export const MAX_PLAYER_SIGNS = 2;
+export const MAX_PLAYER_SPACING = 3;
+export const MIN_SIGN_SPACING = 1;
+export const MAX_SIGN_SPACING = 5;
+
+/** Clamps a spacing value to 1-5 m, keeping decimals to 2 places. */
+export function clampSignSpacing(value, fallback = 3) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return fallback;
+  return Math.round(Math.min(MAX_SIGN_SPACING, Math.max(MIN_SIGN_SPACING, number)) * 100) / 100;
+}
 
 export const SIGN_PIXELS = Object.freeze({
   stone: { name: 'Stone Node', shortname: 'stone-ore' },
@@ -59,7 +72,7 @@ export function cleanSignText(text) {
 export function renderSignPreview({ text, spacing = 3 }) {
   const clean = cleanSignText(text);
   if (!clean) throw new ValidationError('The sign needs letters or numbers.');
-  const gap = Math.min(5, Math.max(1, Number(spacing) || 3));
+  const gap = clampSignSpacing(spacing);
   const lines = [];
   let dots = 0;
   for (let row = 0; row < GLYPH_HEIGHT; row += 1) {
@@ -75,14 +88,14 @@ export function renderSignPreview({ text, spacing = 3 }) {
   return { text: clean, grid: lines.join('\n'), dots, columns, rows: GLYPH_HEIGHT, spacing: gap };
 }
 
-export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip = false, rotate = 0 }) {
+export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip = false, rotate = 0, maxPixels = MAX_SIGN_PIXELS }) {
   const clean = cleanSignText(text);
   if (!clean) throw new ValidationError('The sign needs letters or numbers.');
   if (![x, y, z].every((value) => Number.isFinite(Number(value)))) {
     throw new ValidationError('The server did not report a position.');
   }
 
-  const gap = Math.min(5, Math.max(1, Number(spacing) || 3));
+  const gap = clampSignSpacing(spacing);
   const columns = clean.length * GLYPH_WIDTH + Math.max(0, clean.length - 1) * LETTER_GAP;
   const turn = Number(rotate) || 0;
   const radians = (((Number(yaw) || 0) + turn) * Math.PI) / 180;
@@ -110,9 +123,9 @@ export function buildEntitySignPlan({ text, x, y, z, yaw = 0, spacing = 3, flip 
     }
   }
 
-  if (pixels.length > MAX_SIGN_PIXELS) {
+  if (pixels.length > maxPixels) {
     throw new ValidationError(
-      `That sign needs ${pixels.length} entities. The limit is ${MAX_SIGN_PIXELS}. Use shorter text, or a bigger spacing for a wider sign.`,
+      `That sign needs ${pixels.length} entities. The limit is ${maxPixels}. Use shorter text.`,
     );
   }
   return { text: clean, spacing: gap, columns, rows: GLYPH_HEIGHT, flip: Boolean(flip), rotate: turn, pixels };
@@ -382,41 +395,9 @@ export function buildSignProtectPlan({ pixels, baseY = 0, name = 'sign', margin 
   };
 }
 
-/**
- * Glowing panel behind a sign: one Box zone, 1 m bigger than the dots on each
- * side and set 1.6 m behind them, so the dots stay readable in front of the
- * light. The console allows one thick box, not a thin sheet.
- */
-export function buildNeonBackdropPlan({ pixels, baseY = 0, name = 'sign', yaw = 0 }) {
-  if (!Array.isArray(pixels) || pixels.length === 0) {
-    throw new ValidationError('The sign needs dots before it can glow.');
-  }
-  const xs = pixels.map((point) => Number(point.x));
-  const ys = pixels.map((point) => Number(point.y));
-  const zs = pixels.map((point) => Number(point.z));
-  const clamp = (value) => Math.min(200, Math.max(3, Math.round(value)));
-  return {
-    // The panel sits on the dots, not behind them: the glow tint then covers
-    // the letters, so a stone dot reads as a coloured neon dot.
-    name: signZoneName(name),
-    center: {
-      x: round((Math.min(...xs) + Math.max(...xs)) / 2),
-      z: round((Math.min(...zs) + Math.max(...zs)) / 2),
-    },
-    baseY: round(Math.min(...ys) - 1),
-    size: {
-      x: clamp(Math.max(...xs) - Math.min(...xs) + 2),
-      y: clamp(Math.max(...ys) - Math.min(...ys) + 2),
-      z: 3,
-    },
-  };
-}
-
 /** One Box zone over a sign, so players cannot build inside it or break it. */
-export async function protectSign({ guildId, connection, row, color = null, neon = false }) {
-  const plan = neon
-    ? buildNeonBackdropPlan({ pixels: row.pixels, baseY: row.y, name: row.name, yaw: row.yaw ?? 0 })
-    : buildSignProtectPlan({ pixels: row.pixels, baseY: row.y, name: row.name });
+export async function protectSign({ guildId, connection, row }) {
+  const plan = buildSignProtectPlan({ pixels: row.pixels, baseY: row.y, name: row.name });
   const entry = await ensureProtectBox({
     guildId,
     connection,
@@ -427,8 +408,6 @@ export async function protectSign({ guildId, connection, row, color = null, neon
     width: plan.size.x,
     height: plan.size.y,
     depth: plan.size.z,
-    // A neon colour turns the box into a glowing frame around the sign.
-    ...(color ? { color } : {}),
   });
   return {
     name: entry.name,
@@ -436,8 +415,6 @@ export async function protectSign({ guildId, connection, row, color = null, neon
     center: entry.center,
     size: entry.size,
     baseY: plan.baseY,
-    ...(color ? { color: String(color) } : {}),
-    ...(neon ? { neon: true } : {}),
   };
 }
 
@@ -494,7 +471,7 @@ export async function rebuildSignRow({ connection, row, now = () => Date.now() }
   let protectError = null;
   if (row.protect?.name) {
     try {
-      await protectSign({ guildId: row.guildId, connection, row, color: row.protect?.color ?? null, neon: Boolean(row.protect?.neon) });
+      await protectSign({ guildId: row.guildId, connection, row });
     } catch (error) {
       protectError = error.message;
       log.warn(`Sign ${row.name} is back, but its protect box is not: ${error.message}`);

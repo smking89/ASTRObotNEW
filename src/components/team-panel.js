@@ -117,7 +117,7 @@ export default {
             id: customId('team', 'config'),
             title: 'Team configuration',
             fields: [
-              { id: 'color', label: 'Team color (hex)', placeholder: '#8b5cf6', required: false },
+              { id: 'color', label: 'Team color (name or hex)', placeholder: 'red orange or #8b5cf6', required: false, maxLength: 40 },
               { id: 'badge', label: 'Badge emoji', placeholder: '🛡️', required: false },
               { id: 'raid', label: 'RaidLink channel ID', placeholder: '123456789012345678', required: false },
             ],

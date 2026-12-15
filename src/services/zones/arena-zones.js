@@ -37,7 +37,6 @@ const store = createJsonStore({
   label: 'arena',
 });
 
-export const ARENA_STATUS = Object.freeze(['open', 'live']);
 /** Dome colour: white while open, hot pink while the match runs. */
 export const ARENA_COLORS = Object.freeze({ open: '#ffffff', live: '#ff0064' });
 export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16, minMinutes: 1, maxMinutes: 60 });
@@ -599,9 +598,4 @@ export async function handleArenaChat({ guildId, connection, gamertag, message }
     await sayInGame(connection, `${gamertag}: ${error.message}`.slice(0, 200));
     return { action, arena, error: error.message };
   }
-}
-
-/** Test helper: the store path. */
-export function arenaFilePath() {
-  return store.path();
 }

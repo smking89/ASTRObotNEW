@@ -218,9 +218,9 @@ export default {
               { id: 'leave', label: 'When a player leaves', value: current.leave, maxLength: 80 },
               {
                 id: 'color',
-                label: 'Glow colour: red, blue, orange…',
+                label: 'Glow colour: red orange, sky blue, blurple…',
                 value: colourWordFor(booth.color) ?? booth.color ?? 'cyan',
-                maxLength: 20,
+                maxLength: 40,
               },
               {
                 id: 'size',

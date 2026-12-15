@@ -1,6 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { createTemplate, findTemplateByName, getTemplate, updateTemplate } from '../db/repositories/templates.js';
 import { ValidationError } from '../core/errors.js';
+import { resolveColor } from '../config/colour-words.js';
 
 /**
  * In-bot template builder.
@@ -112,9 +113,8 @@ export function parsePermissions(value) {
 function parseColor(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return 0;
-  if (/^#?[0-9a-f]{6}$/i.test(raw)) return parseInt(raw.replace('#', ''), 16);
   if (/^\d+$/.test(raw)) return Math.min(0xffffff, Number(raw));
-  throw new ValidationError('Color must be a hex value like #8b5cf6.');
+  return Number.parseInt(resolveColor(raw).hex.slice(1), 16);
 }
 
 function readName(value, label) {

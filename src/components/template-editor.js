@@ -41,7 +41,7 @@ export default {
             title: 'Add a role',
             fields: [
               { id: 'name', label: 'Role name', required: true, maxLength: 100 },
-              { id: 'color', label: 'Color (hex, blank = none)', placeholder: '#8b5cf6', required: false, maxLength: 7 },
+              { id: 'color', label: 'Color (name or hex, blank = none)', placeholder: 'red orange or #8b5cf6', required: false, maxLength: 40 },
               { id: 'permissions', label: 'Permissions (names or bitfield)', placeholder: 'ManageMessages, KickMembers', required: false, maxLength: 300 },
               { id: 'hoist', label: 'Show separately (yes/no)', placeholder: 'no', required: false, maxLength: 5 },
               { id: 'mentionable', label: 'Mentionable (yes/no)', placeholder: 'no', required: false, maxLength: 5 },

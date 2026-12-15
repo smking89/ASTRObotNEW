@@ -18,7 +18,11 @@ export default {
     builder
       .addStringOption((option) => option.setName('name').setDescription('Booth name, for example queue1.').setRequired(true).setMaxLength(20))
       .addStringOption((option) =>
-        option.setName('color').setDescription('Glow colour by word: red, blue, orange… Default cyan.').setRequired(false).setMaxLength(20),
+        option
+          .setName('color')
+          .setDescription('Glow colour by name (red orange, sky blue, blurple…) or hex. Default cyan.')
+          .setRequired(false)
+          .setMaxLength(40),
       )
       .addIntegerOption((option) => option.setName('width').setDescription('Width in 3 m tiles. Default 1.').setRequired(false).setMinValue(1).setMaxValue(20))
       .addIntegerOption((option) => option.setName('depth').setDescription('Depth in 3 m tiles. Default 1.').setRequired(false).setMinValue(1).setMaxValue(20))

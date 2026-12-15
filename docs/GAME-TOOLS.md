@@ -189,7 +189,12 @@ Two example signs:
 
 - Dot types: stone node, metal node, sulphur node, wood storage box, barrel.
 - Text: A-Z, 0-9 and basic punctuation, up to 12 characters.
-- Grid: the 5x7 font. Spacing is 1 to 5 m between dots (default 3).
+- Grid: the 5x7 font. Spacing is 1 to 5 m between dots (default 3),
+  decimals allowed, for entity signs and edits. A wider spacing makes the sign
+  wider but does not use fewer dots. Neon signs keep their fixed 1.68 m dot
+  spacing so the dots overlap and blend.
+- Player signs are capped: 8 letters per line, 1-3 m spacing, at most 80 dots
+  and 2 saved signs per player. Players cannot make neon signs or Box zones.
 - The sign is placed 2 m in front of the staff member, at their live position
   and facing angle. No coordinates are typed.
 - Limit: 140 entities per sign. Shorter text is safer for player frames.
@@ -259,6 +264,22 @@ entity of that type on the map, such as all stone nodes.
   the bot sends `<br>`. Colour tags are removed.
 - Players start with quick chat **Move out**, switch public/private with
   **Be careful**, and leave with **Retreat**, which also opens the lobby.
+
+## Colors
+
+- Every colour option uses one shared resolver: `/sign colors:`, `/dome create
+  colors:`, `/booth create color:`, `/team config color:`, `/white-label`,
+  settings with colour fields, templates and custom zones.
+- Type a name or a hex code. Spaces, hyphens and underscores do not matter:
+  `Red Orange`, `red-orange`, `redorange`, `LIME GREEN` and `lime_green` all
+  work. Any `#RRGGBB`, `RRGGBB` or `#RGB` code works too.
+- Names cover all standard CSS colours plus multi-word, neon and gaming names
+  such as `red orange`, `burnt orange`, `neon green`, `mint green`, `blurple`,
+  `sky blue`, `hot pink`, `rose gold` and `off white`.
+- The resolver gives two shapes: `hex` (`#FF4500`) for rich-text tags and
+  `rgb` (`(255,69,0)`) for `zones.editcustomzone color`. An unknown name gives
+  an error with examples.
+- `/colors` lists every name; `/colors search:neon` filters the list.
 
 Pyramids and houses are still built by players in game. `/spawn` can add nodes,
 boxes and props to decorate or fill a build, and `/protect` keeps the build

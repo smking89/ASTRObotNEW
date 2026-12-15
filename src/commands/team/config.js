@@ -11,7 +11,9 @@ export default {
   access: 'team',
   configure(sub) {
     sub.addStringOption((option) => option.setName('tag').setDescription('New clan tag').setMaxLength(5));
-    sub.addStringOption((option) => option.setName('color').setDescription('Colour by word (red, blue, orange…) or a code.').setMaxLength(20));
+    sub.addStringOption((option) =>
+      option.setName('color').setDescription('Colour by name (red orange, sky blue, blurple…) or a hex code.').setMaxLength(40),
+    );
     sub.addRoleOption((option) => option.setName('role').setDescription('Discord role representing the team'));
   },
   async execute(ctx) {

@@ -28,7 +28,7 @@ const log = createLogger('killfeed');
  *   {KillerPvEKills} {KillerPvEDeaths} {KillerPvEKD} and victim equivalents
  */
 /** Removes a weapon clause such as "using {weapon}" when no weapon is known. */
-export function stripWeaponClause(template) {
+function stripWeaponClause(template) {
   return String(template ?? '').replace(
     /\s*(?:[·•|/-]\s*)?(?:\b(?:with|using|by)\s+)?(?:<#[0-9a-fA-F]{6}>)?\*{0,2}\{weapon\}\*{0,2}(?:<#>)?/gi,
     '',
@@ -36,7 +36,7 @@ export function stripWeaponClause(template) {
 }
 
 /** The weapon name for a kill, or '' when the console did not send one. */
-export function killWeapon(event) {
+function killWeapon(event) {
   const weapon = String(event?.weapon ?? '').trim();
   return weapon && weapon.toLowerCase() !== 'unknown' ? weapon : '';
 }

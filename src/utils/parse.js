@@ -1,5 +1,5 @@
 import { ValidationError } from '../core/errors.js';
-import { colourHex, colourWordLine } from '../config/colour-words.js';
+import { resolveColor } from '../config/colour-words.js';
 
 /** Input parsing shared by commands, modals and the RCON parser. */
 
@@ -52,17 +52,11 @@ export function parseUserId(value) {
 }
 
 /**
- * A colour word (`red`, `blue`) or a hex code, as 0xRRGGBB.
- * A word is the first choice, so owners never have to type a code.
+ * A colour name (`red`, `red orange`, `blurple`) or hex code, as 0xRRGGBB.
+ * All names go through the shared resolveColor helper.
  */
 export function parseHexColor(value) {
-  const hex = colourHex(value);
-  if (hex) return Number.parseInt(hex.slice(1), 16);
-  const cleaned = String(value ?? '').replace(/^#/, '').trim();
-  if (/^[0-9a-f]{6}$/i.test(cleaned)) return Number.parseInt(cleaned, 16);
-  throw new ValidationError(
-    `Colour must be a word such as ${colourWordLine({ limit: 6 })}, or a 6 digit code such as \`#8b5cf6\`.`,
-  );
+  return Number.parseInt(resolveColor(value).hex.slice(1), 16);
 }
 
 /**

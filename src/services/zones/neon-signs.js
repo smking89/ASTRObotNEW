@@ -360,8 +360,3 @@ export async function sweepExpiredSigns({ rconManager, now = () => Date.now(), o
 
   return { removed, skipped, due: due.length };
 }
-
-/** Test helper: where the file lives (also shown in `/sign info` for staff). */
-export function signsFilePath() {
-  return signStore.path();
-}

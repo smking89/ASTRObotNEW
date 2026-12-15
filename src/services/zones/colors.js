@@ -1,19 +1,12 @@
-import { ValidationError } from '../../core/errors.js';
-import { COLOUR_WORDS, colourWordLine } from '../../config/colour-words.js';
+import { resolveColor } from '../../config/colour-words.js';
 
 /**
  * Colour helpers for custom zones.
  *
  * The console takes colours as `(R,G,B)` with values 0-255, not colour names,
- * so every input is converted here before it reaches `zones.customzoneinfo`.
+ * so every input goes through resolveColor and its `channels` before it
+ * reaches `zones.editcustomzone`.
  */
-
-// One palette for the whole bot lives in src/config/colour-words.js.
-const hexTriple = (hex) => [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
-
-export const NAMED_COLORS = Object.freeze(
-  Object.fromEntries(Object.entries(COLOUR_WORDS).map(([name, hex]) => [name, hexTriple(hex)])),
-);
 
 function clampChannel(value) {
   const number = Math.round(Number(value));
@@ -21,29 +14,19 @@ function clampChannel(value) {
   return Math.max(0, Math.min(255, number));
 }
 
-/** Accepts `(0,255,255)`, `#00ffff`, `0,255,255`, `cyan` or an [r,g,b] array. */
+/** Accepts `(0,255,255)`, `#00ffff`, `0,255,255`, `red orange`, `blurple` or an [r,g,b] array. */
 export function parseColor(input) {
   if (Array.isArray(input) && input.length >= 3) {
     return [clampChannel(input[0]), clampChannel(input[1]), clampChannel(input[2])];
   }
 
-  const raw = String(input ?? '').trim().toLowerCase();
-  if (!raw) return [...NAMED_COLORS.white];
-
-  if (NAMED_COLORS[raw]) return [...NAMED_COLORS[raw]];
-
-  const hex = raw.startsWith('#') ? raw.slice(1) : raw;
-  if (/^[0-9a-f]{3}$/.test(hex)) {
-    return [...hex].map((char) => parseInt(char + char, 16));
-  }
-  if (/^[0-9a-f]{6}$/.test(hex)) {
-    return [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
-  }
+  const raw = String(input ?? '').trim();
+  if (!raw) return [...resolveColor('white').channels];
 
   const tuple = raw.match(/^\(?\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)?$/);
   if (tuple) return [clampChannel(tuple[1]), clampChannel(tuple[2]), clampChannel(tuple[3])];
 
-  throw new ValidationError(`Unknown colour "${input}". Use a word such as ${colourWordLine({ limit: 6 })}, or a code such as #00FFFF.`);
+  return [...resolveColor(raw).channels];
 }
 
 /** Parses a comma-separated colour list into 1-3 RGB triples. */

@@ -21,6 +21,10 @@ import {
   spawnEntitySign,
   takeEntitySign,
   updateEntitySign,
+  MAX_PLAYER_SIGN_PIXELS,
+  MAX_PLAYER_SIGNS,
+  MAX_PLAYER_SPACING,
+  MAX_SIGN_PIXELS,
 } from '../services/entity-signs.js';
 import {
   createNeonSign,
@@ -58,7 +62,12 @@ export default {
         ),
     )
     .addNumberOption((option) =>
-      option.setName('spacing').setDescription('Metres between dots (1-5). Default 3.').setRequired(false).setMinValue(1).setMaxValue(5),
+      option
+        .setName('spacing')
+        .setDescription('Metres between dots (1-5, entity signs only). Default 3.')
+        .setRequired(false)
+        .setMinValue(1)
+        .setMaxValue(5),
     )
     .addStringOption((option) =>
       option.setName('name').setDescription('Name for this sign, so you can remove it later (up to 20).').setRequired(false).setMaxLength(20),
@@ -177,7 +186,7 @@ export default {
     if (ctx.option('preview')) {
       const text = ctx.option('text');
       if (!text) throw new ValidationError('Give the sign text to preview, for example `/sign preview:true text:WELCOME`.');
-      const preview = renderSignPreview({ text, spacing: Number(ctx.option('spacing')) || 3 });
+      const preview = renderSignPreview({ text, spacing: ctx.option('spacing') ?? 3 });
       await ctx.reply({
         embeds: [
           buildEmbed({
@@ -242,6 +251,7 @@ export default {
       const plan = buildSignEditPlan({
         row,
         text,
+        spacing: ctx.option('spacing') != null ? Number(ctx.option('spacing')) : undefined,
         flip: ctx.option('flip') ?? undefined,
         rotate: ctx.option('rotate') != null ? Number(ctx.option('rotate')) : undefined,
       });
@@ -489,14 +499,29 @@ export default {
 
     // Player signs are small and short, so one bad sign cannot flood the map.
     if (!staff) {
+      if (ctx.option('colors')) {
+        throw new ValidationError('Only staff can make neon signs. Leave `colors` empty for a small sign.');
+      }
       if (String(text).trim().length > 8) {
         throw new ValidationError('Player signs hold up to 8 letters. Ask staff for a longer sign.');
       }
       if (String(ctx.option('text2') ?? '').trim().length > 8) {
         throw new ValidationError('Player signs hold up to 8 letters per line. Ask staff for a longer sign.');
       }
+      const wantedSpacing = Number(ctx.option('spacing'));
+      if (Number.isFinite(wantedSpacing) && wantedSpacing > MAX_PLAYER_SPACING) {
+        throw new ValidationError(`Player signs use spacing 1-${MAX_PLAYER_SPACING} m. Ask staff for a bigger sign.`);
+      }
       if (ctx.option('protect') === true) {
         throw new ValidationError('Only staff can protect a sign with a Box zone.');
+      }
+      const mine = (await listEntitySigns({ guildId: ctx.guildId })).filter(
+        (row) => String(row.ownerDiscordId ?? '') === String(ctx.userId),
+      );
+      if (mine.length >= MAX_PLAYER_SIGNS) {
+        throw new ValidationError(
+          `You already have ${MAX_PLAYER_SIGNS} saved signs. Remove one with \`/sign remove:true name:…\` before you build another.`,
+        );
       }
     }
 
@@ -550,9 +575,10 @@ export default {
       y: pose.position.y,
       z: pose.position.z,
       yaw,
-      spacing: Number(ctx.option('spacing')) || 3,
+      spacing: ctx.option('spacing') ?? 3,
       flip: Boolean(ctx.option('flip')),
       rotate: Number(ctx.option('rotate')) || 0,
+      maxPixels: staff ? MAX_SIGN_PIXELS : MAX_PLAYER_SIGN_PIXELS,
     });
 
     const result = await spawnEntitySign({ guildId: ctx.guildId, connection, shortname: pixel.shortname, plan });

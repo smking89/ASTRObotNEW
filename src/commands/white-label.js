@@ -39,16 +39,16 @@ export default {
       option.setName('wordmark-url').setDescription('Public https URL for the logo/wordmark.').setMaxLength(500),
     )
     .addStringOption((option) =>
-      option.setName('brand-color').setDescription('Primary colour by word: red, blue, orange… or a code.').setMaxLength(20),
+      option.setName('brand-color').setDescription('Primary colour by name (red orange, blurple…) or hex.').setMaxLength(40),
     )
     .addStringOption((option) =>
-      option.setName('accent-color').setDescription('Accent colour by word: cyan, gold… or a code.').setMaxLength(20),
+      option.setName('accent-color').setDescription('Accent colour by name (sky blue, neon pink…) or hex.').setMaxLength(40),
     )
     .addStringOption((option) =>
-      option.setName('background-color').setDescription('Background colour by word, e.g. black, or a code.').setMaxLength(20),
+      option.setName('background-color').setDescription('Background colour by name (off white, black…) or hex.').setMaxLength(40),
     )
     .addStringOption((option) =>
-      option.setName('text-color').setDescription('Text colour by word, e.g. white, or a code.').setMaxLength(20),
+      option.setName('text-color').setDescription('Text colour by name (gold, light gray…) or hex.').setMaxLength(40),
     )
     .addBooleanOption((option) => option.setName('reset').setDescription('Reset global branding to the AstroBot defaults.')),
   access: 'developer',
@@ -72,7 +72,7 @@ export default {
           buildEmbed({
             title: '🎨 White-label branding',
             description:
-              'Set any of the options below to update the brand. Colours accept #e62127 or e62127. A database backup is created before the first change.',
+              'Set any of the options below to update the brand. Colours accept a name (red orange, blurple, sky blue…) or a hex code like #e62127. Run /colors for all names. A database backup is created before the first change.',
             fields: brandFields(current),
             footer: 'Superadmin · white-label',
             color: COLORS.brand,
