@@ -30,6 +30,8 @@ export const QUICK_SECTIONS = {
       { path: 'channels.joins', label: 'Join/leave channel', type: 'channel' },
       { path: 'channels.raids', label: 'Raid alert channel', type: 'channel' },
       { path: 'channels.modLog', label: 'Mod log channel', type: 'channel' },
+      { path: 'channels.adminFeed', label: 'Admin feed channel', type: 'channel' },
+      { path: 'channels.noteFeed', label: 'Note feed channel', type: 'channel' },
       { path: 'channels.broadcasts', label: 'Broadcast channel', type: 'channel' },
       { path: 'games.jackpot.milestoneChannelId', label: 'Jackpot milestone channel', type: 'channel' },
     ],

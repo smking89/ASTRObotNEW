@@ -6,6 +6,7 @@ import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity } from '
 import { createJsonStore } from './zones/zone-store.js';
 import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
 import { positionForLinkedUser, positionForUser } from './player-pose.js';
+import { postAdminSpawn } from './activity-feeds.js';
 
 const log = createLogger('spawn-points');
 
@@ -129,7 +130,18 @@ export async function listSpawnPoints({ guildId }) {
  * Spawns one entity type at the linked player's live position. The caller gives
  * the amount; the console reply is returned so a refusal stays visible.
  */
-export async function spawnEntityAtStaff({ guildId, userId, connection, shortname, amount = 1, targetUserId = null }) {
+export async function spawnEntityAtStaff({
+  guildId,
+  userId,
+  connection,
+  shortname,
+  amount = 1,
+  targetUserId = null,
+  client = null,
+  actorId = null,
+  actorName = null,
+  source = 'Spawn command',
+}) {
   const entity = findSpawnEntity(shortname);
   if (!entity) throw new ValidationError('Pick an entity from the list.');
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -159,6 +171,22 @@ export async function spawnEntityAtStaff({ guildId, userId, connection, shortnam
     }
   }
 
+  if (spawned > 0) {
+    await postAdminSpawn({
+      client,
+      guildId,
+      actorId: actorId ?? userId,
+      actorName,
+      entityName: entity.name,
+      spawned,
+      amount: runs,
+      position: pose.position,
+      serverLabel: connection.label ?? null,
+      targetName: targetUserId ? pose.gamertag ?? null : null,
+      source,
+    });
+  }
+
   return { entity, pose, command, spawned, lastReply, ids, amount: runs };
 }
 
@@ -166,7 +194,7 @@ export async function spawnEntityAtStaff({ guildId, userId, connection, shortnam
  * Spawns every point that is due. A point with no connected server keeps its
  * place, so nothing is lost while the game server is offline.
  */
-export async function runDueSpawnPoints({ rconManager, now = () => Date.now() } = {}) {
+export async function runDueSpawnPoints({ rconManager, client = null, now = () => Date.now() } = {}) {
   return withStore(async () => {
     const state = await readSpawnPoints();
     if (state.points.length === 0) return 0;
@@ -197,7 +225,22 @@ export async function runDueSpawnPoints({ rconManager, now = () => Date.now() } 
       }
       point.lastRun = now();
       changed = true;
-      if (sent > 0) log.info(`Spawn point ${point.name}: ${sent} × ${point.entityName}.`);
+      if (sent > 0) {
+        log.info(`Spawn point ${point.name}: ${sent} × ${point.entityName}.`);
+        await postAdminSpawn({
+          client,
+          guildId: point.guildId,
+          actorName: 'Repeating spawn',
+          entityName: point.entityName,
+          spawned: sent,
+          amount: point.amount,
+          position: point,
+          serverLabel: connection.label ?? null,
+          source: 'Repeating spawn',
+          repeatName: point.name,
+          repeatMinutes: point.everyMinutes,
+        });
+      }
     }
 
     if (changed) await writeSpawnPoints(state);
@@ -205,13 +248,13 @@ export async function runDueSpawnPoints({ rconManager, now = () => Date.now() } 
   });
 }
 
-export function startSpawnPointLoop({ rconManager, intervalMs = 30_000 } = {}) {
+export function startSpawnPointLoop({ rconManager, client = null, intervalMs = 30_000 } = {}) {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      await runDueSpawnPoints({ rconManager });
+      await runDueSpawnPoints({ rconManager, client });
     } catch (error) {
       log.warn(`Spawn point tick failed: ${error.message}`);
     } finally {

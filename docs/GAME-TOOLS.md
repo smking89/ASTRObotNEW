@@ -48,6 +48,11 @@ press **Spawn now**.
 - Rows live in `data/spawn-points.json`. The loop checks every 30 seconds.
 - `name` needs `every`, and `every` needs `name`.
 
+## Admin and note feeds
+
+- The **Admin feed** channel logs every admin or moderator spawn from `/spawn`, the spawn panel and repeating spawns. Each post shows the staff member, entity, count, position, server and source. It also logs spawn lines that arrive from the Rust console. Set it in `/config` or `/set`, or leave it empty to use a channel named `admin-feed`.
+- The **Note feed** channel logs text that players write on notes in game. Set it in `/config` or `/set`, or leave it empty to use a channel named `note-feed`. The console line can look like `[NOTE] Name: text`, `Name wrote a note: text` or `Note by Name: text`; the bot keeps the player name and the note text.
+
 ## Kit trigger and cooldowns
 
 The **Kit Builder** panel sets a kit up without a command string:

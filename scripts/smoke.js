@@ -82,6 +82,7 @@ import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../
 import { repairFooterText, visibleFooter } from '../src/services/footer-repair.js';
 import { vipItemIdFromFooter } from '../src/services/vip-store-service.js';
 import { TelemetryRouter } from '../src/services/rcon/telemetry.js';
+import { postAdminAction, postAdminSpawn, postPlayerNote } from '../src/services/activity-feeds.js';
 import { evaluateProtection, isSrpActive, withinZone } from '../src/services/rcon/protection.js';
 import { startRound, hit, renderState } from '../src/services/games/blackjack.js';
 import { rollDice } from '../src/services/games/dice.js';
@@ -1916,6 +1917,62 @@ async function main() {
 
   const join = parseLine('Bob joined the server', { guildId: GUILD });
   ok('parser detects joins', join?.kind === 'join' && join.player.name === 'Bob');
+  ok(
+    'parser keeps player names and note text from console note lines',
+    (() => {
+      const wrote = parseLine('Alice wrote a note: Meet at Outpost', { guildId: GUILD });
+      const bracketed = parseLine('[NOTE] Bob: Trade at bandit', { guildId: GUILD });
+      const byline = parseLine('Note by Carol: Hello there', { guildId: GUILD });
+      const placed = parseLine('Dave placed a note saying: Keep out', { guildId: GUILD });
+      return (
+        wrote?.kind === 'note' && wrote.player.name === 'Alice' && wrote.message === 'Meet at Outpost' &&
+        bracketed?.kind === 'note' && bracketed.player.name === 'Bob' && bracketed.message === 'Trade at bandit' &&
+        byline?.kind === 'note' && byline.player.name === 'Carol' && byline.message === 'Hello there' &&
+        placed?.kind === 'note' && placed.player.name === 'Dave' && placed.message === 'Keep out'
+      );
+    })(),
+  );
+  await okAsync('activity feeds send staff spawns to admin-feed and player notes to note-feed', async () => {
+    const adminSent = [];
+    const noteSent = [];
+    const adminChannel = { name: 'admin-feed', send: async (payload) => adminSent.push(payload) };
+    const noteChannel = { name: 'note-feed', send: async (payload) => noteSent.push(payload) };
+    const channels = new Map([
+      ['c-admin', adminChannel],
+      ['c-note', noteChannel],
+    ]);
+    const guild = { id: GUILD, channels: { cache: channels, fetch: async () => channels } };
+    const client = { guilds: { cache: new Map([[GUILD, guild]]), fetch: async () => guild } };
+    await postAdminSpawn({
+      client,
+      guildId: GUILD,
+      actorId: '200000000000000777',
+      actorName: 'Admin Bob',
+      entityName: 'Bear',
+      spawned: 2,
+      amount: 2,
+      position: { x: 1, y: 2, z: 3 },
+      source: 'Spawn command',
+      serverLabel: 'Astro 3X',
+    });
+    await postAdminAction({ client, guildId: GUILD, raw: 'ADMIN spawned helicopter', serverLabel: 'Astro 3X' });
+    await postPlayerNote({ client, guildId: GUILD, playerName: 'Alice', message: 'Meet at Outpost', serverLabel: 'Astro 3X' });
+    const adminJson = JSON.stringify(adminSent);
+    const noteJson = JSON.stringify(noteSent);
+    if (
+      adminSent.length !== 2 ||
+      !adminJson.includes('Admin spawn') ||
+      !adminJson.includes('Admin Bob') ||
+      !adminJson.includes('2 × Bear') ||
+      !adminJson.includes('Admin action') ||
+      noteSent.length !== 1 ||
+      !noteJson.includes('Player note') ||
+      !noteJson.includes('Alice') ||
+      !noteJson.includes('Meet at Outpost')
+    ) {
+      throw new Error(`admin=${adminJson.slice(0, 300)} note=${noteJson.slice(0, 300)}`);
+    }
+  });
 
   const damage = parseLine('Stone Wall took 250 damage from Alice[76561198000000000] at (10, 2, 30) owned by Bob', {
     guildId: GUILD,

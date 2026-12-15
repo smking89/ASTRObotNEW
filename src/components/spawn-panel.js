@@ -95,6 +95,10 @@ export default {
       shortname: entity.shortname,
       amount,
       targetUserId: target,
+      client: ctx.client,
+      actorId: ctx.userId,
+      actorName: ctx.member?.displayName ?? ctx.member?.nickname ?? ctx.user?.username ?? null,
+      source: action === 'repeat' ? 'Spawn panel · repeating spawn' : 'Spawn panel',
     });
 
     const at = `(${result.pose.position.x}, ${result.pose.position.y}, ${result.pose.position.z})`;

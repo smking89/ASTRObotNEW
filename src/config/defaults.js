@@ -35,6 +35,11 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     joins: null,
     raids: null,
     modLog: null,
+    // Admin and moderator spawns and console actions. Empty means a channel
+    // named admin-feed.
+    adminFeed: null,
+    // Player notes written in game. Empty means a channel named note-feed.
+    noteFeed: null,
     // Restart, shutdown and deploy notes. Empty means a channel whose name
     // matches bot-logs or dev-logs.
     botLogs: null,

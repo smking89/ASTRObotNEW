@@ -25,6 +25,7 @@ import { trackedPosition } from '../position-tracker.js';
 import { handleOrpChat } from '../orp-zones.js';
 import { handleArenaChat } from '../zones/arena-zones.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
+import { postAdminAction, postPlayerNote } from '../activity-feeds.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -89,6 +90,9 @@ export class TelemetryRouter {
           break;
         case 'chat':
           await this.handleChat(server, event);
+          break;
+        case 'note':
+          await this.handleNote(server, event);
           break;
         case 'pve':
           await this.handlePve(server, event);
@@ -593,22 +597,43 @@ export class TelemetryRouter {
       .catch(() => null);
   }
 
+  async handleNote(server, event) {
+    if (!event?.player?.name || !event?.message) return;
+    await postPlayerNote({
+      client: this.client,
+      guildId: event.guildId,
+      playerName: event.player.name,
+      message: event.message,
+      serverLabel: server?.label ?? null,
+    });
+  }
+
   async handleAdmin(server, event) {
     const settings = getGuildSettings(event.guildId);
     if (!settings.telemetry.adminOverrides) return;
+    const raw = String(event.raw ?? '').replaceAll('`', "'");
+    if (/\bspawn(?:ed|ing)?\b/i.test(raw)) {
+      await postAdminAction({
+        client: this.client,
+        guildId: event.guildId,
+        raw,
+        serverLabel: server?.label ?? null,
+      });
+      return;
+    }
 
     const channel = await this.resolveChannel(event.guildId, settings.channels.modLog);
     if (!channel) return;
-
     await channel
       .send({
         embeds: [
           buildEmbed({
             title: 'Admin action',
-            description: trimRcon(String(event.raw ?? '').replaceAll('`', "'"), 400, 6),
+            description: trimRcon(raw, 400, 6),
             color: COLORS.warning,
           }),
         ],
+        allowedMentions: { parse: [] },
       })
       .catch(() => null);
   }

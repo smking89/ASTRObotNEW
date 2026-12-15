@@ -268,7 +268,7 @@ export function startJobs(client) {
   const webhook = startTip4ServWebhook({ client, rconManager });
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
   const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
-  const stopSpawnPoints = startSpawnPointLoop({ rconManager });
+  const stopSpawnPoints = startSpawnPointLoop({ rconManager, client });
   const stopSignRebuild = startSignRebuildLoop({ rconManager });
   const stopBoothWatch = startBoothWatch({ rconManager });
   const stopArenaWatch = startArenaWatch({ rconManager });

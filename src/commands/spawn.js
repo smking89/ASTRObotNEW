@@ -117,6 +117,10 @@ export default {
       connection,
       shortname: entity.shortname,
       amount,
+      client: ctx.client,
+      actorId: ctx.userId,
+      actorName: ctx.member?.displayName ?? ctx.member?.nickname ?? ctx.user?.username ?? null,
+      source: 'Spawn command',
     });
 
     // A refused spawn must not become a saved point that fails forever.

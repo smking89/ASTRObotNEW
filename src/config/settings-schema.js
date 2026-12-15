@@ -368,6 +368,8 @@ export const CONFIG_SECTIONS = Object.freeze({
       channel('staff.reviewChannelId', 'Review channel'),
       channel('channels.broadcasts', 'Broadcast channel'),
       channel('channels.botLogs', 'Bot log channel', 'Restart, shutdown and deploy notes. Leave empty to use a channel named bot-logs.'),
+      channel('channels.adminFeed', 'Admin feed channel', 'Admin and moderator spawns in game. Leave empty to use a channel named admin-feed.'),
+      channel('channels.noteFeed', 'Note feed channel', 'Text that players write on notes in game. Leave empty to use a channel named note-feed.'),
       roleList('staff.recruiterRoleIds', 'Recruiter roles'),
       roleList('staff.coOwnerRoleIds', 'Co-Owner roles (server analytics and owner tools)'),
     ],
