@@ -29,6 +29,7 @@ import { postAdminAction, postPlayerNote } from '../activity-feeds.js';
 import { relayNoteToGameChat } from '../note-chat-service.js';
 import { flagCombatFromDamage, flagCombatFromKill } from '../combat-service.js';
 import { handleUnifiedChat } from '../action-engine.js';
+import { handleEventChat, handleEventKill } from '../custom-event-service.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -127,6 +128,18 @@ export class TelemetryRouter {
     const settings = getGuildSettings(event.guildId);
     const killer = resolveIdentity(event.guildId, event.killer?.name);
     const victim = resolveIdentity(event.guildId, event.victim?.name);
+    try {
+      await handleEventKill({
+        guildId: event.guildId,
+        event,
+        killer,
+        victim,
+        client: this.client,
+        connection: this.rconManager?.connectionFor?.(event.guildId),
+      });
+    } catch (error) {
+      log.warn(`Event kill hook failed for ${event.guildId}: ${error.message}`);
+    }
     const killerMember = killer?.userId ? await this.resolveMember(event.guildId, killer.userId) : null;
     const killerIsStaff = isStaffMember(killerMember, event.guildId);
 
@@ -530,6 +543,19 @@ export class TelemetryRouter {
         else if (result?.error) log.info(`Arena ${result.action} refused for ${event.player?.name}: ${result.error}`);
       })
       .catch((error) => log.warn('Arena quick-chat action failed', error));
+
+    // Event Quick Chat / global-chat join and leave triggers.
+    await handleEventChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+      client: this.client,
+    })
+      .then((result) => {
+        if (result?.action && !result.error) log.debug(`Event ${result.action} from chat for ${event.player?.name}.`);
+      })
+      .catch((error) => log.warn('Event chat trigger failed', error));
 
     // Unified in-game triggers: TP Home, team teleport, team summon and the
     // two-step Dial-A-Ride Quick Chat flow. Ordinary chat returns null.

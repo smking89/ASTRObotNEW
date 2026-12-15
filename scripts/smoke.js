@@ -7648,7 +7648,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v9') &&
+    footerHas(featureData.footer.text, 'v10') &&
       /QR broadcast/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
@@ -7671,7 +7671,7 @@ async function main() {
   const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'wiki guide lists features, QR broadcasts, signs, placeholders, Combat Lock and teleports',
-    footerHas(wikiData.footer.text, 'v5') &&
+    footerHas(wikiData.footer.text, 'v6') &&
       !/white-label/i.test(wikiText) &&
       !/\/dev\b/i.test(wikiText) &&
       !/\/superadmin-panel\b/i.test(wikiText) &&
@@ -7684,12 +7684,14 @@ async function main() {
       /Mystery Box/.test(wikiText) &&
       /Combat Lock/i.test(wikiText) &&
       /Team Summon/i.test(wikiText) &&
-      /Dial-A-Ride/i.test(wikiText),
+      /Dial-A-Ride/i.test(wikiText) &&
+      /Event Engine/i.test(wikiText) &&
+      /Quick Chat/i.test(wikiText),
     wikiText.slice(0, 300),
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 9 && panelDefinitions.wiki.revision === 5,
+    panelDefinitions.features.revision === 10 && panelDefinitions.wiki.revision === 6,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(

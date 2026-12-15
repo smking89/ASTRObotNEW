@@ -53,6 +53,9 @@ export function extractCoordinates(line) {
  */
 export const WEAPON_NAMES = new Map([
   ['rifle.ak', 'AK-47'],
+  ['rifle.l96', 'L96'],
+  ['knife.combat', 'Combat Knife'],
+  ['knife.bone', 'Bone Knife'],
   ['rifle.lr300', 'LR-300'],
   ['rifle.bolt', 'Bolt Action Rifle'],
   ['rifle.semiauto', 'Semi-Automatic Rifle'],
@@ -588,4 +591,85 @@ export function parseServerInfo(message) {
 
   if (found.players == null && found.queue == null) return null;
   return { players: found.players ?? 0, maxPlayers: found.maxPlayers ?? null, queue: found.queue ?? null };
+}
+
+/** Quick Chat wheel phrases Rust Console can print in the chat log. */
+export const QUICK_CHAT_PHRASES = Object.freeze([
+  "Let's go!",
+  'Yes',
+  'No',
+  'Thank You',
+  'Wait Here',
+  'Help',
+  'Good Job',
+  'Nice',
+  'Sorry',
+]);
+
+/** Lowercase, straighten apostrophes and drop punctuation for chat matching. */
+export function normalizeChatText(value) {
+  return String(value ?? '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .toLowerCase()
+    .replace(/[^a-z0-9']+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Parses a player chat line into an event join/leave trigger. Matches Quick
+ * Chat wheel text and optional global-chat aliases. Short phrases such as
+ * "No" must match the whole line so normal chat does not trigger a leave.
+ */
+export function parseQuickChatTrigger(message, { joinPhrases = [], leavePhrases = [] } = {}) {
+  const cleaned = String(message ?? '').replace(/^\s*\[qc\]\s*/i, '');
+  const text = normalizeChatText(cleaned);
+  if (!text) return null;
+  const matches = (phrases) => {
+    for (const raw of phrases) {
+      const phrase = normalizeChatText(raw);
+      if (!phrase) continue;
+      if (text === phrase) return true;
+      if (phrase.length >= 4 && text.startsWith(`${phrase} `)) return true;
+    }
+    return false;
+  };
+  if (matches(leavePhrases)) return 'leave';
+  if (matches(joinPhrases)) return 'join';
+  return null;
+}
+
+const WEAPON_TIER_ALIASES = Object.freeze({
+  'rifle.ak': ['ak47', 'ak 47', 'assault rifle', 'assaultrifle'],
+  'rifle.l96': ['l96', 'l96 rifle', 'l96rifle'],
+  'smg.thompson': ['thompson', 'custom smg'],
+  'smg.mp5': ['mp5'],
+  'pistol.revolver': ['revolver'],
+  'bow.hunting': ['hunting bow', 'bow', 'huntingbow'],
+  'rock': ['rock'],
+  'knife.combat': ['combat knife', 'knife', 'combatknife'],
+});
+
+/** True when a parsed kill weapon belongs to a configured ladder tier. */
+export function weaponMatchesTier(weapon, tierShortname) {
+  const incoming = String(weapon ?? '').trim();
+  // RCE often omits the weapon; parseLine() stores the sentinel "Unknown".
+  if (!incoming || /^(?:unknown|none|n\/?a)$/i.test(incoming)) return true;
+  const tier = String(tierShortname ?? '').trim();
+  if (!tier) return false;
+  const canon = (value) =>
+    String(value ?? '')
+      .toLowerCase()
+      .replace(/\.item$/i, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const seen = new Set([canon(incoming), canon(prettyWeapon(incoming)), canon(incoming.replace(/^.*\./, ''))]);
+  const candidates = [
+    tier,
+    tier.replace(/^.*\./, ''),
+    weaponDisplayName(tier),
+    prettyWeapon(tier),
+    ...(WEAPON_TIER_ALIASES[tier] ?? []),
+  ];
+  return candidates.filter(Boolean).some((candidate) => seen.has(canon(candidate)));
 }

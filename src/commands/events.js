@@ -3,7 +3,7 @@ import { SlashCommandBuilder } from 'discord.js';
 export default {
   data: new SlashCommandBuilder()
     .setName('events')
-    .setDescription('Server events: join Node Pyramid, Bridge Building, Gun Game, Docked Cargo and The Booth.')
+    .setDescription('Server events: join events, view schedules and configure or start custom events.')
     .setDMPermission(false),
   access: 'player',
   async execute(ctx) {

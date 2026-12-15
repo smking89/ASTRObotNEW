@@ -1,15 +1,25 @@
 import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import {
-  clearEventPoint,
   customEventProblems,
   eventConfigSummary,
   eventDef,
   getCustomEventConfig,
-  saveCustomEventConfig,
 } from '../services/custom-event-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, channelSelect, customId, navRow, row } from '../ui/components.js';
+
+const SETTINGS_TYPES = new Set([
+  'node_pyramid',
+  'node_houses',
+  'gun_game',
+  'alpha_pack',
+  'shark_infestation',
+  'boss_madness',
+  'most_wanted',
+  'docked_cargo',
+  'fallout_nuke',
+]);
 
 /** Admin configuration for one custom event type. */
 export default {
@@ -31,6 +41,7 @@ export default {
 
     const config = getCustomEventConfig(ctx.guildId, type);
     const problems = customEventProblems(type, config);
+    const options = config.options ?? {};
     const embed = buildEmbed({
       title: `${def.emoji} ${def.label} settings`,
       color: config.enabled ? COLORS.brand : COLORS.neutral,
@@ -44,39 +55,116 @@ export default {
         { name: 'Length', value: `**${config.durationMinutes} min**`, inline: true },
         { name: 'Reach radius', value: `**${config.radius} m**`, inline: true },
         {
+          name: 'Trigger',
+          value:
+            options.repeatMinutes > 0
+              ? `**Every ${options.repeatMinutes} min**${options.minPlayers > 0 ? ` · needs **${options.minPlayers}** online` : ''}`
+              : options.minPlayers > 0
+                ? `**${options.minPlayers}+ players online** · cooldown **${options.playerCooldownMinutes} min**`
+                : '**Manual**',
+          inline: true,
+        },
+        {
           name: 'Announcement channel',
           value: config.channelId ? `<#${config.channelId}>` : 'Server events default',
           inline: true,
         },
         {
-          name: 'Points',
+          name: 'Quick Chat / emote',
+          value: `Join **${options.quickChatJoin}** · Leave **${options.quickChatLeave}** · Reactions ${
+            options.reactionsEnabled !== false ? `${options.joinEmoji} / ${options.leaveEmoji}` : 'off'
+          }`,
+          inline: false,
+        },
+        {
+          name: 'Points and settings',
           value: eventConfigSummary(config, type),
           inline: false,
         },
       ],
-      footer: 'Gather POS reads your live server.printpos and saves this event point.',
+      footer: 'Gather POS reads server.printpos. Join/leave messages and triggers are configured below.',
     });
 
+    const anyPoint = def.points.some((point) => Boolean(config[point.key]));
+    const hasHouses = (options.houses?.length ?? 0) > 0;
+    const actionButtons = [
+      button({
+        id: customId('events-config', 'zone', type),
+        label: 'Create Rust zone',
+        emoji: '🗺️',
+      }),
+      button({ id: customId('events', 'refresh', type), label: 'Back', emoji: '↩️' }),
+    ];
+    if (anyPoint) {
+      actionButtons.push(
+        button({
+          id: customId('events-config', 'clearpos', type),
+          label: 'Clear points',
+          emoji: '🧹',
+        }),
+      );
+    }
+    if (hasHouses) {
+      actionButtons.push(
+        button({
+          id: customId('events-config', 'clearhouses', type),
+          label: 'Clear houses',
+          emoji: '🧹',
+        }),
+      );
+    }
+    if (config.channelId) {
+      actionButtons.push(
+        button({
+          id: customId('events-config', 'channelclear', type),
+          label: 'Use default channel',
+          emoji: '📣',
+        }),
+      );
+    }
+
+    // Discord allows 5 action rows: keep the panel within that limit.
+    const firstRow = [
+      button({
+        id: customId('events-config', 'toggle', type),
+        label: config.enabled ? 'Turn off' : 'Turn on',
+        emoji: config.enabled ? '⏸️' : '▶️',
+        style: config.enabled ? ButtonStyle.Secondary : ButtonStyle.Success,
+      }),
+      button({
+        id: customId('events-config', 'rules', type),
+        label: 'Rules & trigger',
+        emoji: '📝',
+        style: ButtonStyle.Primary,
+      }),
+      button({
+        id: customId('events-config', 'messages', type),
+        label: 'Join/leave messages',
+        emoji: '💬',
+      }),
+      button({
+        id: customId('events-config', 'discord', type),
+        label: 'Discord post & emojis',
+        emoji: '📣',
+      }),
+    ];
+    if (SETTINGS_TYPES.has(type)) {
+      firstRow.push(
+        button({
+          id: customId('events-config', 'settings', type),
+          label: 'Game settings',
+          emoji: '⚙️',
+        }),
+      );
+    }
+
     const controls = [
-      row(
-        button({
-          id: customId('events-config', 'toggle', type),
-          label: config.enabled ? 'Turn off' : 'Turn on',
-          emoji: config.enabled ? '⏸️' : '▶️',
-          style: config.enabled ? ButtonStyle.Secondary : ButtonStyle.Success,
-        }),
-        button({
-          id: customId('events-config', 'rules', type),
-          label: 'Edit rules',
-          emoji: '📝',
-          style: ButtonStyle.Primary,
-        }),
-        button({ id: customId('events', 'refresh', type), label: 'Back', emoji: '↩️' }),
-      ),
+      row(...firstRow),
+      row(...actionButtons),
       row(
         channelSelect({
           id: customId('events-config', 'channel', type),
-          placeholder: config.channelId ? 'Change the announcement channel' : 'Pick an announcement channel',
+          placeholder: config.channelId ? 'Change the event post channel' : 'Pick the event post channel',
         }),
       ),
     ];
@@ -89,31 +177,17 @@ export default {
         style: ButtonStyle.Success,
       }),
     );
-    if (pointRow.length > 0) controls.push(row(...pointRow));
-
-    const anyPoint = def.points.some((point) => Boolean(config[point.key]));
-    if (anyPoint || config.channelId) {
-      const extra = [];
-      if (anyPoint) {
-        extra.push(
-          button({
-            id: customId('events-config', 'clearpos', type),
-            label: 'Clear points',
-            emoji: '🧹',
-          }),
-        );
-      }
-      if (config.channelId) {
-        extra.push(
-          button({
-            id: customId('events-config', 'channelclear', type),
-            label: 'Use default channel',
-            emoji: '📣',
-          }),
-        );
-      }
-      controls.push(row(...extra));
+    if (type === 'node_houses') {
+      pointRow.push(
+        button({
+          id: customId('events-config', 'housepos', type),
+          label: 'Add Node House POS',
+          emoji: '🏗️',
+          style: ButtonStyle.Success,
+        }),
+      );
     }
+    if (pointRow.length > 0) controls.push(row(...pointRow));
 
     controls.push(navRow({ backPanel: 'events', refreshArgs: ['events'] }));
     return { embeds: [embed], components: controls };

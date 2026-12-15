@@ -4,11 +4,10 @@ import {
   eventDef,
   finishBridgeEvent,
   finishCustomEvent,
-  joinCustomEvent,
-  leaveCustomEvent,
+  joinEventPlayer,
+  leaveEventPlayer,
   startCustomEvent,
   stopBoothEvent,
-  teleportEventJoin,
 } from '../services/custom-event-service.js';
 
 function requireAdmin(ctx) {
@@ -39,23 +38,36 @@ export default {
     if (action === 'join') {
       const type = eventDef(arg)?.id;
       if (!type) throw new ValidationError('Unknown event type.');
-      const result = joinCustomEvent({ guildId: ctx.guildId, type, userId: ctx.userId });
-      const moved = result.active ? await teleportEventJoin({ guildId: ctx.guildId, type, userId: ctx.userId }) : false;
+      const result = await joinEventPlayer({
+        guildId: ctx.guildId,
+        type,
+        userId: ctx.userId,
+        client: ctx.client,
+        source: 'discord',
+      });
       return ctx.panel('events', {
         event: type,
-        notice: result.active
-          ? `You joined the running **${eventDef(type).label}** event.${moved ? ' You were teleported to the event point.' : ''}`
-          : `You joined the next **${eventDef(type).label}** event.`,
+        notice: result.alreadyJoined
+          ? `You are already in the running **${eventDef(type).label}** event.`
+          : result.active
+            ? `You joined the running **${eventDef(type).label}** event.${result.moved ? ' You were teleported to the event point.' : ''}`
+            : `You joined the next **${eventDef(type).label}** event.`,
       });
     }
 
     if (action === 'leave') {
       const type = eventDef(arg)?.id;
       if (!type) throw new ValidationError('Unknown event type.');
-      const removed = leaveCustomEvent({ guildId: ctx.guildId, type, userId: ctx.userId });
+      const result = await leaveEventPlayer({
+        guildId: ctx.guildId,
+        type,
+        userId: ctx.userId,
+        client: ctx.client,
+        source: 'discord',
+      });
       return ctx.panel('events', {
         event: type,
-        notice: removed ? `You left **${eventDef(type).label}**.` : `You were not in **${eventDef(type).label}**.`,
+        notice: result.removed ? `You left **${eventDef(type).label}**.` : `You were not in **${eventDef(type).label}**.`,
       });
     }
 

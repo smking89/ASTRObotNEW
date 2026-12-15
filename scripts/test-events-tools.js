@@ -6,19 +6,27 @@ import { activeTheBoothRound } from '../src/services/the-booth-service.js';
 import {
   CUSTOM_EVENT_TYPES,
   activeCustomEvent,
+  addNodeHousePoint,
+  buildNodeHouseCommands,
   buildNodePyramidCommands,
+  createEventZone,
   customEventProblems,
   eventDef,
   finishBridgeEvent,
   finishCustomEvent,
   getCustomEventConfig,
+  handleEventChat,
+  handleEventKill,
   joinCustomEvent,
   leaveCustomEvent,
   listEventSignups,
   saveCustomEventConfig,
   saveEventPoint,
   startCustomEvent,
+  tickCustomEvents,
 } from '../src/services/custom-event-service.js';
+import { CommandScheduler, RCON_COMMAND_DELAY_MS } from '../src/services/rcon/client.js';
+import { parseLine, parseQuickChatTrigger, weaponMatchesTier } from '../src/services/rcon/parser.js';
 import { balances } from '../src/services/economy-service.js';
 import { clearCooldowns, cooldownSummary } from '../src/services/cooldown-service.js';
 import { markServerClaim, serverCooldownLeft } from '../src/services/kit-service.js';
@@ -60,7 +68,10 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     if (!eventDef('node_pyramid') || !eventDef('bridge_building') || !eventDef('gun_game') || !eventDef('docked_cargo')) {
       throw new Error('one of the custom event definitions is missing');
     }
-    if (CUSTOM_EVENT_TYPES.length !== 5 || !CUSTOM_EVENT_TYPES.includes('booth')) throw new Error('event catalogue is incomplete');
+    const requiredTypes = ['node_pyramid', 'node_houses', 'bridge_building', 'gun_game', 'docked_cargo', 'alpha_pack', 'shark_infestation', 'boss_madness', 'most_wanted', 'fallout_nuke', 'booth'];
+    if (CUSTOM_EVENT_TYPES.length < requiredTypes.length || requiredTypes.some((type) => !CUSTOM_EVENT_TYPES.includes(type))) {
+      throw new Error(`event catalogue is incomplete: ${CUSTOM_EVENT_TYPES.join(',')}`);
+    }
     const nodeConfig = getCustomEventConfig(EVENT_GUILD, 'node_pyramid');
     if (nodeConfig.center?.x !== 10 || nodeConfig.center?.z !== 30) throw new Error('Gather POS center was not saved');
     const bridgeConfig = getCustomEventConfig(EVENT_GUILD, 'bridge_building');
@@ -279,6 +290,214 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       params: {},
     });
     if (!JSON.stringify(votePanel.embeds[0].data).includes('Minted currency')) throw new Error('currency vote panel missing title');
+  });
+
+  await okAsync('RCON command queue enforces the 200ms gap and preserves order', async () => {
+    if (RCON_COMMAND_DELAY_MS !== 200) throw new Error(`queue delay is ${RCON_COMMAND_DELAY_MS}, expected 200`);
+    const scheduler = new CommandScheduler({ delayMs: RCON_COMMAND_DELAY_MS });
+    const stamps = [];
+    const order = [];
+    // The scheduler timer is unref'd like the live client; keep the test event
+    // loop alive until both queued commands finish.
+    const keepAlive = setInterval(() => {}, 1000);
+    try {
+      await Promise.all([
+        scheduler.schedule(async () => {
+          stamps.push(Date.now());
+          order.push('a');
+        }),
+        scheduler.schedule(async () => {
+          stamps.push(Date.now());
+          order.push('b');
+        }),
+      ]);
+    } finally {
+      clearInterval(keepAlive);
+    }
+    if (order.join(',') !== 'a,b') throw new Error(`queue order is wrong: ${order.join(',')}`);
+    if (stamps[1] - stamps[0] < 180) throw new Error(`commands were sent ${stamps[1] - stamps[0]}ms apart`);
+  });
+
+  await okAsync('Quick Chat parser and weapon tier matcher work', async () => {
+    const triggers = { joinPhrases: ["Let's go!", 'join'], leavePhrases: ['No', 'leave'] };
+    if (parseQuickChatTrigger("Let's go!", triggers) !== 'join') throw new Error('Quick Chat join phrase failed');
+    if (parseQuickChatTrigger("[QC] Let's go!", triggers) !== 'join') throw new Error('[QC] Quick Chat join phrase failed');
+    if (parseQuickChatTrigger('No', triggers) !== 'leave') throw new Error('Quick Chat leave phrase failed');
+    if (parseQuickChatTrigger('[QC] No', triggers) !== 'leave') throw new Error('[QC] Quick Chat leave phrase failed');
+    if (parseQuickChatTrigger('join', triggers) !== 'join') throw new Error('global chat join failed');
+    if (parseQuickChatTrigger('Nothing here', triggers) !== null) throw new Error('ordinary chat triggered an event');
+    if (!weaponMatchesTier('AK-47', 'rifle.ak')) throw new Error('AK-47 tier mismatch');
+    if (!weaponMatchesTier('Hunting Bow', 'bow.hunting')) throw new Error('bow tier mismatch');
+    if (weaponMatchesTier('Rock', 'rifle.ak')) throw new Error('wrong weapon matched a tier');
+    const liveLine = parseLine('EventGunBob was killed by EventGunAlice');
+    if (liveLine?.weapon !== 'Unknown' || !weaponMatchesTier(liveLine.weapon, 'rock')) {
+      throw new Error('live kill line without a weapon did not count for Gun Game');
+    }
+  });
+
+  await okAsync('Node Houses, Gun Game, Most Wanted, chat triggers and auto triggers work', async () => {
+    const ENGINE_GUILD = '920000000000000106';
+    ensureGuild({ id: ENGINE_GUILD, name: 'Event Engine Smoke' });
+    upsertLink({ guildId: ENGINE_GUILD, userId: ALICE, platform: 'xbox', gamertag: 'EventGunAlice' });
+    upsertLink({ guildId: ENGINE_GUILD, userId: BOB, platform: 'xbox', gamertag: 'EventGunBob' });
+    upsertLink({ guildId: ENGINE_GUILD, userId: CAROL, platform: 'xbox', gamertag: 'EventChatCarol' });
+    const commands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        if (command === 'playerlist') return JSON.stringify([{ displayname: 'EventGunAlice' }]);
+        if (command.startsWith('entity.spawn ')) return 'server spawned stone-ore[9001] at (0, 0, 0)';
+        if (command.startsWith('server.printpos')) return '(10, 10, 10)';
+        return 'Command executed';
+      },
+    };
+
+    saveCustomEventConfig(ENGINE_GUILD, 'node_houses', { enabled: true, durationMinutes: 10 });
+    addNodeHousePoint({ guildId: ENGINE_GUILD, x: 100, y: 20, z: 100 });
+    addNodeHousePoint({ guildId: ENGINE_GUILD, x: 140, y: 20, z: 100 });
+    saveCustomEventConfig(ENGINE_GUILD, 'node_houses', {
+      options: {
+        nodeCount: 4,
+        spacing: 2,
+        oreRatio: { stone: 100, metal: 0, sulfur: 0 },
+        openRfFrequency: 1234,
+        closeRfFrequency: 4321,
+        warningMinutes: 1,
+      },
+    });
+    const houseConfig = getCustomEventConfig(ENGINE_GUILD, 'node_houses');
+    if (customEventProblems('node_houses', houseConfig).length !== 0) throw new Error('Node Houses should be ready with saved houses');
+    const houseCommands = buildNodeHouseCommands({
+      houses: houseConfig.options.houses,
+      oreRatio: houseConfig.options.oreRatio,
+      nodeCount: houseConfig.options.nodeCount,
+      spacing: houseConfig.options.spacing,
+    });
+    if (houseCommands.length !== 8 || !houseCommands.every((command) => command.startsWith('entity.spawn stone-ore '))) {
+      throw new Error(`Node House commands are wrong: ${houseCommands.length}`);
+    }
+    const zones = createEventZone({ guildId: ENGINE_GUILD, type: 'node_houses', createdBy: ALICE });
+    if (zones.zones.length !== 2) throw new Error(`expected 2 real Node House zones, got ${zones.zones.length}`);
+    if (zones.commands.length !== 8 || !zones.commands[0].startsWith('zones.createcustomzone "Node Houses House 1"')) {
+      throw new Error('event zones did not build native Rust custom-zone commands');
+    }
+    const again = createEventZone({ guildId: ENGINE_GUILD, type: 'node_houses', createdBy: ALICE });
+    if (again.zones.length !== 0 || again.commands.length !== 0) throw new Error('event zones were duplicated');
+
+    // Nested YAML/JSON aliases normalize to flat fields, and a later flat edit wins.
+    const YAML_GUILD = '920000000000000107';
+    ensureGuild({ id: YAML_GUILD, name: 'Event YAML Smoke' });
+    saveCustomEventConfig(YAML_GUILD, 'node_houses', { options: { messages: { join: 'NestedJoin {player}' }, triggers: { minPlayers: 3 } } });
+    const nested = getCustomEventConfig(YAML_GUILD, 'node_houses');
+    if (nested.options.joinMessage !== 'NestedJoin {player}' || nested.options.minPlayers !== 3) {
+      throw new Error('nested event option aliases did not normalize');
+    }
+    saveCustomEventConfig(YAML_GUILD, 'node_houses', { options: { joinMessage: 'FlatJoin {player}' } });
+    const flattened = getCustomEventConfig(YAML_GUILD, 'node_houses');
+    if (flattened.options.joinMessage !== 'FlatJoin {player}' || flattened.options.messages !== undefined) {
+      throw new Error('flat event edit was overridden by a stale nested alias');
+    }
+
+    // Gun Game: starter loadout, kill-log ladder advance and final kill payout.
+    saveCustomEventConfig(ENGINE_GUILD, 'gun_game', {
+      enabled: true,
+      prize: 500,
+      durationMinutes: 20,
+      center: { x: 50, y: 10, z: 50 },
+      options: { gunLadder: ['rock', 'rifle.ak'] },
+    });
+    joinCustomEvent({ guildId: ENGINE_GUILD, type: 'gun_game', userId: ALICE });
+    joinCustomEvent({ guildId: ENGINE_GUILD, type: 'gun_game', userId: BOB });
+    await startCustomEvent({ guildId: ENGINE_GUILD, type: 'gun_game', actorId: ALICE, connection: fake });
+    if (!commands.some((command) => command.startsWith('inventory.clear'))) throw new Error('Gun Game did not clear inventory');
+    if (!commands.some((command) => command.includes('rock'))) throw new Error('Gun Game did not give the first weapon');
+    const outside = await handleEventKill({
+      guildId: ENGINE_GUILD,
+      event: {
+        weapon: 'Rock',
+        npc: false,
+        coordinates: { x: 500, y: 10, z: 500 },
+        killer: { name: 'EventGunAlice' },
+        victim: { name: 'EventGunBob' },
+      },
+      killer: { userId: ALICE, gamertag: 'EventGunAlice' },
+      victim: { userId: BOB, gamertag: 'EventGunBob' },
+      connection: fake,
+    });
+    if (outside !== null) throw new Error('Gun Game counted a kill outside the arena');
+    const advance = await handleEventKill({
+      guildId: ENGINE_GUILD,
+      event: { weapon: 'Unknown', npc: false, killer: { name: 'EventGunAlice' }, victim: { name: 'EventGunBob' } },
+      killer: { userId: ALICE, gamertag: 'EventGunAlice' },
+      victim: { userId: BOB, gamertag: 'EventGunBob' },
+      connection: fake,
+    });
+    if (advance?.action !== 'gun_game_advance' || advance.level !== 1) throw new Error(`Gun Game advance failed: ${JSON.stringify(advance)}`);
+    if (!commands.some((command) => command.includes('rifle.ak'))) throw new Error('Gun Game did not give the next tier');
+    const balanceBefore = balances(ENGINE_GUILD, ALICE).wallet;
+    const win = await handleEventKill({
+      guildId: ENGINE_GUILD,
+      event: { weapon: 'AK-47', npc: false, killer: { name: 'EventGunAlice' }, victim: { name: 'EventGunBob' } },
+      killer: { userId: ALICE, gamertag: 'EventGunAlice' },
+      victim: { userId: BOB, gamertag: 'EventGunBob' },
+      connection: fake,
+    });
+    if (win?.action !== 'gun_game_win' || activeCustomEvent(ENGINE_GUILD)) throw new Error('Gun Game final kill did not end the event');
+    if (balances(ENGINE_GUILD, ALICE).wallet !== balanceBefore + 500) throw new Error('Gun Game winner was not paid');
+
+    // Most Wanted: random online target, then killer payout via kill-log hook.
+    saveCustomEventConfig(ENGINE_GUILD, 'most_wanted', { enabled: true, prize: 300, durationMinutes: 15 });
+    const manager = { onlinePlayers: () => ['eventgunalice'], connectionFor: () => fake };
+    await startCustomEvent({ guildId: ENGINE_GUILD, type: 'most_wanted', actorId: ALICE, connection: fake, rconManager: manager });
+    const wanted = activeCustomEvent(ENGINE_GUILD);
+    if (wanted?.state?.targetUserId !== ALICE) throw new Error(`Most Wanted picked the wrong target: ${JSON.stringify(wanted?.state)}`);
+    const bobBefore = balances(ENGINE_GUILD, BOB).wallet;
+    const bounty = await handleEventKill({
+      guildId: ENGINE_GUILD,
+      event: { npc: false, killer: { name: 'EventGunBob' }, victim: { name: 'EventGunAlice' } },
+      killer: { userId: BOB, gamertag: 'EventGunBob' },
+      victim: { userId: ALICE, gamertag: 'EventGunAlice' },
+      connection: fake,
+    });
+    if (bounty?.action !== 'most_wanted_kill' || activeCustomEvent(ENGINE_GUILD)) throw new Error('Most Wanted kill did not end the event');
+    if (balances(ENGINE_GUILD, BOB).wallet !== bobBefore + 300) throw new Error('Most Wanted killer was not paid');
+
+    // Global chat / Quick Chat join and leave while an event is running.
+    saveCustomEventConfig(ENGINE_GUILD, 'node_pyramid', {
+      enabled: true,
+      durationMinutes: 10,
+      center: { x: 10, y: 20, z: 30 },
+      options: { quickChatJoin: "Let's go!", quickChatLeave: 'No', globalChatJoin: true, repeatMinutes: 0, minPlayers: 0 },
+    });
+    await startCustomEvent({ guildId: ENGINE_GUILD, type: 'node_pyramid', actorId: ALICE, connection: fake });
+    const chatJoin = await handleEventChat({
+      guildId: ENGINE_GUILD,
+      gamertag: 'EventChatCarol',
+      message: "Let's go!",
+      connection: fake,
+    });
+    if (chatJoin?.action !== 'join' || !chatJoin.joined) throw new Error(`Quick Chat join failed: ${JSON.stringify(chatJoin)}`);
+    if (activeCustomEvent(ENGINE_GUILD)?.participants.length !== 1) throw new Error('Quick Chat join did not add participant');
+    const chatLeave = await handleEventChat({
+      guildId: ENGINE_GUILD,
+      gamertag: 'EventChatCarol',
+      message: 'No',
+      connection: fake,
+    });
+    if (chatLeave?.action !== 'leave' || !chatLeave.removed) throw new Error(`Quick Chat leave failed: ${JSON.stringify(chatLeave)}`);
+    if (activeCustomEvent(ENGINE_GUILD)?.participants.length !== 0) throw new Error('Quick Chat leave did not remove participant');
+    await finishCustomEvent({ guildId: ENGINE_GUILD, actorId: ALICE, connection: fake });
+
+    // Auto-start by player threshold and interval.
+    saveCustomEventConfig(ENGINE_GUILD, 'node_pyramid', {
+      options: { repeatMinutes: 5, minPlayers: 2, lastAutoRunAt: 0 },
+    });
+    await tickCustomEvents({ now: Date.now(), rconManager: manager, onlineCount: 1, client: null });
+    if (activeCustomEvent(ENGINE_GUILD)) throw new Error('event started below the player threshold');
+    await tickCustomEvents({ now: Date.now(), rconManager: manager, onlineCount: 2, client: null });
+    if (activeCustomEvent(ENGINE_GUILD)?.event_type !== 'node_pyramid') throw new Error('auto event did not start at the threshold');
+    await finishCustomEvent({ guildId: ENGINE_GUILD, actorId: ALICE, connection: fake });
   });
 
   ok('custom event panel and commands are registered', Boolean(registry.commands.get('events')) && Boolean(registry.panels.get('events')) && !registry.commands.get('the-booth'));
