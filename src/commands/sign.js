@@ -24,6 +24,7 @@ import {
 } from '../services/entity-signs.js';
 import { deleteProtectBox } from '../services/zones/protect-boxes.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
+import { clearServerZones, listServerZones } from '../services/zones/zone-cleanup.js';
 import { createLogger } from '../core/logger.js';
 
 const log = createLogger('sign');
@@ -334,14 +335,30 @@ export default {
         }
       }
 
+      // A sign whose saved row was lost still leaves its glow zone behind. The
+      // bot names those zones `sign-…` and `protect_sign-…`, so clean them too.
+      let orphans = 0;
+      try {
+        const { names } = await listServerZones({ guildId: ctx.guildId, connection });
+        const left = names.filter((entry) => /^(protect_sign-|sign-)/i.test(entry));
+        if (left.length > 0) {
+          const result = await clearServerZones({ guildId: ctx.guildId, connection, names: left });
+          orphans = result.removed.length;
+          for (const failure of result.failures) stuck.push(failure.slice(0, 120));
+        }
+      } catch (error) {
+        stuck.push(`Leftover zones were not checked: ${error.message.slice(0, 100)}`);
+      }
+
       await ctx.reply({
         embeds: [
           buildEmbed({
             title: `Signs cleared (${rows.length})`,
             description: [
               `${entities} dot(s) removed with \`entid kill\` · ${zones} Box zone(s) removed.`,
+              orphans ? `${orphans} leftover sign zone(s) removed too.` : null,
               stuck.length ? `Still there: ${stuck.join(', ')}. Run the command again.` : null,
-              rows.length === 0 ? 'There were no saved signs on this server.' : null,
+              rows.length === 0 && orphans === 0 ? 'There were no saved signs or leftover sign zones on this server.' : null,
             ]
               .filter(Boolean)
               .join('\n'),
