@@ -283,6 +283,84 @@ export default {
     }
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+
+    if (ctx.option('remove')) {
+      const name = ctx.option('name');
+      if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
+
+      // A neon sign is a set of zones, not entities, so it has its own delete.
+      // The ownership check runs before the connection check, so an offline
+      // server still shows the real reason.
+      const neonRow = await findNeonSign({ guildId: ctx.guildId, signName: name });
+      if (neonRow) {
+        if (!staff && String(neonRow.ownerDiscordId ?? '') !== String(ctx.userId)) {
+          throw new ValidationError('You can only delete your own sign.');
+        }
+        const removed = await deleteNeonSign({
+          guildId: ctx.guildId,
+          connection,
+          signName: name,
+          ownerDiscordId: ctx.userId,
+          isAdmin: staff,
+        });
+        await ctx.reply({
+          embeds: [
+            buildEmbed({
+              title: `Neon sign removed: ${removed.name}`,
+              description: `${removed.zoneNames?.length ?? 0} dot zone(s) removed.`,
+              color: COLORS.success,
+            }),
+          ],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const existing = await findEntitySign({ guildId: ctx.guildId, name });
+      if (!existing) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
+      if (!staff && String(existing.ownerDiscordId ?? '') !== String(ctx.userId)) {
+        throw new ValidationError('You can only delete your own sign.');
+      }
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+
+      const row = await takeEntitySign({ guildId: ctx.guildId, name });
+      const result = await removeSignEntities({ connection, ids: row.ids });
+      let zoneNote = null;
+      if (row.protect?.name) {
+        try {
+          await deleteProtectBox({ guildId: ctx.guildId, connection, name: row.protect.name });
+          zoneNote = `Box zone \`${row.protect.name}\` removed.`;
+        } catch (error) {
+          zoneNote = `The Box zone stayed: ${error.message.slice(0, 160)}. Remove it with \`/protect name:${row.protect.name} remove:true\`.`;
+        }
+      }
+
+      // Keep the ids that did not die, so a second try can finish the job.
+      if (result.remaining.length > 0) {
+        await restoreEntitySign({ ...row, ids: result.remaining });
+      }
+
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: result.remaining.length === 0 ? `Sign removed: ${row.name}` : `Sign partly removed: ${row.name}`,
+            description: [
+              `${result.removed} of ${row.ids.length} entities removed with \`entid kill\`.`,
+              zoneNote,
+              result.remaining.length ? `${result.remaining.length} entities stay. Run the command again.` : null,
+              result.failures[0] ? `Console: \`${result.failures[0]}\`` : null,
+              row.ids.length !== row.ids.filter((id) => /^\d+$/.test(id)).length ? 'Some ids were not saved; use `/sign list:true` to check.' : null,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            color: result.remaining.length === 0 ? COLORS.success : COLORS.neutral,
+          }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
     if (ctx.option('edit')) {
@@ -481,76 +559,6 @@ export default {
               .filter(Boolean)
               .join('\n'),
             color: stuck.length === 0 ? COLORS.success : COLORS.neutral,
-          }),
-        ],
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    if (ctx.option('remove')) {
-      const name = ctx.option('name');
-      if (!name) throw new ValidationError('Give the sign name with `name:`. Use `/sign list:true` to see names.');
-
-      // A neon sign is a set of zones, not entities, so it has its own delete.
-      const neonRow = await findNeonSign({ guildId: ctx.guildId, signName: name });
-      if (neonRow) {
-        const removed = await deleteNeonSign({
-          guildId: ctx.guildId,
-          connection,
-          signName: name,
-          ownerDiscordId: ctx.userId,
-          isAdmin: staff,
-        });
-        await ctx.reply({
-          embeds: [
-            buildEmbed({
-              title: `Neon sign removed: ${removed.name}`,
-              description: `${removed.zoneNames?.length ?? 0} dot zone(s) removed.`,
-              color: COLORS.success,
-            }),
-          ],
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const existing = await findEntitySign({ guildId: ctx.guildId, name });
-      if (!existing) throw new ValidationError(`No saved sign named \`${name}\` on this server.`);
-      if (!staff && String(existing.ownerDiscordId ?? '') !== String(ctx.userId)) {
-        throw new ValidationError('You can only delete your own sign.');
-      }
-      const row = await takeEntitySign({ guildId: ctx.guildId, name });
-      const result = await removeSignEntities({ connection, ids: row.ids });
-      let zoneNote = null;
-      if (row.protect?.name) {
-        try {
-          await deleteProtectBox({ guildId: ctx.guildId, connection, name: row.protect.name });
-          zoneNote = `Box zone \`${row.protect.name}\` removed.`;
-        } catch (error) {
-          zoneNote = `The Box zone stayed: ${error.message.slice(0, 160)}. Remove it with \`/protect name:${row.protect.name} remove:true\`.`;
-        }
-      }
-
-      // Keep the ids that did not die, so a second try can finish the job.
-      if (result.remaining.length > 0) {
-        await restoreEntitySign({ ...row, ids: result.remaining });
-      }
-
-      await ctx.reply({
-        embeds: [
-          buildEmbed({
-            title: result.remaining.length === 0 ? `Sign removed: ${row.name}` : `Sign partly removed: ${row.name}`,
-            description: [
-              `${result.removed} of ${row.ids.length} entities removed with \`entid kill\`.`,
-              zoneNote,
-              result.remaining.length ? `${result.remaining.length} entities stay. Run the command again.` : null,
-              result.failures[0] ? `Console: \`${result.failures[0]}\`` : null,
-              row.ids.length !== row.ids.filter((id) => /^\d+$/.test(id)).length ? 'Some ids were not saved; use `/sign list:true` to check.' : null,
-            ]
-              .filter(Boolean)
-              .join('\n'),
-            color: result.remaining.length === 0 ? COLORS.success : COLORS.neutral,
           }),
         ],
         flags: MessageFlags.Ephemeral,

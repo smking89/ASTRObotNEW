@@ -196,6 +196,7 @@ export async function createNeonSign({
   random = Math.random,
   now = () => Date.now(),
 }) {
+  if (!isAdmin) throw new ValidationError('Only staff can make neon signs.');
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
   const state = await readSigns();

@@ -217,8 +217,9 @@ Two example signs:
   wider but does not use fewer dots. Neon signs keep their fixed 1.68 m dot
   spacing so the dots overlap and blend.
 - Player signs are capped: 8 letters per line, 1-3 m spacing, at most 80 dots
-  and 2 saved signs per player. Players cannot make neon signs or Box zones.
-  Permission errors show before the server connection check.
+  and 2 saved signs per player. Players cannot make neon signs, protect a sign
+  with a Box zone, or delete another player's sign. Permission, ownership and
+  input errors show before the server connection check.
 - The sign is placed 2 m in front of the staff member, at their live position
   and facing angle. No coordinates are typed.
 - Limit: 140 entities per sign. Shorter text is safer for player frames.
@@ -249,9 +250,10 @@ Two example signs:
   A smaller uptime means the game server started again, so every saved sign goes
   back up. A bot restart alone does not rebuild anything.
 - `/sign list:true` shows the saved signs (`astro`, `koba`), their text and
-  their dot count. Staff only.
+  their dot count. Staff see every sign, including neon signs. Players see only
+  their own signs, so they can find the name to remove.
 - Player signs stay small: each line holds up to 8 letters. Players cannot
-  edit, rebuild, list, turn on auto rebuild, protect with a Box zone, or
+  edit, rebuild, clear, turn on auto rebuild, protect with a Box zone, or
   delete another player's sign. Every sign row saves its owner, so a player
   can remove only their own sign; staff can remove any sign.
 - The killfeed layout fills `{weapon}` and drops the weapon clause when the

@@ -5859,7 +5859,7 @@ async function main() {
     try {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
       const off = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI' } });
-      const removeOff = await run({ grants: [ACCESS.PLAYER], options: { remove: true, name: 'HI' } });
+      const removeNoName = await run({ grants: [ACCESS.PLAYER], options: { remove: true } });
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', true, { actorId: ALICE });
       const neon = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue' } });
       const neonNoText = await run({ grants: [ACCESS.PLAYER], options: { colors: 'red,blue' } });
@@ -5871,7 +5871,7 @@ async function main() {
       const staffNeon = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red,blue' } });
       const okAll =
         off.includes('Only staff can make signs') &&
-        removeOff.includes('not connected') &&
+        removeNoName.includes('Give the sign name') &&
         neon.includes('Only staff can make neon signs') &&
         neonNoText.includes('Only staff can make neon signs') &&
         neonSpacing.includes('Only staff can make neon signs') &&
@@ -5881,11 +5881,101 @@ async function main() {
         toggle.includes('Only staff can change who may make signs') &&
         staffNeon.includes('not connected');
       if (!okAll) {
-        throw new Error(JSON.stringify({ off, removeOff, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon }));
+        throw new Error(JSON.stringify({ off, removeNoName, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon }));
       }
     } finally {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
       runtime.rconManager = previousRcon;
+    }
+  });
+  await okAsync('player sign ownership, cap and neon service gate run before the connection check', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-perm-'));
+    const database = new URL('../src/db/index.js', import.meta.url).href;
+    const guilds = new URL('../src/db/repositories/guilds.js', import.meta.url).href;
+    const entitySigns = new URL('../src/services/entity-signs.js', import.meta.url).href;
+    const neonSigns = new URL('../src/services/zones/neon-signs.js', import.meta.url).href;
+    const signCommand = new URL('../src/commands/sign.js', import.meta.url).href;
+    const script = `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      const { initDatabase } = await import(${JSON.stringify(database)});
+      initDatabase();
+      const { ensureGuild, patchGuildSetting } = await import(${JSON.stringify(guilds)});
+      const { saveEntitySign } = await import(${JSON.stringify(entitySigns)});
+      const { createNeonSign } = await import(${JSON.stringify(neonSigns)});
+      const { default: command } = await import(${JSON.stringify(signCommand)});
+      const GUILD = 'g1';
+      const ALICE = 'a1';
+      const BOB = 'b1';
+      ensureGuild({ id: GUILD, name: 'Sign Guild' });
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', true, { actorId: ALICE });
+      const sign = (name, owner, id) => saveEntitySign({
+        guildId: GUILD, name, text: 'I', shortname: 'stone-ore', spacing: 2,
+        x: 0, y: 0, z: 0, ids: [id], pixels: [{ x: 1, y: 2, z: 3 }], ownerDiscordId: owner,
+      });
+      await sign('MY', ALICE, '111');
+      await sign('B1', BOB, '112');
+      await sign('B2', BOB, '113');
+      const signsFile = path.join(path.dirname(path.resolve(process.env.DATABASE_PATH)), 'signs.json');
+      fs.writeFileSync(signsFile, JSON.stringify({ signs: [{
+        name: 'NEON', guildId: GUILD, text: 'A', zoneNames: [], dots: [],
+        ownerDiscordId: ALICE, isAdmin: false,
+      }] }));
+      const run = async ({ user, options }) => {
+        const ctx = {
+          guildId: GUILD,
+          userId: user,
+          guild: { id: GUILD, name: 'Sign Guild' },
+          interaction: { user: { id: user }, guildId: GUILD, deferred: false, replied: false },
+          grants: new Set(),
+          defer: async () => null,
+          reply: async () => null,
+          option: (name) => (name in options ? options[name] : null),
+        };
+        let error = null;
+        try {
+          await command.execute(ctx);
+        } catch (caught) {
+          error = caught;
+        }
+        return error?.message ?? '';
+      };
+      const otherEntity = await run({ user: BOB, options: { remove: true, name: 'MY' } });
+      const ownEntity = await run({ user: ALICE, options: { remove: true, name: 'MY' } });
+      const otherNeon = await run({ user: BOB, options: { remove: true, name: 'NEON' } });
+      const missing = await run({ user: BOB, options: { remove: true, name: 'NOPE' } });
+      const cap = await run({ user: BOB, options: { text: 'HI' } });
+      let serviceNeon = '';
+      try {
+        await createNeonSign({
+          guildId: GUILD, connection: null, signName: 'X', text: 'A',
+          anchor: { x: 0, y: 0, z: 0 }, colors: 'red,blue',
+        });
+      } catch (caught) {
+        serviceNeon = caught.message;
+      }
+      console.log(JSON.stringify({ otherEntity, ownEntity, otherNeon, missing, cap, serviceNeon }));
+      const okAll =
+        otherEntity.includes('only delete your own sign') &&
+        ownEntity.includes('not connected') &&
+        otherNeon.includes('only delete your own sign') &&
+        missing.includes('No saved sign named') &&
+        cap.includes('already have 2 saved signs') &&
+        serviceNeon.includes('Only staff can make neon signs');
+      process.exit(okAll ? 0 : 1);
+    `;
+    try {
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        timeout: 30_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      throw new Error(error.stderr?.trim() || error.message);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
   const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });

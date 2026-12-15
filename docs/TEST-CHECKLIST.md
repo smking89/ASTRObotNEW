@@ -342,7 +342,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Local killfeed | Kill a player | Line or embed in `channels.killfeed` | `src/services/rcon/killfeed.js` |
 | [ ] | Placeholders | Use `{killer}`, `{weapon}`, `{distance}`, `{grid}` | All filled when the console sends that fact; unknown tokens left as typed. Astro 3X kill lines carry no weapon, so `{weapon}` drops its clause there | `src/services/rcon/placeholders.js` |
 | [ ] | Colour names | `/colors`, `/colors search:neon` | Full list; space, hyphen and underscore names resolve; unknown name names examples; `#RRGGBB` and `RRGGBB` work in every colour option | `src/config/colour-words.js` |
-| [ ] | Player sign permissions | Player runs `/sign` with `colors:`, spacing 4, `protect:true`, or a third saved sign, including while the Rust server is offline | Refused with the matching permission message before any connection error; own signs show in `/sign list:true`; player can remove only own sign | `src/commands/sign.js` |
+| [ ] | Player sign permissions | Player runs `/sign` with `colors:`, spacing 4, `protect:true`, a third saved sign, or `remove:true` on another player's sign, including while the Rust server is offline | Refused with the matching permission or ownership message before any connection error; own signs show in `/sign list:true`; player can remove only own sign | `src/commands/sign.js` |
 | [ ] | Empty clan brackets | Kill a player with no clan | No `[]` in the line | `formatKillfeed` |
 | [ ] | Game-feed placeholders | Use `{KillerPlayerName}`, `{KillerKD}` | Names, stats and ratios filled | `placeholders.js` |
 | [ ] | Embed mode | Enable `killfeed.embed` | Killer rank badge attached as thumbnail | `src/services/rcon/killfeed.js` |
