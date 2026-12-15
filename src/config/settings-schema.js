@@ -374,6 +374,41 @@ export const CONFIG_SECTIONS = Object.freeze({
       roleList('staff.coOwnerRoleIds', 'Co-Owner roles (server analytics and owner tools)'),
     ],
   },
+  'note-chat': {
+    label: 'Note Feed & Global Chat',
+    emoji: '📝',
+    description: 'Post player notes to Discord and optionally relay them to server chat with global.say.',
+    command: 'config',
+    fields: [
+      channel('channels.noteFeed', 'Note feed channel', 'Text that players write on notes in game. Leave empty to use a channel named note-feed.'),
+      boolean(
+        'noteChat.globalChat',
+        'Global note chat (global.say)',
+        'When on, player notes broadcast to the whole server HUD. Off by default. Staff can still read every note in the Discord note feed.',
+      ),
+      number('noteChat.cooldownSeconds', 'Same-player cooldown (seconds)', {
+        min: 0,
+        max: 3600,
+        help: 'Minimum wait before the same player can relay another note.',
+      }),
+      boolean(
+        'noteChat.profanityFilter',
+        'Profanity filter',
+        'Blocks notes with blocked words from global.say. The Discord note feed still logs them for staff.',
+      ),
+      json(
+        'noteChat.blockedWords',
+        'Blocked words (JSON list)',
+        'Words that stop a note from reaching global.say, for example ["badword"]. Leave the list empty to use the built-in list.',
+      ),
+      text(
+        'noteChat.layout',
+        'Global chat format',
+        'Tokens: {player} and {message}. Default: <#FFD700>[CHAT] {player}:<#FFFFFF> {message}',
+      ),
+      number('noteChat.maxLength', 'Max relayed characters', { min: 20, max: 240 }),
+    ],
+  },
   killfeed: {
     label: 'Killfeed',
     emoji: '💀',

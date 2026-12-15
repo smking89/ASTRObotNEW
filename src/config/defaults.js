@@ -388,6 +388,37 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     deaths: false,
   },
 
+  // Player notes: the Discord note feed always posts what players write.
+  // Global chat is optional and off by default. When on, the note goes to
+  // the server HUD with `global.say`, with a same-player cooldown and a
+  // profanity filter for moderation.
+  noteChat: {
+    globalChat: false,
+    cooldownSeconds: 15,
+    profanityFilter: true,
+    blockedWords: [
+      'fuck',
+      'shit',
+      'bitch',
+      'cunt',
+      'asshole',
+      'bastard',
+      'dick',
+      'pussy',
+      'whore',
+      'slut',
+      'fag',
+      'faggot',
+      'nigger',
+      'nigga',
+      'retard',
+      'rape',
+      'kys',
+    ],
+    maxLength: 180,
+    layout: '<#FFD700>[CHAT] {player}:<#FFFFFF> {message}',
+  },
+
   battlePass: {
     enabled: true,
     tiers: 100,

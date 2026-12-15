@@ -52,6 +52,7 @@ press **Spawn now**.
 
 - The **Admin feed** channel logs every admin or moderator spawn from `/spawn`, the spawn panel and repeating spawns. Each post shows the staff member, entity, count, position, server and source. It also logs spawn lines that arrive from the Rust console. Set it in `/config` or `/set`, or leave it empty to use a channel named `admin-feed`.
 - The **Note feed** channel logs text that players write on notes in game. Set it in `/config` or `/set`, or leave it empty to use a channel named `note-feed`. The console line can look like `[NOTE] Name: text`, `Name wrote a note: text` or `Note by Name: text`; the bot keeps the player name and the note text.
+- **Optional global note chat**: `/config` → **Note Feed & Global Chat** → **Global note chat (global.say)** is off by default. When on, each note also goes to the server broadcast HUD as `global.say <#FFD700>[CHAT] {player}:<#FFFFFF> {message}`. The same player waits `Same-player cooldown (seconds)` between notes (default 15). The **Profanity filter** blocks notes with blocked words from `global.say`; the Discord note feed still posts the raw note for staff. Set **Blocked words (JSON list)** to your own list, or leave it empty to use the built-in list. The **Global chat format** setting accepts `{player}` and `{message}`. Quotes, angle brackets and newlines from players are removed before the command is sent.
 
 ## Kit trigger and cooldowns
 

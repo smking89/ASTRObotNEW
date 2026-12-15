@@ -1924,11 +1924,15 @@ async function main() {
       const bracketed = parseLine('[NOTE] Bob: Trade at bandit', { guildId: GUILD });
       const byline = parseLine('Note by Carol: Hello there', { guildId: GUILD });
       const placed = parseLine('Dave placed a note saying: Keep out', { guildId: GUILD });
+      const writtenBy = parseLine('Note written by Erin: Trade at Outpost', { guildId: GUILD });
+      const dashLine = parseLine('[PLAYER NOTE] Faye - Hello there', { guildId: GUILD });
       return (
         wrote?.kind === 'note' && wrote.player.name === 'Alice' && wrote.message === 'Meet at Outpost' &&
         bracketed?.kind === 'note' && bracketed.player.name === 'Bob' && bracketed.message === 'Trade at bandit' &&
         byline?.kind === 'note' && byline.player.name === 'Carol' && byline.message === 'Hello there' &&
-        placed?.kind === 'note' && placed.player.name === 'Dave' && placed.message === 'Keep out'
+        placed?.kind === 'note' && placed.player.name === 'Dave' && placed.message === 'Keep out' &&
+        writtenBy?.kind === 'note' && writtenBy.player.name === 'Erin' && writtenBy.message === 'Trade at Outpost' &&
+        dashLine?.kind === 'note' && dashLine.player.name === 'Faye' && dashLine.message === 'Hello there'
       );
     })(),
   );
@@ -1972,6 +1976,177 @@ async function main() {
     ) {
       throw new Error(`admin=${adminJson.slice(0, 300)} note=${noteJson.slice(0, 300)}`);
     }
+  });
+
+  {
+    const { CONFIG_SECTIONS } = await import('../src/config/settings-schema.js');
+    const section = CONFIG_SECTIONS['note-chat'];
+    ok(
+      'config has a Note Feed & Global Chat section with an opt-in toggle',
+      Boolean(section) &&
+        section.fields.some((field) => field.path === 'noteChat.globalChat' && field.type === 'boolean') &&
+        section.fields.some((field) => field.path === 'channels.noteFeed' && field.type === 'channel') &&
+        section.fields.some((field) => field.path === 'noteChat.cooldownSeconds' && field.type === 'number') &&
+        section.fields.some((field) => field.path === 'noteChat.profanityFilter' && field.type === 'boolean') &&
+        getGuildSettings(GUILD).noteChat.globalChat === false,
+      JSON.stringify(section?.fields?.map((field) => field.path)),
+    );
+  }
+
+  {
+    const { buildNoteChatCommand, filterNoteMessage } = await import('../src/services/note-chat-service.js');
+    const profanity = filterNoteMessage('you are a sh1t player', {});
+    const clean = filterNoteMessage('Meet at Outpost', {});
+    const custom = filterNoteMessage('buy my scam now', { blockedWords: ['scam'] });
+    ok(
+      'note profanity filter catches plain and leet blocked words',
+      profanity.blocked &&
+        profanity.matches.includes('shit') &&
+        !clean.blocked &&
+        clean.clean === 'Meet at Outpost' &&
+        custom.blocked,
+      JSON.stringify({ profanity, clean, custom }),
+    );
+    const command = buildNoteChatCommand({
+      playerName: 'Alice"\n',
+      message: 'hello "there"\n<size=99> global.say bad',
+      layout: '<#FFD700>[CHAT] {player}:<#FFFFFF> {message}',
+      maxLength: 80,
+    });
+    ok(
+      'note global chat command sanitizes quotes, newlines and tags',
+      command === "global.say <#FFD700>[CHAT] Alice:<#FFFFFF> hello there size=99 global.say bad" &&
+        !command.includes('\n') &&
+        !command.slice('global.say '.length).includes('"'),
+      command,
+    );
+  }
+
+  await okAsync('global note chat relay is opt-in, cooldown-limited and profanity-filtered', async () => {
+    const { clearNoteChatCooldowns, relayNoteToGameChat } = await import('../src/services/note-chat-service.js');
+    clearNoteChatCooldowns();
+    const sent = [];
+    const connection = {
+      connected: true,
+      request: async (command) => {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+    const base = { ...getGuildSettings(GUILD).noteChat };
+    const disabled = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Alice',
+      message: 'Hello',
+      connection,
+      settings: { noteChat: { ...base, globalChat: false } },
+      now: () => 1000,
+    });
+    const on = { ...base, globalChat: true, cooldownSeconds: 15, profanityFilter: true };
+    const first = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Alice',
+      message: 'Meet at Outpost',
+      connection,
+      settings: { noteChat: on },
+      now: () => 1000,
+    });
+    const cooldown = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Alice',
+      message: 'Again',
+      connection,
+      settings: { noteChat: on },
+      now: () => 5000,
+    });
+    const other = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Bob',
+      message: 'Hello all',
+      connection,
+      settings: { noteChat: on },
+      now: () => 5000,
+    });
+    const after = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Alice',
+      message: 'Back again',
+      connection,
+      settings: { noteChat: on },
+      now: () => 17000,
+    });
+    const blocked = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Carol',
+      message: 'fuck this',
+      connection,
+      settings: { noteChat: on },
+      now: () => 1000,
+    });
+    const offline = await relayNoteToGameChat({
+      guildId: 'note-test-a',
+      playerName: 'Dan',
+      message: 'Hello',
+      connection: { connected: false },
+      settings: { noteChat: on },
+      now: () => 1000,
+    });
+    if (
+      disabled.reason !== 'disabled' ||
+      !first.relayed ||
+      first.command !== 'global.say <#FFD700>[CHAT] Alice:<#FFFFFF> Meet at Outpost' ||
+      cooldown.reason !== 'cooldown' ||
+      !other.relayed ||
+      !after.relayed ||
+      blocked.reason !== 'profanity' ||
+      offline.reason !== 'offline' ||
+      sent.length !== 3
+    ) {
+      throw new Error(JSON.stringify({ disabled, first, cooldown, other, after, blocked, offline, sent }));
+    }
+    return true;
+  });
+
+  await okAsync('telemetry posts every note to Discord and relays it when global chat is on', async () => {
+    const { clearNoteChatCooldowns } = await import('../src/services/note-chat-service.js');
+    const guildId = `${GUILD}note`;
+    ensureGuild({ id: guildId, name: 'Note Chat Smoke' });
+    patchGuildSetting(guildId, 'noteChat.globalChat', true);
+    patchGuildSetting(guildId, 'noteChat.cooldownSeconds', 15);
+    patchGuildSetting(guildId, 'noteChat.profanityFilter', true);
+    clearNoteChatCooldowns();
+    const noteSent = [];
+    const commands = [];
+    const noteChannel = { name: 'note-feed', send: async (payload) => noteSent.push(payload) };
+    const channels = new Map([['c-note', noteChannel]]);
+    const guild = { id: guildId, channels: { cache: channels, fetch: async () => channels } };
+    const client = { guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild } };
+    const connection = {
+      serverId: 'note-server',
+      label: 'Astro 3X',
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        return 'ok';
+      },
+    };
+    const router = new TelemetryRouter({ client, rconManager: { connectionFor: () => connection } });
+    await router.handleNote(connection, { kind: 'note', guildId, player: { name: 'Alice' }, message: 'Meet at Outpost' });
+    await router.handleNote(connection, { kind: 'note', guildId, player: { name: 'Alice' }, message: 'Too soon' });
+    await router.handleNote(connection, { kind: 'note', guildId, player: { name: 'Bob' }, message: 'Buy my shit' });
+    if (
+      noteSent.length !== 3 ||
+      commands.length !== 1 ||
+      commands[0] !== 'global.say <#FFD700>[CHAT] Alice:<#FFFFFF> Meet at Outpost'
+    ) {
+      throw new Error(JSON.stringify({ noteSent: noteSent.length, commands }));
+    }
+    patchGuildSetting(guildId, 'noteChat.globalChat', false);
+    await router.handleNote(connection, { kind: 'note', guildId, player: { name: 'Carol' }, message: 'Hello' });
+    if (noteSent.length !== 4 || commands.length !== 1) {
+      throw new Error(`off toggle notes=${noteSent.length} commands=${commands.length}`);
+    }
+    return true;
   });
 
   const damage = parseLine('Stone Wall took 250 damage from Alice[76561198000000000] at (10, 2, 30) owned by Bob', {

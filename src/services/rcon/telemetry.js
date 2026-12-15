@@ -26,6 +26,7 @@ import { handleOrpChat } from '../orp-zones.js';
 import { handleArenaChat } from '../zones/arena-zones.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 import { postAdminAction, postPlayerNote } from '../activity-feeds.js';
+import { relayNoteToGameChat } from '../note-chat-service.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -555,7 +556,12 @@ export class TelemetryRouter {
     const text = String(line ?? '').trim();
     const booth = parseBoothMarker(text);
     const portal = text.match(/\[PORTAL:([A-Za-z0-9_-]{1,20})\]/i);
-    if (!booth && !portal) return;
+    if (!booth && !portal) {
+      // Keep unknown note console lines in the log so the parser can be
+      // extended from a real capture without guessing the format.
+      if (/\bnote\b/i.test(text)) log.warn(`Unparsed note-like console line: ${truncate(text, 400)}`);
+      return;
+    }
 
     recordZoneLine(server.guildId, text);
     log.info(`Zone line captured: ${truncate(text, 300)}`);
@@ -599,6 +605,7 @@ export class TelemetryRouter {
 
   async handleNote(server, event) {
     if (!event?.player?.name || !event?.message) return;
+    const settings = getGuildSettings(event.guildId);
     await postPlayerNote({
       client: this.client,
       guildId: event.guildId,
@@ -606,6 +613,24 @@ export class TelemetryRouter {
       message: event.message,
       serverLabel: server?.label ?? null,
     });
+
+    // Optional global chat relay. Off by default; the Discord note feed above
+    // still posts the note when the relay is off, on cooldown or filtered.
+    const connection = this.rconManager?.connectionFor?.(event.guildId) ?? server;
+    const relay = await relayNoteToGameChat({
+      guildId: event.guildId,
+      playerName: event.player.name,
+      message: event.message,
+      connection,
+      settings,
+    });
+    if (relay.relayed) {
+      log.info(`Note relayed to global chat for ${event.player.name} in ${event.guildId}.`);
+    } else if (relay.reason === 'send-failed') {
+      log.warn(`Note relay failed for ${event.player.name}: ${relay.error}`);
+    } else if (relay.reason === 'profanity') {
+      log.info(`Note blocked by the profanity filter for ${event.player.name} in ${event.guildId}.`);
+    }
   }
 
   async handleAdmin(server, event) {

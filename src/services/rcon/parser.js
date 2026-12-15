@@ -248,11 +248,13 @@ const PVE_PATTERN = /\b(cargo ship|supply drop|patrol helicopter|chinook|bradley
 // Player notes can arrive as `[NOTE] Name: text`, `Name wrote a note: text`
 // or a similar console shape. Keep the player and the text for the note feed.
 const NOTE_PATTERNS = [
-  /^\[(?:NOTE|NOTES)\]\s*(?<name>[^:]{2,40}):\s*(?<message>.+)$/i,
+  /^\[(?:PLAYER\s*)?(?:NOTE|NOTES)\]\s*(?<name>[^:]{2,40}):\s*(?<message>.+)$/i,
+  /^\[(?:PLAYER\s*)?(?:NOTE|NOTES)\]\s*(?<name>[^:\-\u2013\u2014]{2,40})\s*[-\u2013\u2014]\s*(?<message>.+)$/i,
   /^NOTE:\s*(?<name>[^:]{2,40}):\s*(?<message>.+)$/i,
-  /^(?:NOTE|PLAYER NOTE)\s+(?:BY|FROM)\s+(?<name>[^:]{2,40}):\s*(?<message>.+)$/i,
+  /^(?:NOTE|PLAYER NOTE)\s+(?:BY|FROM|WRITTEN BY|CREATED BY|EDITED BY|UPDATED BY|LEFT BY|PLACED BY)\s+(?<name>[^:]{2,40}):\s*(?<message>.+)$/i,
   /^(?<name>[A-Za-z0-9_ .\-[\]]{2,32})\s+(?:has\s+)?(?:wrote|written|updated|edited|placed|left|dropped|posted)\s+(?:a\s+|an\s+)?(?:new\s+)?note(?:\s+(?:saying|with(?:\s+text)?|:))?\s*:?\s*["']?(?<message>.+?)["']?$/i,
   /^(?<name>[A-Za-z0-9_ .\-[\]]{2,32})\s+(?:note|note text):\s*(?<message>.+)$/i,
+  /^(?<name>[A-Za-z0-9_ .\-[\]]{2,32})'s\s+note:\s*(?<message>.+)$/i,
 ];
 const ADMIN_PATTERN = /^(?:ADMIN|OWNER|MOD)\b|\b(?:banned|kicked|muted|teleported|granted|spawned)\b/i;
 
