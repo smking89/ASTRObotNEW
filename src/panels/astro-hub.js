@@ -26,9 +26,9 @@ export default {
       title: '🛰️ Astro Staff Panel',
       description:
         params.notice ??
-        'Astro platform staff tools: licenses, fleet status, platform analytics, polls and official announcements.',
+        'Astro platform staff tools: licenses, fleet status, platform analytics, QR broadcasts, signs, polls and official announcements.',
       destinations: HUB_ASTRO_DESTINATIONS,
-      highlights: 'Licenses · fleet status · platform analytics · marketplace · campaigns · polls · announcements · templates',
+      highlights: 'Licenses · fleet status · platform analytics · marketplace · campaigns · polls · announcements · templates · QR broadcasts · signs',
       footer: 'AstroBot panel · Astro staff',
       color: COLORS.info,
       buttons: [

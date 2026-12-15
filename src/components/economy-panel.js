@@ -52,7 +52,7 @@ export default {
           modal({
             id: customId('eco', 'send'),
             title: 'Send coins',
-            fields: [amountField, { id: 'user', label: 'Recipient', placeholder: '@user or user ID', required: true }],
+            fields: [amountField, { id: 'user', label: 'Recipient', placeholder: '@user mention', required: true }],
           }),
         );
       }

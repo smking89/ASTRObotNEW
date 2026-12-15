@@ -141,10 +141,10 @@ export default {
             fields: [
               {
                 id: 'server',
-                label: 'Server name / ID',
+                label: 'Server name',
                 required: true,
                 maxLength: 100,
-                placeholder: 'Your Rust server name or Discord server ID',
+                placeholder: 'The name of your Rust or Discord server',
               },
               {
                 id: 'gamertag',

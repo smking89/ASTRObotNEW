@@ -72,9 +72,9 @@ export default {
               value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''),
               placeholder:
                 field.type === 'channel'
-                  ? 'Channel mention or ID'
+                  ? 'Channel mention, e.g. #general'
                   : field.type === 'role'
-                    ? 'Role mentions or IDs, comma separated'
+                    ? 'Role names or @mentions, comma separated'
                     : field.type === 'json'
                       ? 'Valid JSON'
                       : field.help ?? 'New value',
@@ -115,7 +115,7 @@ export default {
 
     if (action === 'save') {
       const raw = ctx.option('value') ?? '';
-      const value = coerce(field, raw);
+      const value = coerce(field, raw, ctx);
       const { settings } = patchGuildSetting(ctx.guildId, field.path, value, { actorId: ctx.userId });
       ctx.guildConfig = settings;
 
@@ -126,7 +126,25 @@ export default {
   },
 };
 
-function coerce(field, raw) {
+function resolveChannel(ctx, raw) {
+  const input = String(raw ?? '').trim();
+  const cleaned = input.replace(/[<#>]/g, '');
+  const channel =
+    ctx.guild?.channels?.cache?.get?.(cleaned) ??
+    ctx.guild?.channels?.cache?.find?.((entry) => String(entry.name ?? '').toLowerCase() === input.replace(/^#/, '').toLowerCase());
+  return channel?.id ?? null;
+}
+
+function resolveRole(ctx, raw) {
+  const input = String(raw ?? '').trim().replace(/^@/, '');
+  const cleaned = input.replace(/[<@&>]/g, '');
+  const role =
+    ctx.guild?.roles?.cache?.get?.(cleaned) ??
+    ctx.guild?.roles?.cache?.find?.((entry) => String(entry.name ?? '').toLowerCase() === input.toLowerCase());
+  return role?.id ?? null;
+}
+
+function coerce(field, raw, ctx = null) {
   const value = String(raw ?? '').trim();
 
   switch (field.type) {
@@ -137,20 +155,21 @@ function coerce(field, raw) {
     case 'boolean':
       return ['true', '1', 'yes', 'on', 'enabled'].includes(value.toLowerCase());
     case 'channel': {
-      const id = value.replace(/[<#>]/g, '');
-      if (!/^\d{17,20}$/.test(id)) throw new ValidationError('Provide a channel mention or ID.');
+      const id = resolveChannel(ctx, value);
+      if (!id) throw new ValidationError('Pick a channel with #mention or its exact name.');
       return id;
     }
     case 'role': {
-      const ids = value
-        .split(/[,\s]+/)
-        .map((entry) => entry.replace(/[<@&>]/g, ''))
+      const entries = value
+        .split(',')
+        .map((entry) => entry.trim())
         .filter(Boolean);
-      if (field.multiple) {
-        if (ids.some((id) => !/^\d{17,20}$/.test(id))) throw new ValidationError('Provide role mentions or IDs, comma separated.');
-        return ids;
+      const ids = entries.map((entry) => resolveRole(ctx, entry)).filter(Boolean);
+      if (ids.length !== entries.length) {
+        throw new ValidationError('I cannot find one of those roles. Use role names or @mentions, comma separated.');
       }
-      if (!/^\d{17,20}$/.test(ids[0] ?? '')) throw new ValidationError('Provide a role mention or ID.');
+      if (field.multiple) return ids;
+      if (ids.length !== 1) throw new ValidationError('Pick one role with @mention or its name.');
       return ids[0];
     }
     case 'color':

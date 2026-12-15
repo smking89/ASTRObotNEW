@@ -53,11 +53,35 @@ function parseWipeDate(value, timeZone) {
 }
 
 function channelIdFrom(value, guild) {
-  const raw = String(value ?? '').trim().replace(/[<#>]/g, '');
-  if (!raw) return null;
-  if (!/^\d{17,20}$/.test(raw)) throw new ValidationError('Channel must be a channel ID.');
-  if (guild && !guild.channels.cache.has(raw)) throw new ValidationError('That channel does not exist in this server.');
-  return raw;
+  const input = String(value ?? '').trim();
+  if (!input) return null;
+  const cleaned = input.replace(/[<#>]/g, '');
+  if (!guild) {
+    if (!/^\d{17,20}$/.test(cleaned)) throw new ValidationError('Pick a channel with #mention or its name.');
+    return cleaned;
+  }
+  const wantedName = input.replace(/^#/, '').toLowerCase();
+  const channel =
+    guild.channels?.cache?.get?.(cleaned) ??
+    guild.channels?.cache?.find?.((entry) => String(entry.name ?? '').toLowerCase() === wantedName);
+  if (!channel) throw new ValidationError('I cannot find that channel in this server. Use its name or #mention.');
+  return channel.id;
+}
+
+function roleIdFrom(value, guild) {
+  const input = String(value ?? '').trim();
+  if (!input) return null;
+  const cleaned = input.replace(/[<@&>]/g, '');
+  if (!guild) {
+    if (!/^\d{17,20}$/.test(cleaned)) throw new ValidationError('Pick a role with @mention or its name.');
+    return cleaned;
+  }
+  const wantedName = input.replace(/^@/, '').toLowerCase();
+  const role =
+    guild.roles?.cache?.get?.(cleaned) ??
+    guild.roles?.cache?.find?.((entry) => String(entry.name ?? '').toLowerCase() === wantedName);
+  if (!role) throw new ValidationError('I cannot find that role in this server. Use its name or @mention.');
+  return role.id;
 }
 
 function removeWipeProfile(ctx, profile) {
@@ -99,10 +123,10 @@ export default {
             title: 'New wipe profile',
             fields: [
               { id: 'name', label: 'Profile name', placeholder: 'Weekly BP wipe', required: true, maxLength: 60 },
-              { id: 'server', label: 'Server label or id', placeholder: 'Main Server', required: true, maxLength: 100 },
+              { id: 'server', label: 'Server name', placeholder: 'Main Server', required: true, maxLength: 100 },
               { id: 'type', label: 'Type: bp or full', placeholder: 'bp', required: false, maxLength: 4 },
               { id: 'interval', label: 'Interval in hours', placeholder: '168', required: true, maxLength: 5 },
-              { id: 'channel', label: 'Announcement channel ID (optional)', required: false, maxLength: 20 },
+              { id: 'channel', label: 'Announcement channel (name or #mention, optional)', required: false, maxLength: 100 },
             ],
           }),
         );
@@ -173,9 +197,9 @@ export default {
             id: customId('wipe', 'channels', profile.id),
             title: 'Countdown channels',
             fields: [
-              { id: 'channel', label: 'Main channel ID (blank = broadcasts)', value: profile.channel_id ?? '', required: false, maxLength: 20 },
-              { id: 'final', label: 'Final warning channel ID (optional)', value: profile.final_channel_id ?? '', required: false, maxLength: 20 },
-              { id: 'role', label: 'Role to ping on final warning (optional)', value: profile.ping_role_id ?? '', required: false, maxLength: 20 },
+              { id: 'channel', label: 'Main channel (name or #mention, blank = broadcasts)', value: profile.channel_id ? `<#${profile.channel_id}>` : '', required: false, maxLength: 100 },
+              { id: 'final', label: 'Final warning channel (name or #mention, optional)', value: profile.final_channel_id ? `<#${profile.final_channel_id}>` : '', required: false, maxLength: 100 },
+              { id: 'role', label: 'Role to ping on final warning (name or @mention, optional)', value: profile.ping_role_id ? `<@&${profile.ping_role_id}>` : '', required: false, maxLength: 100 },
             ],
           }),
         );
@@ -205,8 +229,7 @@ export default {
     if (action === 'channels') {
       const main = channelIdFrom(ctx.option('channel'), ctx.guild);
       const final = channelIdFrom(ctx.option('final'), ctx.guild);
-      const role = String(ctx.option('role') ?? '').trim().replace(/[<@&>]/g, '');
-      if (role && !/^\d{17,20}$/.test(role)) throw new ValidationError('Ping role must be a role ID.');
+      const role = roleIdFrom(ctx.option('role'), ctx.guild);
       updateWipeProfile(profile.id, { channel_id: main, final_channel_id: final, ping_role_id: role || null });
       return ctx.panel('wipe', { selected: profile.id, notice: 'Countdown channels saved.' });
     }

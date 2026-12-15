@@ -34,6 +34,8 @@ export const HUB_MOD_DESTINATIONS = Object.freeze([
 export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'server', label: 'Server management', emoji: '🗄️', description: 'Rust servers, status and wipes.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Schedule Discord and in-game messages.' },
+  { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
+  { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'staff', label: 'Staff panel', emoji: '🛡️', description: 'Applications, reports and staff tools.' },
   { id: 'mod', label: 'Moderation', emoji: '🔨', description: 'Cases, warnings and bans.' },
   { id: 'config', label: 'Configuration', emoji: '⚙️', description: 'Every guild setting.' },
@@ -57,6 +59,8 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
 export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'server', label: 'Server management', emoji: '🗄️', description: 'Rust servers, status and wipes.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Schedule Discord and in-game messages.' },
+  { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
+  { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'config', label: 'Configuration', emoji: '⚙️', description: 'Every guild setting.' },
   { id: 'onboarding', label: 'Onboarding', emoji: '👋', description: 'Welcome, verification and roles.' },
   { id: 'polls', label: 'Polls', emoji: '📊', description: 'Polls, automation and voter analytics.' },
@@ -84,6 +88,8 @@ export const HUB_ASTRO_DESTINATIONS = Object.freeze([
   { id: 'market-admin', label: 'Marketplace admin', emoji: '🏪', description: 'Fees, treasury and seller analytics.' },
   { id: 'polls', label: 'Polls', emoji: '📊', description: 'Community polls and analytics.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Platform-wide scheduled messages.' },
+  { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
+  { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'templates', label: 'Templates', emoji: '🧱', description: 'Official layout templates.' },
 ]);
 

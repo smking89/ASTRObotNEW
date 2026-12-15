@@ -22,6 +22,19 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { formatCoins } from '../utils/format.js';
 
+function resolveTeamChannelId(ctx, raw) {
+  const input = String(raw ?? '').trim();
+  const cleaned = input.replace(/[<#>]/g, '');
+  const channels = ctx.guild?.channels?.cache;
+  const channel =
+    channels?.get?.(cleaned) ??
+    channels?.find?.((entry) => String(entry.name ?? '').toLowerCase() === input.replace(/^#/, '').toLowerCase());
+  if (!channel) {
+    throw new ValidationError('I cannot find that channel in this server. Use the channel name or #mention.');
+  }
+  return channel.id;
+}
+
 const requireLeader = (ctx, team) => {
   if (!team) throw new ValidationError('You are not in a team.');
   if (team.owner_id !== ctx.userId && !['leader', 'officer'].includes(team.member_rank)) {
@@ -74,7 +87,7 @@ export default {
           modal({
             id: customId('team', 'invite'),
             title: 'Invite a player',
-            fields: [{ id: 'user', label: 'Player', placeholder: '@user or ID', required: true }],
+            fields: [{ id: 'user', label: 'Player', placeholder: '@user mention', required: true }],
           }),
         );
       }
@@ -119,7 +132,7 @@ export default {
             fields: [
               { id: 'color', label: 'Team color (name or hex)', placeholder: 'red orange or #8b5cf6', required: false, maxLength: 40 },
               { id: 'badge', label: 'Badge emoji', placeholder: '🛡️', required: false },
-              { id: 'raid', label: 'RaidLink channel ID', placeholder: '123456789012345678', required: false },
+              { id: 'raid', label: 'RaidLink channel', placeholder: '#channel or channel name', required: false, maxLength: 100 },
             ],
           }),
         );
@@ -127,10 +140,11 @@ export default {
 
       const colorRaw = ctx.option('color');
       const raid = ctx.option('raid');
+      const raidChannelId = raid ? resolveTeamChannelId(ctx, raid) : team.raid_channel_id;
       updateTeam(team.id, {
         color: colorRaw ? parseHexColor(colorRaw) : team.color,
         badge: ctx.option('badge') || team.badge,
-        raid_channel_id: raid ? String(raid).replace(/[<#>]/g, '') : team.raid_channel_id,
+        raid_channel_id: raidChannelId,
       });
       return ctx.panel('team');
     }

@@ -22,7 +22,7 @@ export default {
             id: customId('mint', action),
             title: action === 'mint' ? 'Mint currency' : 'Burn currency',
             fields: [
-              { id: 'user', label: 'Account', placeholder: '@user or ID', required: true },
+              { id: 'user', label: 'Account', placeholder: '@user mention', required: true },
               { id: 'amount', label: 'Amount', required: true },
               {
                 id: 'override',

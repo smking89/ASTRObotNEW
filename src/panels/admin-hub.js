@@ -11,10 +11,10 @@ export default {
       title: '🛡️ Admin Panel',
       description:
         params.notice ??
-        'Administrator tools: scheduled announcements, polls, configuration, shop and server operations. Every destination re-checks your role before opening.',
+        'Administrator tools: scheduled announcements, QR broadcasts, signs, polls, configuration, shop and server operations. Every destination re-checks your role before opening.',
       destinations: HUB_ADMIN_DESTINATIONS,
       highlights:
-        'Announcements · polls & analytics · config · shop · kits · templates · game setup · licenses · analytics · wipes · status',
+        'Announcements · QR broadcasts · signs · polls & analytics · config · shop · kits · templates · game setup · licenses · analytics · wipes · status',
       footer: 'AstroBot panel · admin',
       buttons: [
         { panel: 'setup-wizard', label: 'Setup wizard', emoji: icon('hub') },

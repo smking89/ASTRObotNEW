@@ -10,6 +10,13 @@ import {
 } from '../services/server-backup.js';
 import { truncate } from '../utils/format.js';
 
+function backupLabel(id) {
+  const match = /^SRV-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(String(id ?? ''));
+  return match
+    ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]} UTC`
+    : String(id ?? 'backup');
+}
+
 /**
  * /backup — admin only.
  *
@@ -33,9 +40,23 @@ export default {
         ),
     )
     .addStringOption((option) =>
-      option.setName('id').setDescription('Backup id for restore; "latest" by default').setMaxLength(40),
+      option
+        .setName('backup')
+        .setDescription('Pick a saved backup to restore. Leave empty for the latest.')
+        .setMaxLength(40)
+        .setAutocomplete(true),
     ),
   access: 'admin',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = listServerBackups(ctx.guildId)
+      .map((entry) => ({ entry, label: backupLabel(entry) }))
+      .filter(({ entry, label }) => !needle || `${label} ${entry}`.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map(({ entry, label }) => ({ name: label.slice(0, 100), value: entry.slice(0, 100) }));
+    await ctx.interaction.respond(rows);
+  },
   async execute(ctx) {
     const action = String(ctx.option('action'));
 
@@ -48,7 +69,7 @@ export default {
             title: 'Backup saved',
             color: COLORS.success,
             description: [
-              `Backup \`${saved.id}\` holds **${saved.roles}** roles, **${saved.categories}** categories and **${saved.channels}** channels.`,
+              `The new backup (${backupLabel(saved.id)}) holds **${saved.roles}** roles, **${saved.categories}** categories and **${saved.channels}** channels.`,
               `It also holds the server settings, **${saved.teams}** team row(s) and **${saved.servers}** server row(s).`,
               'The file stays on the bot host under `data/backups`.',
             ].join('\n'),
@@ -60,13 +81,13 @@ export default {
     }
 
     if (action === 'list') {
-      const ids = listServerBackups(ctx.guildId);
+      const backups = listServerBackups(ctx.guildId);
       await ctx.reply({
         embeds: [
           buildEmbed({
             title: 'Server backups',
             color: COLORS.info,
-            description: ids.length ? ids.slice(0, 15).map((id) => `• \`${id}\``).join('\n') : 'No backups yet.',
+            description: backups.length ? backups.slice(0, 15).map((id) => `• ${backupLabel(id)}`).join('\n') : 'No backups yet.',
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -74,7 +95,7 @@ export default {
       return;
     }
 
-    const { id, backup } = loadServerBackup(ctx.guildId, String(ctx.option('id') ?? 'latest').trim() || 'latest');
+    const { id, backup } = loadServerBackup(ctx.guildId, String(ctx.option('backup') ?? 'latest').trim() || 'latest');
     await ctx.defer({ ephemeral: true });
     const result = await restoreServerBackup(ctx.guild, backup, { actorId: ctx.userId });
     await ctx.edit({
@@ -83,8 +104,8 @@ export default {
           title: 'Backup restored',
           color: result.errors.length ? COLORS.warning : COLORS.success,
           description: [
-            `From \`${id}\`: created **${result.rolesCreated}** roles (${result.rolesReused} reused), **${result.categoriesCreated}** categories and **${result.channelsCreated}** channels.`,
-            'Server settings and panel channel ids were written back.',
+            `From backup saved ${backupLabel(id)}: created **${result.rolesCreated}** roles (${result.rolesReused} reused), **${result.categoriesCreated}** categories and **${result.channelsCreated}** channels.`,
+            'Server settings and panel channels were written back.',
             result.errors.length ? `⚠️ ${result.errors.length} failed:\n${truncate(result.errors.slice(0, 5).join('\n'), 900)}` : '',
           ]
             .filter(Boolean)

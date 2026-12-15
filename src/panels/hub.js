@@ -61,10 +61,10 @@ export function staffHubPayload() {
         fields: [
           {
             name: '🛡️ Staff tools',
-            value: 'Announcements · polls · server · staff · moderation · configuration · shop admin · kits · templates · game setup · licenses · analytics',
+            value: 'Announcements · polls · server · staff · moderation · configuration · shop admin · kits · templates · game setup · licenses · analytics · QR broadcasts · signs',
           },
         ],
-        footer: 'AstroBot panel · staff hub · v3',
+        footer: 'AstroBot panel · staff hub · v4',
       }),
     ],
     components: [
@@ -89,6 +89,8 @@ export function staffHubPayload() {
           emoji: icon('hub'),
           style: ButtonStyle.Success,
         }),
+        button({ id: customId('openpanel-admin', 'qrbroadcast'), label: 'QR broadcasts', emoji: '📺' }),
+        button({ id: customId('openpanel-admin', 'signs'), label: 'Signs' }),
         button({ id: customId('pprofile', 'lookup'), label: 'Player lookup', emoji: '🔎' }),
       ),
     ],

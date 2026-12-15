@@ -68,7 +68,7 @@ export default {
             title: 'Transfer a license',
             fields: [
               { id: 'key', label: 'License key', required: true, maxLength: 30 },
-              { id: 'user', label: 'New owner', placeholder: '@user or ID', required: true },
+              { id: 'user', label: 'New owner', placeholder: '@user mention', required: true },
             ],
           }),
         );

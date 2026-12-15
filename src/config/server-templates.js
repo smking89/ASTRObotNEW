@@ -555,14 +555,15 @@ function addEssentials(template) {
   const panelTypes = new Set(
     panels.map((entry) => (String(entry?.type ?? '').toLowerCase() === 'tickets' ? 'support' : String(entry?.type ?? '').toLowerCase())),
   );
-  for (const type of ['support', 'shop', 'hub', 'staff-hub', 'player-profile', 'bot-previews']) {
+  for (const type of ['support', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs', 'player-profile', 'bot-previews']) {
     if (panelTypes.has(type)) continue;
     // Two master panels, two homes: players get the control-panel channel,
-    // staff get the staff panel channel.
+    // staff get the staff panel channel. QR broadcasts and signs are staff
+    // tools, so their cards live beside the staff panel card.
     const channelName =
       type === 'hub'
         ? channelNames.get('panel') ?? channelNames.get('general')
-        : type === 'staff-hub'
+        : type === 'staff-hub' || type === 'qrbroadcast' || type === 'signs'
           ? channelNames.get('staff-panel') ?? channelNames.get('staff-chat')
           : type === 'player-profile'
             ? channelNames.get('player-profiles') ?? channelNames.get('general')

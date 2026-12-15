@@ -140,7 +140,7 @@ export function automationChannelLabel(rule, state, { auto = null } = {}) {
   }
   if (auto) return `<#${auto.id}> (by name)`;
   if (rule?.channelHints?.length) {
-    return `no channel id · looks for ${rule.channelHints.map((name) => `#${name}`).join(' or ')}`;
+    return `no channel set · looks for ${rule.channelHints.map((name) => `#${name}`).join(' or ')}`;
   }
   return '⚠ no channel, so it stays silent';
 }

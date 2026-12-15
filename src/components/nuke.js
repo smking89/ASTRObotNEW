@@ -22,14 +22,14 @@ export default {
     assertOwner(ctx);
 
     if (action === 'restore') {
-      const { id, snapshot } = loadSnapshot(ctx.guildId, backupArg || 'latest');
+      const { snapshot } = loadSnapshot(ctx.guildId, backupArg || 'latest');
 
       await ctx.reply({
         embeds: [
           buildEmbed({
             title: '↩️ Restoring backup',
             color: COLORS.info,
-            description: `Rebuilding **${snapshot.roles?.length ?? 0}** roles, **${snapshot.categories?.length ?? 0}** categories and **${snapshot.channels?.length ?? 0}** channels from \`${id}\`.`,
+            description: `Rebuilding **${snapshot.roles?.length ?? 0}** roles, **${snapshot.categories?.length ?? 0}** categories and **${snapshot.channels?.length ?? 0}** channels from the selected backup.`,
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -68,7 +68,7 @@ export default {
         buildEmbed({
           title: '☢️ Nuking…',
           color: COLORS.danger,
-          description: `Saved backup \`${backupId}\`, now deleting every channel, category and role.`,
+          description: 'Saved a backup, now deleting every channel, category and role.',
         }),
       ],
       flags: MessageFlags.Ephemeral,
@@ -78,7 +78,7 @@ export default {
 
     const lines = [
       `Deleted **${result.channelsDeleted}** channel${result.channelsDeleted === 1 ? '' : 's'} and **${result.rolesDeleted}** role${result.rolesDeleted === 1 ? '' : 's'}.`,
-      `Backup \`${backupId}\` saved. Make a text channel, then run \`/nuke restore:${backupId}\` to rebuild everything.`,
+      'Backup saved. Make a text channel, then press **Restore this backup** to rebuild everything.',
       result.skipped > 0 ? `${result.skipped} role(s) above the bot could not be removed.` : '',
       '@everyone, bot and integration roles are always kept.',
       result.errors?.length ? `⚠️ ${result.errors.length} item(s) failed:\n${truncate(result.errors.slice(0, 5).map((error) => `· ${error}`).join('\n'), 900)}` : '',

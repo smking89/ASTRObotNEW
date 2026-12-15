@@ -6,6 +6,7 @@ function mapRow(row) {
   if (!row) return null;
   return {
     ...row,
+    name: String(row.name ?? '').trim() || 'QR broadcast',
     size: Number(row.size) || 80,
     interval_minutes: Number(row.interval_minutes) || 15,
     bold: Boolean(row.bold),
@@ -15,7 +16,7 @@ function mapRow(row) {
 
 export function listQrBroadcasts(guildId) {
   return getDb()
-    .prepare('SELECT * FROM qr_broadcasts WHERE guild_id = ? ORDER BY id ASC')
+    .prepare('SELECT * FROM qr_broadcasts WHERE guild_id = ? ORDER BY name COLLATE NOCASE ASC, id ASC')
     .all(guildId)
     .map(mapRow);
 }
@@ -24,8 +25,17 @@ export function getQrBroadcast(guildId, id) {
   return mapRow(getDb().prepare('SELECT * FROM qr_broadcasts WHERE guild_id = ? AND id = ?').get(guildId, Number(id)) ?? null);
 }
 
+export function getQrBroadcastRowByName(guildId, name) {
+  return mapRow(
+    getDb()
+      .prepare('SELECT * FROM qr_broadcasts WHERE guild_id = ? AND lower(name) = lower(?) ORDER BY id ASC LIMIT 1')
+      .get(guildId, String(name ?? '').trim()) ?? null,
+  );
+}
+
 export function createQrBroadcastRow({
   guildId,
+  name,
   url,
   qrPosition,
   topText = null,
@@ -45,12 +55,13 @@ export function createQrBroadcastRow({
   const result = db
     .prepare(
       `INSERT INTO qr_broadcasts
-         (guild_id, url, qr_position, top_text, side_text, bottom_text, color, size, bold,
+         (guild_id, name, url, qr_position, top_text, side_text, bottom_text, color, size, bold,
           hud_mode, zone_name, interval_minutes, enabled, next_run_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       guildId,
+      name,
       url,
       qrPosition,
       topText,

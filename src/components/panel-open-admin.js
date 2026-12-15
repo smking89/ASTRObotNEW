@@ -26,6 +26,8 @@ export const STAFF_PANELS = new Set([
   'polls',
   'reaction-roles',
   'announcements',
+  'qrbroadcast',
+  'signs',
   'admin-hub',
   'owner-hub',
   'feature-switches',

@@ -37,7 +37,7 @@ export default {
         checkoutUrl
           ? `Buy the premium pass on the server store: ${checkoutUrl}`
           : `Premium is sold as Tip4Serv product \`${productId}\`.`,
-        'At checkout, enter your Discord user ID: right-click your name in Discord and choose **Copy User ID**.',
+        'Use your Discord account at checkout so the bot can find you.',
         'Premium unlocks automatically after the payment is confirmed.',
       ].join('\n\n');
 

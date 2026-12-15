@@ -58,7 +58,7 @@ export default {
         ? `⚠ ${silent.map((rule) => `**${rule.label}**`).join(', ')} ${silent.length === 1 ? 'is' : 'are'} on but cannot post. Pick a channel.`
         : null,
       byName.length
-        ? `${byName.map((rule) => `**${rule.label}**`).join(', ')} ${byName.length === 1 ? 'has' : 'have'} no channel id and will look for a channel by name. Pick one to be sure.`
+        ? `${byName.map((rule) => `**${rule.label}**`).join(', ')} ${byName.length === 1 ? 'has' : 'have'} no channel set and will look for a channel by name. Pick one to be sure.`
         : null,
     ].filter(Boolean);
 

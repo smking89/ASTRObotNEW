@@ -59,7 +59,7 @@ export function badgeChoices(guildId, query = '', { limit = 25, onlyIds = null }
     .filter((badge) => (onlyIds ? onlyIds.has(badge.id) : true))
     .filter((badge) => !needle || badge.id.toLowerCase().includes(needle) || badge.label.toLowerCase().includes(needle))
     .slice(0, limit)
-    .map((badge) => ({ name: `${badge.label} · ${badge.id}`.slice(0, 100), value: badge.id }));
+    .map((badge) => ({ name: String(badge.label).slice(0, 100), value: badge.id }));
 }
 
 /** Badge IDs a member currently holds, for the revoke dropdown. */
@@ -103,7 +103,7 @@ export function addClanBadge({ guildId, label, buffer, contentType, actorId = nu
 
 export function removeClanBadge(guildId, id, { actorId = null } = {}) {
   const row = getClanBadgeRow(guildId, String(id ?? ''));
-  if (!row) throw new ValidationError('No clan badge with that ID.');
+  if (!row) throw new ValidationError('Pick a clan badge from the list.');
 
   deleteClanBadgeRow(guildId, row.id);
   // Awards point at the badge id, so leaving them behind would hand members a

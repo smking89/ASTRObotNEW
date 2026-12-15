@@ -370,7 +370,7 @@ function ticketPayload({ ticket, meta, answers }) {
         fields: [
           { name: 'Opened by', value: `<@${ticket.owner_id}>`, inline: true },
           { name: 'Category', value: meta.label, inline: true },
-          { name: 'Server name / ID', value: truncate(answers.server, 1024), inline: false },
+          { name: 'Server name', value: truncate(answers.server, 1024), inline: false },
           { name: 'Gamertag', value: truncate(answers.gamertag, 1024), inline: false },
         ],
         footer: ticket.id,

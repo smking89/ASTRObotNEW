@@ -9,13 +9,26 @@ export default {
   name: 'repair',
   description: 'Check and restore missing roles, categories, channels and panels.',
   access: 'admin',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = repairLayoutChoices(ctx.guildId)
+      .filter((entry) => !needle || `${entry.name} ${entry.kind}`.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map((entry) => ({
+        name: `${entry.name} · ${entry.kind} · ${entry.summary}`.slice(0, 100),
+        value: entry.id,
+      }));
+    await ctx.interaction.respond(rows);
+  },
   configure(builder) {
     builder
       .addStringOption((option) =>
         option
           .setName('layout')
-          .setDescription('Layout ID or saved template name. Leave empty to list layouts.')
-          .setRequired(false),
+          .setDescription('Pick a layout or saved template. Leave empty to list layouts.')
+          .setRequired(false)
+          .setAutocomplete(true),
       )
       .addBooleanOption((option) =>
         option.setName('check_only').setDescription('Only report what is missing; do not repair.').setRequired(false),
@@ -30,14 +43,14 @@ export default {
       const text =
         choices
           .slice(0, 20)
-          .map((entry) => `**${entry.id}** · ${entry.name} · ${entry.kind} · ${entry.summary}`)
+          .map((entry) => `**${entry.name}** · ${entry.kind} · ${entry.summary}`)
           .join('\n') || 'No layouts available.';
       return ctx.reply({
         embeds: [
           buildEmbed({
             title: '🧰 Repair a server layout',
             color: COLORS.brand,
-            description: `\`/server repair layout:<id>\` checks the layout and restores missing roles, categories, channels and panels.\n\`/server repair layout:<id> check_only:true\` only reports.\n\n${truncate(text, 3500)}`,
+            description: `Pick a layout in the \`layout\` option to check it and restore missing roles, categories, channels and panels. Add \`check_only:true\` to only report.\n\n${truncate(text, 3500)}`,
             footer: 'Additive repair · nothing is deleted or renamed',
           }),
         ],
@@ -48,7 +61,7 @@ export default {
     const layout = resolveRepairLayout(ctx.guildId, value);
     if (!layout) {
       return ctx.reply({
-        content: `No layout matches **${value}**. Run \`/server repair\` without a layout to list the available IDs.`,
+        content: `No layout matches **${value}**. Leave the layout option empty to list the available layouts.`,
         flags: MessageFlags.Ephemeral,
       });
     }

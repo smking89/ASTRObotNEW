@@ -37,12 +37,18 @@ function readImage(raw) {
 }
 
 function readRole(ctx, raw) {
-  const roleId = String(raw ?? '').replace(/\D/g, '');
-  if (!roleId) throw new ValidationError('Give the role ID this kit hands out.');
-  if (!ctx.guild?.roles?.cache?.has(roleId)) {
-    throw new ValidationError('I cannot find that role in this server. Copy the role ID from Server Settings → Roles.');
+  const input = String(raw ?? '').trim();
+  if (!input) throw new ValidationError('Pick the role this kit hands out.');
+  const roles = ctx.guild?.roles?.cache;
+  const cleaned = input.replace(/[<@&>]/g, '');
+  const wantedName = input.replace(/^@/, '').toLowerCase();
+  const role =
+    roles?.get?.(cleaned) ??
+    roles?.find?.((entry) => String(entry.name ?? '').toLowerCase() === wantedName);
+  if (!role) {
+    throw new ValidationError('I cannot find that role in this server. Use the role name or @role mention.');
   }
-  return roleId;
+  return role.id;
 }
 
 function optionalInt(raw, { min, max, label }) {
@@ -140,7 +146,7 @@ export default {
             fields: [
               { id: 'name', label: 'Kit name', required: true, maxLength: 60 },
               { id: 'price', label: 'Price in US dollars (0 = free)', placeholder: '25', required: true },
-              { id: 'role', label: 'Role ID the buyer gets', placeholder: '123456789012345678', required: true, maxLength: 25 },
+              { id: 'role', label: 'Role the buyer gets', placeholder: 'Role name or @role', required: true, maxLength: 100 },
               { id: 'image', label: 'Image link (optional)', placeholder: 'https://...', required: false, maxLength: 300 },
               {
                 id: 'contents',

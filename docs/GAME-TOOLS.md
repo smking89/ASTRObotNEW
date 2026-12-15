@@ -109,7 +109,9 @@ The **Kit Builder** panel sets a kit up without a command string:
 
 ## Repeating QR broadcasts
 
-`/qrbroadcast create url:<link> [qr_position:left|right|top|bottom] [top_text:<words>] [side_text:<words>] [bottom_text:<words>] [color:<name or #RRGGBB>] [size:40-150] [bold:true|false] [interval_minutes:1-1440] [hud_mode:top-right|zone] [zone:<Custom Zone>]`
+`/qrbroadcast create name:<preset name> url:<link> [qr_position:left|right|top|bottom] [top_text:<words>] [side_text:<words>] [bottom_text:<words>] [color:<name or #RRGGBB>] [size:40-150] [bold:true|false] [interval_minutes:1-1440] [hud_mode:top-right|zone] [zone:<Custom Zone>]`
+
+`/qrbroadcast panel` opens the QR Broadcast panel. It lists each preset by name and has buttons to create, test, pause or resume, and delete. Users never type a row id.
 
 - `qr_position` puts the QR on the left or right of `side_text`, or above or
   below it. `top_text` and `bottom_text` sit above and below the whole block.
@@ -127,12 +129,13 @@ The **Kit Builder** panel sets a kit up without a command string:
   domes, protect boxes, and ORP zones). Use a dedicated Custom Zone, because
   this changes the zone's own entry message. The banner URL is cleaned:
   whitespace, newlines, `<` and `>` are removed, and quotes become `'`.
-- Presets are saved in the `qr_broadcasts` table with the URL, position, text,
-  colour, size, interval and enabled state. The scheduler sends each enabled
+- Presets are saved in the `qr_broadcasts` table with a unique name, URL, position, text,
+  colour, size, interval and enabled state. Names ignore case when they are matched. The scheduler sends each enabled
   preset every `interval_minutes` when the Rust server is connected: top-right
   presets through `global.say`, zone presets through `zones.editcustomzone`.
-- `/qrbroadcast test id:<id>` sends one preset now. `/qrbroadcast toggle id:<id>`
-  pauses or resumes its timer. `/qrbroadcast delete id:<id>` removes it.
+- `/qrbroadcast test name:<name>` sends one preset now. `/qrbroadcast toggle name:<name>`
+  pauses or resumes its timer. `/qrbroadcast delete name:<name>` removes it.
+  All three options show saved preset names in autocomplete.
 - Live test on Astro 3X (15 December 2026): the top-right QR send ran and
   returned an empty console reply. Zone Banner mode saved
   `FREE VIP+\nSCAN NOW\nhttps://discord.gg/astrobot` in a temporary zone, and
@@ -254,6 +257,10 @@ Two example signs:
 - `/sign remove` removes the Box zone too. If the zone stays, the reply gives the
   `/protect` command that removes it.
 - After a game-server start the Box zone comes back with the dots.
+- `/sign panel:true` or bare `/sign` (staff only) opens the Signs panel. It lists
+  saved entity and neon signs by name and has buttons to build a new sign, rebuild,
+  remove (with a confirm click), and switch player signs on or off. Players do
+  not see the panel.
 - `/sign preview:true text:Astro` shows the dots as text and the dot count.
   Nothing is spawned. `text:KOBA` is a second example.
 - `/sign autobuild:false` stops the automatic rebuild on this server.

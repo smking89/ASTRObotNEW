@@ -1,5 +1,5 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { transferGuildSeat } from '../services/plan-service.js';
+import { seatSummary, transferGuildSeat } from '../services/plan-service.js';
 import { ValidationError } from '../core/errors.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
@@ -13,10 +13,22 @@ export default {
     .addStringOption((option) =>
       option
         .setName('from')
-        .setDescription('Source server ID (leave blank to pick from your attached servers)')
-        .setMaxLength(22),
+        .setDescription('Pick the server to move the subscription from. Leave blank to choose from a list.')
+        .setMaxLength(22)
+        .setAutocomplete(true),
     ),
   access: 'restricted',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = seatSummary(ctx.userId)
+      .seats.filter((seat) => String(seat.id) !== String(ctx.guildId))
+      .map((seat) => ({ seat, label: seat.name || 'Unnamed server' }))
+      .filter(({ label }) => !needle || label.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map(({ seat, label }) => ({ name: label.slice(0, 100), value: String(seat.id) }));
+    await ctx.interaction.respond(rows);
+  },
   async execute(ctx) {
     if (ctx.guild?.ownerId !== ctx.userId) {
       throw new ValidationError('Only the server owner can move a subscription to this server.');
@@ -24,7 +36,7 @@ export default {
 
     const fromGuildId = String(ctx.option('from') ?? '').trim();
     if (!fromGuildId) return ctx.panel('plan', { transferPicker: true });
-    if (!/^\d{15,22}$/.test(fromGuildId)) throw new ValidationError('Enter a valid source server ID.');
+    if (!/^\d{15,22}$/.test(fromGuildId)) throw new ValidationError('Pick a server from the list.');
 
     const result = transferGuildSeat({ guildId: ctx.guildId, userId: ctx.userId, fromGuildId });
     const sourceName = result.source.name || 'your other server';

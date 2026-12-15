@@ -107,7 +107,10 @@ import {
   buildQrZoneCommand,
   createQrBroadcast,
   deleteQrBroadcast,
+  findQrBroadcastByName,
   getQrBroadcast,
+  getQrBroadcastByName,
+  listQrBroadcasts,
   qrBroadcastLayout,
   sweepQrBroadcasts,
   testQrBroadcast,
@@ -2734,9 +2737,35 @@ async function main() {
         hasChannel(/\b(shop|store)\b/i) &&
         hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
         hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
-        ['support', 'shop'].every((type) => panelTypes.has(type))
+        ['support', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs'].every((type) => panelTypes.has(type))
       );
     }),
+  );
+
+  ok(
+    'every template posts QR broadcast and signs cards in the staff panel channel',
+    (() => {
+      const preset = getPresetTemplate('minimal');
+      const find = (type) => preset.payload.panels.find((entry) => entry.type === type);
+      return (
+        find('qrbroadcast')?.channelName === 'astrobot-staff' &&
+        find('signs')?.channelName === 'astrobot-staff' &&
+        find('staff-hub')?.channelName === 'astrobot-staff'
+      );
+    })(),
+  );
+
+  ok(
+    'QR broadcast and signs template cards open their staff panels',
+    (() => {
+      const cardId = (type) => {
+        const payload = PANEL_DEFINITIONS[type].payload();
+        const component = payload.components?.[0]?.components?.[0];
+        const json = typeof component?.toJSON === 'function' ? component.toJSON() : component;
+        return String(json?.custom_id ?? '');
+      };
+      return cardId('qrbroadcast') === 'ab:qrbroadcast:open' && cardId('signs') === 'ab:signs:open';
+    })(),
   );
 
   ok('read-only template categories block threads', () => {
@@ -6221,6 +6250,7 @@ async function main() {
     'qr broadcast preset clamps values and keeps zone banners inside 100 characters',
     (() => {
       const preset = buildQrBroadcastPreset({
+        name: 'Smoke preset',
         url: 'https://discord.gg/astrobot',
         qr_position: 'left',
         top_text: 'FREE VIP+',
@@ -6233,6 +6263,7 @@ async function main() {
         hud_mode: 'top-right',
       });
       const zone = buildQrBroadcastPreset({
+        name: 'Smoke zone',
         url: 'https://discord.gg/astrobot',
         top_text: 'FREE VIP+',
         side_text: 'CODE FREE',
@@ -6243,6 +6274,7 @@ async function main() {
       let zoneRefused = false;
       try {
         buildQrBroadcastPreset({
+          name: 'Smoke too long',
           url: 'https://discord.gg/astrobot',
           side_text: `${'A'.repeat(40)}|${'B'.repeat(40)}|${'C'.repeat(40)}`,
           hud_mode: 'zone',
@@ -6252,6 +6284,7 @@ async function main() {
         zoneRefused = error instanceof ValidationError && /100 characters/.test(error.message);
       }
       return (
+        preset.name === 'Smoke preset' &&
         preset.color === '#00FFFF' &&
         preset.size === 150 &&
         preset.interval_minutes === 1440 &&
@@ -6271,6 +6304,7 @@ async function main() {
     'qr zone banner cleans the URL, drops markup and enforces the exact 100-character edge',
     (() => {
       const dirty = buildQrBroadcastPreset({
+        name: 'Smoke dirty',
         url: ' https://qr.link/jpIrVE\n<color=#FF0000>bad</color> "quote" ',
         top_text: 'ONE',
         hud_mode: 'zone',
@@ -6285,6 +6319,7 @@ async function main() {
       const second = 'B'.repeat(40);
       const rest = 100 - (first.length + second.length + url.length) - 6;
       const exact = buildQrBroadcastPreset({
+        name: 'Smoke exact',
         url,
         top_text: `${first}|${second}|${'C'.repeat(rest)}`,
         hud_mode: 'zone',
@@ -6293,6 +6328,7 @@ async function main() {
       let tooLong = false;
       try {
         buildQrBroadcastPreset({
+          name: 'Smoke too long edge',
           url,
           top_text: `${first}|${second}|${'C'.repeat(rest + 1)}`,
           hud_mode: 'zone',
@@ -6317,6 +6353,7 @@ async function main() {
     const created = await createQrBroadcast({
       guildId,
       input: {
+        name: 'Smoke VIP',
         url: 'https://discord.gg/astrobot',
         side_text: 'FREE VIP+|CODE FREE',
         color: 'red',
@@ -6330,6 +6367,17 @@ async function main() {
       throw new Error(`preset was not saved: ${JSON.stringify(created)}`);
     }
     if (created.color !== '#FF0000' || created.size !== 80 || !created.bold) throw new Error('preset style was not saved');
+    if (created.name !== 'Smoke VIP' || getQrBroadcastByName(guildId, 'smoke vip')?.id !== created.id) {
+      throw new Error('preset name lookup failed');
+    }
+    if (findQrBroadcastByName(guildId, 'missing preset') !== null) throw new Error('missing name lookup returned a row');
+    let duplicate = false;
+    try {
+      await createQrBroadcast({ guildId, input: { name: 'smoke vip', url: 'https://discord.gg/astrobot' }, now: 1_000_000 });
+    } catch (error) {
+      duplicate = error instanceof ValidationError && /already exists/.test(error.message);
+    }
+    if (!duplicate || listQrBroadcasts(guildId).length !== 1) throw new Error('duplicate preset name was accepted');
 
     const paused = toggleQrBroadcast({ guildId, id: created.id, now: 1_000_000 });
     if (paused.enabled || paused.next_run_at !== null) throw new Error('toggle did not pause the timer');
@@ -6397,11 +6445,11 @@ async function main() {
       .prepare('SELECT COUNT(*) AS n FROM qr_broadcasts WHERE guild_id = ?')
       .get(guildId).n;
     const refusals = [
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'missing_zone' }, /No Custom Zone named/],
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'Harbor_1' }, /monument zone/],
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'protect_sign-X' }, /used by AstroBot/],
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'booth_q1' }, /used by AstroBot/],
-      [{ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'ORP_123456' }, /used by AstroBot/],
+      [{ name: 'Smoke missing zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'missing_zone' }, /No Custom Zone named/],
+      [{ name: 'Smoke monument zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'Harbor_1' }, /monument zone/],
+      [{ name: 'Smoke protect zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'protect_sign-X' }, /used by AstroBot/],
+      [{ name: 'Smoke booth zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'booth_q1' }, /used by AstroBot/],
+      [{ name: 'Smoke orp zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'ORP_123456' }, /used by AstroBot/],
     ];
     for (const monumentReply of ['Unknown command', '']) {
       const errorFake = {
@@ -6413,7 +6461,7 @@ async function main() {
         await createQrBroadcast({
           guildId,
           connection: errorFake,
-          input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+          input: { name: 'Smoke monument check', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
           now: 1_000_000,
         });
       } catch (error) {
@@ -6428,7 +6476,7 @@ async function main() {
       await createQrBroadcast({
         guildId,
         connection: { connected: true, request: async () => 'Unknown command' },
-        input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+        input: { name: 'Smoke custom list check', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
         now: 1_000_000,
       });
     } catch (error) {
@@ -6451,7 +6499,7 @@ async function main() {
       await createQrBroadcast({
         guildId,
         connection: null,
-        input: { url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
+        input: { name: 'Smoke offline zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
         now: 1_000_000,
       });
     } catch (error) {
@@ -6467,6 +6515,7 @@ async function main() {
       guildId,
       connection: checkFake,
       input: {
+        name: 'Smoke QR banner',
         url: 'https://discord.gg/astrobot',
         top_text: 'FREE VIP+',
         hud_mode: 'zone',

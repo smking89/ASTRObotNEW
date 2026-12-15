@@ -56,7 +56,7 @@ export default {
     // Keep the command user-facing: a mention is unambiguous, while a pasted ID
     // is easy to mistype and is not what the option advertises.
     if (/^\d{15,20}$/.test(target)) {
-      throw new ValidationError('Mention the player with @ instead of pasting a user ID.');
+      throw new ValidationError('Mention the player with @.');
     }
 
     const userId = parseUserId(target);

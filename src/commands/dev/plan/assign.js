@@ -5,13 +5,20 @@ import { ValidationError } from '../../../core/errors.js';
 import { buildEmbed } from '../../../ui/embeds.js';
 import { COLORS } from '../../../config/constants.js';
 import { relativeTimestamp } from '../../../utils/format.js';
+import { guildChoices, guildLabel, resolveGuildInput } from '../../../utils/guild-picker.js';
 
 export default {
   name: 'assign',
   description: 'Assign a Basic, Pro or Max plan to a guild.',
   access: 'developer',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused();
+    await ctx.interaction.respond(guildChoices(focused));
+  },
   configure(sub) {
-    sub.addStringOption((option) => option.setName('guild').setDescription('Discord guild ID').setRequired(true));
+    sub.addStringOption((option) =>
+      option.setName('guild').setDescription('Pick the server to assign the plan to.').setRequired(true).setMaxLength(100).setAutocomplete(true),
+    );
     sub.addStringOption((option) =>
       option
         .setName('plan')
@@ -29,8 +36,11 @@ export default {
     );
   },
   async execute(ctx) {
-    const guildId = String(ctx.option('guild') ?? '').trim();
-    if (!/^\d{15,22}$/.test(guildId)) throw new ValidationError('Enter a valid Discord guild ID.');
+    const input = String(ctx.option('guild') ?? '').trim();
+    const guild = resolveGuildInput(input);
+    if (!guild) throw new ValidationError('Pick a server from the list.');
+    const guildId = String(guild.id);
+    const label = guildLabel(guild);
     const planId = String(ctx.option('plan') ?? 'basic');
     const ownerId = ctx.userOption('owner')?.id ?? null;
     const days = ctx.option('days');
@@ -46,7 +56,7 @@ export default {
     await ctx.reply({
       embeds: [
         buildEmbed({
-          description: `Guild \`${guildId}\` is now on **${plan.label}**${
+          description: `**${label}** is now on **${plan.label}**${
             plan.expiresAt ? ` until ${relativeTimestamp(plan.expiresAt, 'D')}` : ''
           }.`,
           color: COLORS.success,

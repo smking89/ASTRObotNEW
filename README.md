@@ -399,7 +399,8 @@ Events**.
   stored ballots. Open `/poll` with no question for the admin panel: basic analytics show totals,
   and advanced analytics show each voter's Xbox Gamertag / PSN ID, rival score, clan tag, team tag
   and clan rank.
-- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide.
+- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts and signs.
+- Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the new staff panels. The staff hub, admin hub and owner hub also list both panels.
 - Channel and role names carry no emoji. Discord cannot show custom emoji in names, so every template uses plain names.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the

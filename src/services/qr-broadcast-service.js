@@ -19,6 +19,7 @@ import {
   dueQrBroadcasts,
   deleteQrBroadcastRow,
   getQrBroadcast as readQrBroadcast,
+  getQrBroadcastRowByName,
   listQrBroadcasts as readQrBroadcasts,
   markQrBroadcastRun,
   setQrBroadcastEnabled,
@@ -54,6 +55,16 @@ function refuseZone(name, reason) {
   throw new ValidationError(
     `**${name}** is ${reason}. Use a dedicated Custom Zone, because this changes the zone entry message.`,
   );
+}
+
+/** A preset name that is short and safe to show in replies and menus. */
+export function cleanQrBroadcastName(value) {
+  const name = String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  if (!name) throw new ValidationError('Give this QR broadcast a name.');
+  return name;
 }
 
 /** A link that is safe inside a quoted console command and rich-text chat. */
@@ -105,6 +116,7 @@ function zoneBannerTooLong(length) {
 }
 
 export function buildQrBroadcastPreset(input = {}) {
+  const name = cleanQrBroadcastName(input.name ?? input.title);
   const url = cleanQrBroadcastUrl(input.url);
   if (!url) throw new ValidationError('Give the link to encode.');
   const qrPosition = normaliseQrPosition(input.qr_position ?? input.qrPosition);
@@ -133,6 +145,7 @@ export function buildQrBroadcastPreset(input = {}) {
       : buildQrBroadcastLayout({ url, topText, sideText, bottomText, qrPosition, color, size, bold });
 
   return {
+    name,
     url,
     qr_position: qrPosition,
     top_text: topText,
@@ -244,12 +257,16 @@ export async function checkQrBroadcastZone({ guildId, connection, zoneName }) {
 
 export async function createQrBroadcast({ guildId, input, connection = null, now = Date.now() }) {
   const clean = buildQrBroadcastPreset(input);
+  if (findQrBroadcastByName(guildId, clean.name)) {
+    throw new ValidationError(`A QR broadcast named **${clean.name}** already exists. Pick another name.`);
+  }
   const zoneName =
     clean.hud_mode === 'zone'
       ? await checkQrBroadcastZone({ guildId, connection, zoneName: clean.zone_name })
       : null;
   return createQrBroadcastRow({
     guildId,
+    name: clean.name,
     url: clean.url,
     qrPosition: clean.qr_position,
     topText: clean.top_text,
@@ -273,7 +290,23 @@ export function listQrBroadcasts(guildId) {
 
 export function getQrBroadcast(guildId, id) {
   const row = readQrBroadcast(guildId, id);
-  if (!row) throw new ValidationError(`There is no QR broadcast with id #${id}.`);
+  if (!row) throw new ValidationError('That QR broadcast no longer exists. Open the QR Broadcast panel to pick a saved preset.');
+  return row;
+}
+
+/** Finds a saved preset by its visible name, ignoring case. */
+export function findQrBroadcastByName(guildId, name) {
+  const wanted = String(name ?? '').trim();
+  if (!wanted) return null;
+  return getQrBroadcastRowByName(guildId, wanted);
+}
+
+export function getQrBroadcastByName(guildId, name) {
+  const wanted = String(name ?? '').trim();
+  const row = findQrBroadcastByName(guildId, wanted);
+  if (!row) {
+    throw new ValidationError(`There is no QR broadcast named **${wanted || '?'}**. Open the QR Broadcast panel to see saved presets.`);
+  }
   return row;
 }
 
@@ -332,7 +365,7 @@ export async function sweepQrBroadcasts({ rconManager = null, now = Date.now() }
         updatedAt: now,
       });
       sent += 1;
-      log.info(`QR broadcast #${broadcast.id} sent for guild ${broadcast.guild_id}.`);
+      log.info(`QR broadcast "${broadcast.name}" sent for guild ${broadcast.guild_id}.`);
     } catch (error) {
       const nextRunAt = now + broadcast.interval_minutes * 60_000;
       markQrBroadcastRun(broadcast.id, {
@@ -340,7 +373,7 @@ export async function sweepQrBroadcasts({ rconManager = null, now = Date.now() }
         reply: `failed: ${error.message}`.slice(0, 200),
         updatedAt: now,
       });
-      log.warn(`QR broadcast #${broadcast.id} failed: ${error.message}`);
+      log.warn(`QR broadcast "${broadcast.name}" failed: ${error.message}`);
     }
   }
   return sent;

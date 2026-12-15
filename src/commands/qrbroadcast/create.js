@@ -15,6 +15,13 @@ export default {
   description: 'Save a repeating QR broadcast and preview the game layout.',
   configure(sub) {
     sub.addStringOption((option) =>
+      option
+        .setName('name')
+        .setDescription('Name for this preset, so you can pick it later by name.')
+        .setRequired(true)
+        .setMaxLength(60),
+    );
+    sub.addStringOption((option) =>
       option.setName('url').setDescription('The link to encode. Zone Banner mode puts it last in the banner text.').setRequired(true).setMaxLength(300),
     );
     sub.addStringOption((option) =>
@@ -102,6 +109,7 @@ export default {
       guildId: ctx.guildId,
       connection,
       input: {
+        name: ctx.option('name'),
         url: ctx.option('url'),
         qr_position: ctx.option('qr_position'),
         top_text: ctx.option('top_text'),
@@ -120,13 +128,13 @@ export default {
     await ctx.reply({
       embeds: [
         buildEmbed({
-          title: `QR broadcast #${broadcast.id} saved`,
+          title: `QR broadcast "${broadcast.name}" saved`,
           description: truncate(
             [
               qrBroadcastSummary(broadcast),
               previewBlock(layout),
               `Next send: <t:${Math.floor(Number(broadcast.next_run_at) / 1000)}:R>`,
-              `Test it now with \`/qrbroadcast test id:${broadcast.id}\`.`,
+              'Test it now with `/qrbroadcast test`, or open `/qrbroadcast panel`.'
             ].join('\n'),
             3900,
           ),

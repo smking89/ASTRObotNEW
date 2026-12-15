@@ -3,16 +3,23 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { button, customId, row } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
-import { loadSnapshot, restoreStructure } from '../services/guild-snapshot.js';
+import { listSnapshots, loadSnapshot, restoreStructure } from '../services/guild-snapshot.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
+
+function snapshotLabel(id) {
+  const match = /^AB-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(String(id ?? ''));
+  return match
+    ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]} UTC`
+    : String(id ?? 'backup');
+}
 
 /**
  * /nuke — server owner only.
  *
  * The command never wipes on its own: it answers with a red confirm button so a
  * mistyped slash command cannot flatten a live server. A snapshot of every
- * role, category and channel is taken right before the wipe, and
- * `/nuke restore:latest` puts it back.
+ * role, category and channel is taken right before the wipe, and the backup
+ * picker puts it back.
  */
 export default {
   data: new SlashCommandBuilder()
@@ -22,11 +29,22 @@ export default {
     .addStringOption((option) =>
       option
         .setName('restore')
-        .setDescription('Backup id to restore — use "latest" for the newest one')
+        .setDescription('Pick a backup to restore. Leave empty to wipe and save a new backup.')
         .setRequired(false)
-        .setMaxLength(40),
+        .setMaxLength(40)
+        .setAutocomplete(true),
     ),
   access: 'admin',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = listSnapshots(ctx.guildId)
+      .map((id) => ({ id, label: snapshotLabel(id) }))
+      .filter(({ id, label }) => !needle || `${label} ${id}`.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map(({ id, label }) => ({ name: label.slice(0, 100), value: id }));
+    await ctx.interaction.respond(rows);
+  },
   async execute(ctx) {
     if (String(ctx.guild?.ownerId) !== String(ctx.userId)) {
       throw new ValidationError('Only the server owner can use /nuke.');
@@ -41,7 +59,7 @@ export default {
           buildEmbed({
             title: '↩️ Restoring backup',
             color: COLORS.info,
-            description: `Rebuilding **${snapshot.roles?.length ?? 0}** roles, **${snapshot.categories?.length ?? 0}** categories and **${snapshot.channels?.length ?? 0}** channels from \`${id}\` (${relativeTimestamp(Date.parse(snapshot.capturedAt), 'R')}).`,
+            description: `Rebuilding **${snapshot.roles?.length ?? 0}** roles, **${snapshot.categories?.length ?? 0}** categories and **${snapshot.channels?.length ?? 0}** channels from the backup saved ${relativeTimestamp(Date.parse(snapshot.capturedAt), 'R')}.`,
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -74,7 +92,7 @@ export default {
           title: '☢️ Nuke this server?',
           color: COLORS.danger,
           description:
-            'This permanently deletes **every channel, category and role** the bot can remove, including the channel you are in. Members keep their accounts, but every role assignment is lost.\n\nA full backup is saved first. After the wipe you can run `/nuke restore:latest` to rebuild it.',
+            'This permanently deletes **every channel, category and role** the bot can remove, including the channel you are in. Members keep their accounts, but every role assignment is lost.\n\nA full backup is saved first. After the wipe you can restore it from the new backup card or pick it with `/nuke`.',
           footer: 'Only the server owner can confirm',
         }),
       ],

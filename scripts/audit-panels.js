@@ -3,7 +3,8 @@ import { initDatabase, closeDatabase } from '../src/db/index.js';
 import { env } from '../src/config/env.js';
 import { loadRegistry } from '../src/core/loader.js';
 import { getGuildSettings } from '../src/db/repositories/guilds.js';
-import { PANEL_DEFINITIONS, planTemplatePanels } from '../src/services/panel-deploy.js';
+import { PANEL_DEFINITIONS, panelPayload, planTemplatePanels } from '../src/services/panel-deploy.js';
+import { footerHas } from '../src/ui/embed-markers.js';
 import { normalizeStructureName } from '../src/services/template-builder.js';
 
 const API = 'https://discord.com/api/v10';
@@ -103,14 +104,12 @@ async function ensurePanelChannel(type, channels) {
 
 async function panelState(channel, definition) {
   const messages = await api(`/channels/${channel.id}/messages?limit=50`);
-  const found = messages.find((message) =>
-    String(message.embeds?.[0]?.footer?.text ?? '').includes(definition.marker),
-  );
+  const found = messages.find((message) => footerHas(message.embeds?.[0]?.footer?.text, definition.marker));
   const footer = String(found?.embeds?.[0]?.footer?.text ?? '');
   return {
     found: Boolean(found),
     hasButtons: Array.isArray(found?.components) && found.components.length > 0,
-    stale: Boolean(found && definition.revision && !footer.includes(`v${definition.revision}`)),
+    stale: Boolean(found && definition.revision && !footerHas(footer, `v${definition.revision}`)),
     message: found ?? null,
   };
 }
@@ -163,7 +162,7 @@ async function main() {
           detail: `<#${channel.id}> (${deploy ? 'deploying' : 'deploy with --deploy'})`,
         });
       } else {
-        const payload = serializePayload(definition.payload());
+        const payload = serializePayload(await panelPayload(definition, guildId));
         if (state.found) {
           await api(`/channels/${channel.id}/messages/${state.message.id}`, {
             method: 'PATCH',

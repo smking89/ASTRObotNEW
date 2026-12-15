@@ -73,7 +73,7 @@ export default {
         buildEmbed({
           title: 'Zone saved',
           color: COLORS.success,
-          description: `**${zone.name}** · ${zone.mode} · ${zone.shape.type} · id \`${zone.id}\``,
+          description: `**${zone.name}** · ${zone.mode} · ${zone.shape.type}`,
           footer: 'Staff zones · /zone list',
         }),
       ],

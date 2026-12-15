@@ -133,6 +133,9 @@ export default {
     .addBooleanOption((option) => option.setName('list').setDescription('List saved signs.').setRequired(false))
     .addBooleanOption((option) =>
       option.setName('clear').setDescription('Staff: remove every saved sign, its dots and its Box zone.').setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option.setName('panel').setDescription('Staff: open the Signs panel to manage saved signs by name.').setRequired(false),
     ),
   access: 'player',
   cooldownMs: 10_000,
@@ -141,6 +144,19 @@ export default {
 
     const staff = Boolean(ctx.grants?.has?.('restricted') || ctx.grants?.has?.('admin'));
     const signSettings = getGuildSettings(ctx.guildId).entitySigns ?? {};
+
+    // Staff get the Signs panel from a bare /sign or panel:true. Players keep
+    // the normal build flow and never see the staff list of saved signs.
+    const optionNames = [
+      'text', 'pixel', 'spacing', 'name', 'flip', 'rotate', 'colors', 'text2', 'protect',
+      'preview', 'autobuild', 'edit', 'rebuild', 'remove', 'direction', 'players', 'list', 'clear', 'panel',
+    ];
+    const bare = optionNames.every((name) => ctx.option(name) == null);
+    if (ctx.option('panel') || (bare && staff)) {
+      if (!staff) throw new ValidationError('The Signs panel is for staff only. Use `/sign text:...` to build your own sign.');
+      await ctx.panel('signs');
+      return;
+    }
 
     // Staff keep the switch: players only get signs when they turn it on.
     if (ctx.option('players') != null) {
@@ -383,7 +399,7 @@ export default {
               zoneNote,
               result.remaining.length ? `${result.remaining.length} entities stay. Run the command again.` : null,
               result.failures[0] ? `Console: \`${result.failures[0]}\`` : null,
-              row.ids.length !== row.ids.filter((id) => /^\d+$/.test(id)).length ? 'Some ids were not saved; use `/sign list:true` to check.' : null,
+              row.ids.length !== row.ids.filter((id) => /^\d+$/.test(id)).length ? 'Some entities were not saved; use `/sign list:true` to check.' : null,
             ]
               .filter(Boolean)
               .join('\n'),
@@ -720,7 +736,7 @@ export default {
               : null,
             result.failed && saved ? `Fill the gaps with \`/sign rebuild:true name:${saved.name}\`.` : null,
             protectNote,
-            saved ? `Remove it with \`/sign remove:true name:${saved.name}\`` : 'The ids were not saved, so the bot cannot remove this sign.',
+            saved ? `Remove it with \`/sign remove:true name:${saved.name}\`` : 'The entities were not saved, so the bot cannot remove this sign.',
           ]
             .filter(Boolean)
             .join('\n'),

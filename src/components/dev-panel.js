@@ -9,6 +9,7 @@ import { COLORS } from '../config/constants.js';
 import { codeBlock, formatDuration, formatNumber, truncate } from '../utils/format.js';
 import { ValidationError } from '../core/errors.js';
 import { assertDevGuild } from '../core/dev-guild.js';
+import { guildLabel, resolveGuildInput } from '../utils/guild-picker.js';
 
 /** /dev panel buttons. */
 export default {
@@ -36,21 +37,21 @@ export default {
 
     if (action === 'approve') {
       if (!ctx.isModal) {
+        const current = getGuild(ctx.guildId) ?? { id: ctx.guildId, name: ctx.guild?.name };
         return ctx.modal(
           modal({
             id: customId('dev', 'approve'),
-            title: 'Approve a guild',
-            fields: [{ id: 'guild', label: 'Guild ID', value: ctx.guildId ?? '', required: true }],
+            title: 'Approve a server',
+            fields: [{ id: 'guild', label: 'Server name', value: guildLabel(current).slice(0, 100), required: true }],
           }),
         );
       }
 
-      const guildId = String(ctx.option('guild')).replaceAll(/\D/g, '');
-      const guild = getGuild(guildId);
-      if (!guild) throw new ValidationError('That guild has not installed AstroBot yet.');
+      const guild = resolveGuildInput(ctx.option('guild'));
+      if (!guild) throw new ValidationError('Pick a server from the list.');
 
-      approveGuild(guildId, ctx.userId);
-      return ctx.panel('dev', { notice: `Guild **${guild.name}** approved.` });
+      approveGuild(guild.id, ctx.userId);
+      return ctx.panel('dev', { notice: `Server **${guildLabel(guild)}** approved.` });
     }
 
     if (action === 'licenses') {

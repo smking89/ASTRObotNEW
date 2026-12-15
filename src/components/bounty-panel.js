@@ -22,7 +22,7 @@ export default {
             id: customId('bounty', 'place'),
             title: 'Place a bounty',
             fields: [
-              { id: 'target', label: 'Target', placeholder: '@player or ID', required: true },
+              { id: 'target', label: 'Target', placeholder: '@player mention', required: true },
               { id: 'amount', label: 'Bounty amount', required: true },
               { id: 'note', label: 'Reason (optional)', style: TextInputStyle.Short, required: false, maxLength: 100 },
             ],

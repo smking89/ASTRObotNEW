@@ -121,8 +121,10 @@ The request expires after 5 minutes.
 | [ ] | Custom zone syntax | `npm run rcon:listen -- --send 'zones.createcustomzone "probe" (500,100,500) 0 Sphere 2 0 0 0 0 0'` | `Successfully created zone`; delete it afterwards | Console docs |
 | [ ] | Neon zone sign | `/sign text:NUKE colors:cyan,magenta` | Dots form the word, colours mix where dots overlap, the reply gives the zone count and size | `src/services/zones/neon-signs.js` |
 | [ ] | QR code in chat | `/qr url:https://discord.gg/… promo:FREE VIP+ \| CODE FREE \| Scan or visit \| yoursite.com` | A QR with the promo lines to the right shows in game chat and a phone scans it | `src/services/qr-code.js` |
-| [ ] | QR broadcast preset | `/qrbroadcast create url:https://discord.gg/… side_text:FREE VIP+ \| CODE FREE color:cyan size:90 bold:true interval_minutes:15` | The preset saves with an id and a preview with cyan bold text; `/qrbroadcast test id:<id>` sends one `global.say` frame; up toggles the timer and delete removes it | `src/services/qr-broadcast-service.js` |
-| [ ] | QR broadcast zone text | Create a zone named `probe` first, then `/qrbroadcast create url:https://discord.gg/… top_text:FREE VIP+ hud_mode:zone zone:probe` | The preset saves as zone banner text with the URL last; `/qrbroadcast test` edits the zone `entermessage`; text over 100 characters is refused | `buildQrZoneBanner` |
+| [ ] | QR broadcast preset | `/qrbroadcast create name:VIP url:https://discord.gg/… side_text:FREE VIP+ \| CODE FREE color:cyan size:90 bold:true interval_minutes:15` | The preset saves by name with a preview and cyan bold text; `/qrbroadcast test`, `toggle` and `delete` autocomplete names; the QR Broadcast panel lists presets by name and has no id entry | `src/services/qr-broadcast-service.js`, `src/panels/qrbroadcast.js` |
+| [ ] | QR broadcast zone text | Create a zone named `probe` first, then `/qrbroadcast create name:Zone url:https://discord.gg/… top_text:FREE VIP+ hud_mode:zone zone:probe` | The preset saves as zone banner text with the URL last; `/qrbroadcast test name:Zone` edits the zone `entermessage`; text over 100 characters is refused | `buildQrZoneBanner` |
+| [ ] | QR Broadcast panel | `/qrbroadcast panel` | Presets appear by name; **New preset** creates one from a form; **Test now**, **Pause/Resume** and **Delete** work on the selected preset; no id is typed | `src/panels/qrbroadcast.js`, `src/components/qrbroadcast.js` |
+| [ ] | Signs panel | `/sign panel:true` or bare `/sign` as staff | Saved entity and neon signs appear by name with a preview; **New entity sign** and **New neon sign** build where you stand; **Rebuild** and **Remove** (with confirm) work on the selected sign; no id is typed; players cannot open it | `src/panels/signs.js`, `src/components/signs.js` |
 | [ ] | Entity sign preview | `/sign preview:true text:Astro` | The dots show `ASTRO`, the count and the width, and nothing spawns | `src/services/entity-signs.js` |
 | [ ] | Entity sign build | `/sign text:KOBA name:koba` | Four letters go up in front of you, the reply gives the size, and `koba` is saved | `src/commands/sign.js` |
 | [ ] | Sign edit | `/sign edit:true name:koba text:Astro` | New dots go up, old dots go down, the name and Box zone stay | `swapSignDots` |
@@ -323,6 +325,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Manual command | `/server manage` console command | Raw frame sent, response matched by identifier | `RconConnection.request` |
 | [ ] | Repair | `/server repair` | Layout scan report, no writes | `src/services/repair-service.js` |
 | [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore | `src/services/template-service.js` |
+| [ ] | Template staff cards | Preview any built-in layout, then apply it in a test server | The staff panel channel gets Staff Panel, **QR Broadcasts** and **Signs** cards; the staff panel card shows both new tools; the cards open the panels by name | `src/config/server-templates.js`, `src/services/panel-deploy.js` |
 
 ## 15. Live stats channels `[RCON]`
 

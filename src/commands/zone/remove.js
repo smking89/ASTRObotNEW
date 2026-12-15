@@ -1,21 +1,44 @@
 import { MessageFlags } from 'discord.js';
-import { removeZone } from '../../services/zone-service.js';
+import { listZones, removeZone } from '../../services/zone-service.js';
 import { ValidationError } from '../../core/errors.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 
 export default {
   name: 'remove',
-  description: 'Remove a zone by its id.',
+  description: 'Remove a zone by its name.',
   configure(sub) {
-    sub.addStringOption((option) => option.setName('id').setDescription('Zone id from /zone list').setRequired(true).setMaxLength(60));
+    sub.addStringOption((option) =>
+      option
+        .setName('name')
+        .setDescription('Pick a zone by name. Start typing to search.')
+        .setRequired(true)
+        .setMaxLength(60)
+        .setAutocomplete(true),
+    );
+  },
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = listZones(ctx.guildId)
+      .filter((zone) => !needle || zone.name.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map((zone) => ({
+        name: `${zone.name} · ${zone.mode}`.slice(0, 100),
+        value: zone.name.slice(0, 100),
+      }));
+    await ctx.interaction.respond(rows);
   },
   async execute(ctx) {
-    const removed = removeZone(ctx.guildId, String(ctx.option('id')).trim());
-    if (!removed) throw new ValidationError('No zone with that id in this server.');
+    const wanted = String(ctx.option('name') ?? '').trim();
+    const zone = listZones(ctx.guildId).find((entry) => entry.name.toLowerCase() === wanted.toLowerCase());
+    if (!zone) throw new ValidationError(`No zone named **${wanted || '?'}** in this server.`);
+
+    const removed = removeZone(ctx.guildId, zone.id);
+    if (!removed) throw new ValidationError(`No zone named **${zone.name}** in this server anymore.`);
 
     await ctx.reply({
-      embeds: [buildEmbed({ description: 'Zone removed.', color: COLORS.neutral })],
+      embeds: [buildEmbed({ description: `Zone **${zone.name}** removed.`, color: COLORS.neutral })],
       flags: MessageFlags.Ephemeral,
     });
   },

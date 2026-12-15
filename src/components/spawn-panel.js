@@ -35,7 +35,7 @@ export default {
 
     if (action === 'undo') {
       const ids = ctx.args.slice(1).join(',').split(',').map((value) => value.trim()).filter((value) => /^\d+$/.test(value));
-      if (ids.length === 0) throw new ValidationError('Those ids are missing. Run `/spawn` again.');
+      if (ids.length === 0) throw new ValidationError('That spawn is no longer available. Run `/spawn` again.');
       const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
       let removed = 0;

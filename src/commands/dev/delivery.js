@@ -34,13 +34,29 @@ export default {
           { name: 'dismiss', value: 'dismiss' },
         ),
     );
-    sub.addIntegerOption((option) =>
-      option.setName('id').setDescription('Delivery id from the list').setMinValue(1).setRequired(false),
+    sub.addStringOption((option) =>
+      option
+        .setName('delivery')
+        .setDescription('Pick a delivery row. Leave empty to list rows.')
+        .setMaxLength(20)
+        .setAutocomplete(true),
     );
+  },
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = recentDeliveries({ limit: 25 })
+      .filter((row) => !needle || `${row.kind} ${row.target ?? ''} ${row.status}`.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map((row) => ({
+        name: `${row.kind} · ${row.target || 'no target'} · ${row.status} · ${row.status === 'sent' ? 'sent' : 'needs check'}`.slice(0, 100),
+        value: String(row.id),
+      }));
+    await ctx.interaction.respond(rows);
   },
   async execute(ctx) {
     const action = String(ctx.option('action') ?? 'list');
-    const id = Number(ctx.option('id'));
+    const id = Number(ctx.option('delivery'));
 
     if (action === 'list') {
       const rows = recentDeliveries({ limit: 15 });
@@ -59,7 +75,7 @@ export default {
                     value: rows
                       .map(
                         (row) =>
-                          `#${row.id} · ${row.kind} · \`${row.target || 'no target'}\` · ${row.status} · <t:${Math.floor(row.created_at / 1000)}:R>`,
+                          `${row.kind} · \`${row.target || 'no target'}\` · ${row.status} · <t:${Math.floor(row.created_at / 1000)}:R>`,
                       )
                       .join('\n')
                       .slice(0, 1000),
@@ -75,19 +91,19 @@ export default {
     }
 
     if (!Number.isInteger(id) || id <= 0) {
-      throw new ValidationError('Add the delivery id. Run `/dev delivery action:list` to see the ids.');
+      throw new ValidationError('Pick a delivery row from the list. Run `/dev delivery action:list` to see rows.');
     }
 
     const row = getDelivery(id);
-    if (!row) throw new ValidationError(`Delivery ${id} does not exist.`);
+    if (!row) throw new ValidationError('That delivery row no longer exists. Pick one from the list.');
     if (!UNRESOLVED_STATUSES.includes(row.status)) {
-      throw new ValidationError(`Delivery ${id} is already ${row.status}.`);
+      throw new ValidationError(`That delivery is already ${row.status}.`);
     }
 
     if (action === 'dismiss') {
       closeDelivery(id, 'dismissed', `dismissed by ${ctx.userId}`);
       await ctx.reply({
-        embeds: [buildEmbed({ description: `Delivery ${id} dismissed.`, color: COLORS.neutral })],
+        embeds: [buildEmbed({ description: 'Delivery dismissed.', color: COLORS.neutral })],
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -95,7 +111,7 @@ export default {
 
     const connection = runtime.rconManager?.connectionFor(row.guild_id);
     if (!connection?.connected) {
-      throw new ValidationError(`The Rust server for delivery ${id} is not connected. Try again when it is online.`);
+      throw new ValidationError('The Rust server for that delivery is not connected. Try again when it is online.');
     }
 
     closeDelivery(id, 'resent', `resent by ${ctx.userId}`);
@@ -116,7 +132,7 @@ export default {
         buildEmbed({
           title: 'Delivery resent',
           color: result.status === 'failed' ? COLORS.danger : COLORS.success,
-          description: `#${id} ${row.kind} to \`${row.target}\` — ${result.status}.`,
+          description: `${row.kind} to \`${row.target}\` — ${result.status}.`,
           fields: [
             {
               name: 'Check the game',

@@ -12,7 +12,7 @@ export default {
   access: 'team',
   configure(sub) {
     sub.addStringOption((option) =>
-      option.setName('id').setDescription('Pick a clan badge').setRequired(true).setMaxLength(40).setAutocomplete(true),
+      option.setName('badge').setDescription('Pick a clan badge').setRequired(true).setMaxLength(40).setAutocomplete(true),
     );
   },
   /** Dropdown of this server's uploaded clan badges. */
@@ -22,12 +22,12 @@ export default {
     const choices = listClanBadges(ctx.guildId)
       .filter((badge) => !needle || badge.id.toLowerCase().includes(needle) || badge.label.toLowerCase().includes(needle))
       .slice(0, 25)
-      .map((badge) => ({ name: `${badge.label} · ${badge.id}`.slice(0, 100), value: badge.id }));
+      .map((badge) => ({ name: String(badge.label).slice(0, 100), value: badge.id }));
     await ctx.interaction.respond(choices);
   },
   async execute(ctx) {
     const team = assertClanLeader(ctx);
-    const badge = removeClanBadge(ctx.guildId, ctx.option('id'), { actorId: ctx.userId });
+    const badge = removeClanBadge(ctx.guildId, ctx.option('badge'), { actorId: ctx.userId });
     if (team.badge === badge.id) updateTeam(team.id, { badge: null });
 
     await ctx.reply({

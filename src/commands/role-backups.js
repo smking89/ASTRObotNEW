@@ -14,8 +14,9 @@ export default {
     .addStringOption((option) =>
       option
         .setName('backup')
-        .setDescription('Backup ID to inspect or restore; leave empty to list recent backups.')
-        .setMaxLength(64),
+        .setDescription('Pick a backup to inspect or restore. Leave empty to list recent backups.')
+        .setMaxLength(64)
+        .setAutocomplete(true),
     )
     .addIntegerOption((option) =>
       option.setName('page').setDescription('Member page when viewing a backup.').setMinValue(1),
@@ -26,6 +27,23 @@ export default {
         .setDescription('Restore the selected backup now; existing roles are kept and missing roles are added.'),
     ),
   access: 'staff',
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = listRoleBackups(ctx.guildId, 10)
+      .map((entry) => {
+        const template = entry.template_name
+          ? ` · ${truncate(String(entry.template_name).replaceAll('`', ''), 40)}`
+          : '';
+        const when = new Date(Number(entry.created_at) || Date.now()).toISOString().slice(0, 16).replace('T', ' ');
+        const label = `${when} UTC · ${entry.member_count} member(s) · ${entry.role_count} role(s)${template}`;
+        return { entry, label };
+      })
+      .filter(({ label }) => !needle || label.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map(({ entry, label }) => ({ name: label.slice(0, 100), value: entry.id }));
+    await ctx.interaction.respond(rows);
+  },
   async execute(ctx) {
     const requested = String(ctx.option('backup') ?? '').trim();
     const restore = Boolean(ctx.option('restore'));
@@ -36,7 +54,7 @@ export default {
         embeds: [
           buildEmbed({
             title: '🗂️ Role backup not found',
-            description: `No backup matches \`${truncate(requested.replaceAll('`', ''), 64)}\`.`,
+                          description: 'That backup no longer exists. Leave the option empty to list recent backups.',
             color: COLORS.warning,
             footer: 'AstroBot · role backups',
           }),
@@ -54,7 +72,7 @@ export default {
             buildEmbed({
               title: '🗂️ Choose a backup',
               description:
-                'Set `backup:<id>` to the backup you want to restore. Use `/role-backups` without options to list IDs.',
+                'Pick a backup in the `backup` option, then add `restore:true` to restore it.',
               color: COLORS.warning,
               footer: 'AstroBot · role backups',
             }),
@@ -108,7 +126,7 @@ export default {
             title: '✅ Role backup restored',
             description: lines.join('\n'),
             color: result.errors.length ? COLORS.warning : COLORS.success,
-            footer: `AstroBot · role backups · ${backup.id}`,
+            footer: 'AstroBot · role backups',
           }),
         ],
         allowedMentions: { parse: [] },
@@ -124,7 +142,7 @@ export default {
               const template = entry.template_name
                 ? ` · ${truncate(String(entry.template_name).replaceAll('`', ''), 40)}`
                 : '';
-              return `**\`${entry.id}\`** — ${relativeTimestamp(entry.created_at)} · ${entry.member_count} member(s) · ${entry.role_count} role(s)${template}`;
+              return `${relativeTimestamp(entry.created_at)} · **${entry.member_count}** member(s) · **${entry.role_count}** role(s)${template}`;
             })
             .join('\n')
         : 'No role backups yet. One is saved automatically whenever a template is confirmed and replaces the server.';
@@ -134,7 +152,7 @@ export default {
           buildEmbed({
             title: '🗂️ Role backups',
             description: backups.length
-              ? `${description}\n\nUse \`/role-backups backup:<id>\` to inspect assignments, then add \`restore:true\` to restore missing roles.`
+              ? `${description}\n\nPick a backup in the \`backup\` option to inspect assignments, then add \`restore:true\` to restore missing roles.`
               : description,
             color: COLORS.info,
             footer: 'AstroBot · role backups',
@@ -173,7 +191,6 @@ export default {
           title: '🗂️ Role backup',
           color: COLORS.info,
           fields: [
-            { name: 'Backup', value: `\`${backup.id}\``, inline: true },
             { name: 'Created', value: relativeTimestamp(backup.created_at), inline: true },
             { name: 'Saved by', value: backup.actor_id ? `<@${backup.actor_id}>` : 'Unknown', inline: true },
             {

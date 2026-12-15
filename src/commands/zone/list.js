@@ -20,7 +20,7 @@ export default {
           title: 'Staff zones',
           color: COLORS.brand,
           description:
-            truncate(zones.map((zone) => `• **${zone.name}** · ${zone.mode} · ${shapeLabel(zone)} · \`${zone.id}\``).join('\n'), 4000) ||
+            truncate(zones.map((zone) => `• **${zone.name}** · ${zone.mode} · ${shapeLabel(zone)}`).join('\n'), 4000) ||
             'No zones yet. Use `/zone add`.',
           footer: 'AstroBot · zones',
         }),

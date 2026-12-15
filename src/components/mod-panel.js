@@ -25,7 +25,7 @@ export default {
             id: customId('mod', action),
             title: `${action[0].toUpperCase()}${action.slice(1)} a member`,
             fields: [
-              { id: 'user', label: 'Member', placeholder: '@user or ID', required: true },
+              { id: 'user', label: 'Member', placeholder: '@user mention', required: true },
               { id: 'reason', label: 'Reason', style: TextInputStyle.Paragraph, required: true, maxLength: 500 },
               { id: 'duration', label: 'Duration (e.g. 1h, 7d)', placeholder: '1h', required: false },
             ],

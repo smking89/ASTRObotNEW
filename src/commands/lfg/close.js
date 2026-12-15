@@ -9,7 +9,22 @@ export default {
   description: 'Close your active LFG post.',
   access: 'player',
   configure(sub) {
-    sub.addStringOption((option) => option.setName('post').setDescription('Listing id (defaults to your newest)').setMaxLength(40));
+    sub.addStringOption((option) =>
+      option
+        .setName('post')
+        .setDescription('Pick one of your listings. Leave empty for your newest.')
+        .setMaxLength(40)
+        .setAutocomplete(true),
+    );
+  },
+  async autocomplete(ctx) {
+    const focused = ctx.interaction.options.getFocused(true);
+    const needle = String(focused?.value ?? '').trim().toLowerCase();
+    const rows = listByOwner(ctx.guildId, ctx.userId)
+      .filter((post) => !needle || post.title.toLowerCase().includes(needle))
+      .slice(0, 25)
+      .map((post) => ({ name: String(post.title).slice(0, 100), value: String(post.id) }));
+    await ctx.interaction.respond(rows);
   },
   async execute(ctx) {
     const id = ctx.option('post');
