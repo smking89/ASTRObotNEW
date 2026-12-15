@@ -6012,6 +6012,97 @@ async function main() {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  await okAsync('sign save failure cleanup reports remaining dots and neon cleanup deletes zones', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-clean-'));
+    const database = new URL('../src/db/index.js', import.meta.url).href;
+    const guilds = new URL('../src/db/repositories/guilds.js', import.meta.url).href;
+    const links = new URL('../src/db/repositories/links.js', import.meta.url).href;
+    const runtimeUrl = new URL('../src/core/runtime.js', import.meta.url).href;
+    const signCommand = new URL('../src/commands/sign.js', import.meta.url).href;
+    const neonSigns = new URL('../src/services/zones/neon-signs.js', import.meta.url).href;
+    const script = `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      const { initDatabase } = await import(${JSON.stringify(database)});
+      initDatabase();
+      const { ensureGuild, patchGuildSetting } = await import(${JSON.stringify(guilds)});
+      const { upsertLink } = await import(${JSON.stringify(links)});
+      const { runtime } = await import(${JSON.stringify(runtimeUrl)});
+      const { default: command } = await import(${JSON.stringify(signCommand)});
+      const { createNeonSign } = await import(${JSON.stringify(neonSigns)});
+      const GUILD = 'g1';
+      const ADMIN = 'a1';
+      ensureGuild({ id: GUILD, name: 'Sign Guild' });
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', true, { actorId: ADMIN });
+      upsertLink({ guildId: GUILD, userId: ADMIN, platform: 'xbox', gamertag: 'SignTester' });
+      let failKills = false;
+      let spawnId = 9000;
+      const sent = [];
+      const connection = {
+        connected: true,
+        async request(cmd) {
+          sent.push(cmd);
+          if (cmd === 'playerlist') return JSON.stringify([{ Name: 'SignTester', id: '1', Ping: 10, posi: '(0, 0, 0)' }]);
+          if (cmd.startsWith('server.printrot ')) return '0';
+          if (cmd.startsWith('entity.spawn ')) return 'server spawned stone-ore[' + (++spawnId) + '] at (0,0,0)';
+          if (cmd.startsWith('entid kill ')) return failKills ? 'entity not found' : '';
+          return '';
+        },
+      };
+      runtime.rconManager = { connectionFor: () => connection };
+      const run = async () => {
+        const ctx = {
+          guildId: GUILD, userId: ADMIN,
+          guild: { id: GUILD, name: 'Sign Guild' },
+          interaction: { user: { id: ADMIN }, guildId: GUILD, deferred: false, replied: false },
+          grants: new Set(['admin']),
+          defer: async () => null, reply: async () => null,
+          option: (name) => ({ text: 'I', name: 'probe', protect: false }[name] ?? null),
+        };
+        try { await command.execute(ctx); return ''; } catch (caught) { return caught.message; }
+      };
+      const dir = path.dirname(path.resolve(process.env.DATABASE_PATH));
+      fs.mkdirSync(path.join(dir, 'entity-signs.json'), { recursive: true });
+      const saveFail = await run();
+      const killed = sent.filter((cmd) => cmd.startsWith('entid kill ')).length;
+      failKills = true;
+      sent.length = 0;
+      const cleanupFail = await run();
+      const killTries = sent.filter((cmd) => cmd.startsWith('entid kill ')).length;
+      const cleanupOk =
+        saveFail.includes('not valid JSON') &&
+        !saveFail.includes('could not be removed') &&
+        killed === 11 &&
+        cleanupFail.includes('11 dot(s) could not be removed') &&
+        killTries === 11;
+      sent.length = 0;
+      fs.mkdirSync(path.join(dir, 'signs.json.tmp'), { recursive: true });
+      let neonFail = '';
+      try {
+        await createNeonSign({
+          guildId: GUILD, connection, signName: 'probe', text: '.',
+          anchor: { x: 500, y: 500, z: 500 }, yaw: 0, colors: 'cyan,magenta', isAdmin: true,
+        });
+      } catch (caught) { neonFail = caught.message; }
+      const zoneDeletes = sent.filter((cmd) => cmd.startsWith('zones.deletecustomzone ')).length;
+      const neonOk = Boolean(neonFail) && !neonFail.includes('could not be removed') && zoneDeletes === 4;
+      console.log(JSON.stringify({ saveFail, killed, cleanupFail, killTries, neonFail, zoneDeletes }));
+      process.exit(cleanupOk && neonOk ? 0 : 1);
+    `;
+    try {
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        timeout: 30_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      throw new Error(error.stderr?.trim() || error.message);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });
   ok(
     'qr code is 25x25 with a quiet zone and becomes 14 block rows',

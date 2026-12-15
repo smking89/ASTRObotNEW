@@ -694,7 +694,16 @@ export default {
         });
       } catch (error) {
         // Never leave spawned dots in the world without a saved sign row.
-        await removeSignEntities({ connection, ids: result.ids }).catch(() => null);
+        const cleanup = await removeSignEntities({ connection, ids: result.ids }).catch((cleanupError) => ({
+          removed: 0,
+          remaining: result.ids,
+          failures: [cleanupError.message],
+        }));
+        if (cleanup.remaining.length > 0) {
+          const reason = String(cleanup.failures[0] ?? 'no reply').slice(0, 120);
+          log.warn(`Sign save failed; ${cleanup.remaining.length} dot(s) stayed: ${reason}`);
+          error.message = `${error.message} ${cleanup.remaining.length} dot(s) could not be removed: ${reason}.`;
+        }
         throw error;
       }
     }

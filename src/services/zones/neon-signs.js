@@ -238,7 +238,17 @@ export async function createNeonSign({
   };
 
   state.signs.push(entry);
-  await writeSigns(state);
+  try {
+    await writeSigns(state);
+  } catch (error) {
+    // Do not leave dot zones in the world when the sign record was not saved.
+    const failures = await deleteZoneNames({ guildId, connection, zoneNames: plan.zoneNames }).catch((cleanupError) => [cleanupError.message]);
+    if (failures.length > 0) {
+      log.warn(`Neon sign ${entry.name} save failed; some zones stayed: ${failures[0]}`);
+      error.message = `${error.message} Some dot zones could not be removed: ${String(failures[0]).slice(0, 120)}.`;
+    }
+    throw error;
+  }
   log.info(`Created neon sign ${entry.name} (${entry.zoneNames.length} zones) for guild ${guildId}.`);
   return entry;
 }
