@@ -16,6 +16,50 @@ import { partnerKitExpired, partnerKitRemainingMinutes } from './partner-board.j
 
 const log = createLogger('kits');
 
+/** In-game emote choices for a kit bind. */
+export const KIT_EMOTES = Object.freeze([
+  { id: 'wave', label: 'Wave' },
+  { id: 'point', label: 'Point' },
+  { id: 'thumbs-up', label: 'Thumbs Up' },
+  { id: 'clap', label: 'Clap' },
+]);
+
+export const EMOTE_BIND_ACCESS = Object.freeze([
+  { id: 'everyone', label: 'Everyone', description: 'Any linked player may use this bind' },
+  { id: 'vip', label: 'VIP only', description: 'Members with the marketplace VIP role' },
+  { id: 'role', label: 'Role only', description: 'Members with the selected Discord role' },
+  { id: 'role_or_vip', label: 'Role or VIP', description: 'Selected role or VIP role' },
+]);
+
+export function kitEmoteLabel(id) {
+  return KIT_EMOTES.find((entry) => entry.id === String(id ?? '').toLowerCase())?.label ?? null;
+}
+
+export function emoteBindAccessLabel(bind) {
+  if (!bind) return 'Everyone';
+  const access = EMOTE_BIND_ACCESS.find((entry) => entry.id === bind.access)?.label ?? 'Everyone';
+  if (bind.access === 'role' || bind.access === 'role_or_vip') {
+    return bind.roleId ? `${access} (<@&${bind.roleId}>)` : access;
+  }
+  return access;
+}
+
+/** Checks whether a Discord member passes an emote bind's role/VIP gate. */
+export function emoteBindAllows(bind, member, settings) {
+  if (!bind) return true;
+  const access = bind.access ?? 'everyone';
+  if (access === 'everyone') return true;
+  const vipRoleId = settings?.marketplace?.vip?.roleId
+    ? String(Array.isArray(settings.marketplace.vip.roleId) ? settings.marketplace.vip.roleId[0] : settings.marketplace.vip.roleId)
+    : null;
+  const isVip = Boolean(vipRoleId && member?.roles?.cache?.has?.(vipRoleId));
+  const hasRole = Boolean(bind.roleId && member?.roles?.cache?.has?.(bind.roleId));
+  if (access === 'vip') return isVip;
+  if (access === 'role') return hasRole;
+  if (access === 'role_or_vip') return hasRole || isVip;
+  return false;
+}
+
 /**
  * Delivers a registered kit: charges the price, records inventory and fires the
  * RCON command (queued as inventory when the server is offline).
@@ -230,14 +274,22 @@ export function bindMatches(bind, message) {
   const text = normalizeBind(message);
   if (!target || !text) return false;
   if (target === text) return true;
-  const phrase = normalizeBind(target.split(' - ')[0]);
-  return phrase.length >= 4 && phrase === text;
+  const targetPhrase = normalizeBind(target.split(' - ')[0]);
+  const textPhrase = normalizeBind(text.split(' - ')[0]);
+  if (targetPhrase.length >= 4 && targetPhrase === textPhrase) return true;
+  return targetPhrase.length >= 4 && targetPhrase === text;
 }
 
-/** The kit whose in-game bind matches a chat line, or null. */
+/** The kit whose quick-chat or emote bind matches a chat line, or null. */
 export function findKitByBind(kits, message) {
   if (!normalizeBind(message)) return null;
-  return (kits ?? []).find((kit) => bindMatches(kit.bind, message)) ?? null;
+  return (
+    (kits ?? []).find((kit) => {
+      if (bindMatches(kit.bind, message)) return true;
+      const emoteLabel = kit.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
+      return emoteLabel ? bindMatches(emoteLabel, message) : false;
+    }) ?? null
+  );
 }
 
 /** Shared server cooldown for a kit, in milliseconds. 0 means none. */
@@ -348,7 +400,14 @@ export async function claimKitFromChat({ guildId, gamertag, message, connection,
     return { claimed: false, reason: 'no-link' };
   }
 
-  if (kit.roleId) {
+  if (kit.emoteBind) {
+    const member = await client?.guilds?.cache?.get(String(guildId))?.members?.fetch(link.user_id).catch(() => null);
+    const settings = getGuildSettings(guildId);
+    if (!emoteBindAllows(kit.emoteBind, member, settings)) {
+      say(`${gamertag}: this kit bind needs ${emoteBindAccessLabel(kit.emoteBind)}.`);
+      return { claimed: false, reason: 'no-role' };
+    }
+  } else if (kit.roleId) {
     const member = await client?.guilds?.cache?.get(String(guildId))?.members?.fetch(link.user_id).catch(() => null);
     if (!member?.roles?.cache?.has(kit.roleId)) {
       say(`${gamertag}: you do not have the role for kit ${kit.name}.`);

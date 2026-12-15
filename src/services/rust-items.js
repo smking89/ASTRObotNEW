@@ -72,19 +72,74 @@ export function getRustItem(identifier) {
   return load().find((item) => item.shortnameLower === key || item.nameLower === key) ?? null;
 }
 
-function scoreItem(item, query) {
-  if (item.nameLower === query || item.shortnameLower === query) return 100;
-  if (item.nameLower.startsWith(query)) return 80;
-  if (item.shortnameLower.startsWith(query)) return 70;
-  if (item.nameLower.includes(` ${query}`)) return 60;
-  if (item.nameLower.includes(query)) return 50;
-  if (item.shortnameLower.includes(query)) return 40;
+function wordTokens(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/**
+ * Search score: exact names and word-start / exact-token matches rank above
+ * loose substrings. A query of "ak" puts Assault Rifle (`rifle.ak`) and its
+ * skins first, before Birthday Cake or Connected Speaker, whose letters only
+ * contain "ak" inside a word.
+ */
+export function scoreRustItem(item, query) {
+  if (!item) return 0;
+  const needle = String(query ?? '').trim().toLowerCase();
+  if (!needle) return 0;
+  const name = String(item.name ?? item.nameLower ?? '').toLowerCase();
+  const shortname = String(item.shortname ?? item.shortnameLower ?? '').toLowerCase();
+  const category = String(item.category ?? item.categoryLower ?? '').toLowerCase();
+  const nameTokens = wordTokens(name);
+  const shortTokens = wordTokens(shortname);
+  const queryTokens = wordTokens(needle);
+  if (queryTokens.length === 0) return 0;
+
+  if (name === needle || shortname === needle) return 1000;
+
+  // Exact token in the display name, then exact token in the shortname.
+  if (queryTokens.length === 1) {
+    const token = queryTokens[0];
+    if (nameTokens.includes(token)) return 940;
+    if (shortTokens.includes(token)) {
+      // Base item `rifle.ak` outranks longer skin shortnames (`rifle.ak.ice`).
+      return 930 - Math.max(0, shortTokens.length - 2) * 4;
+    }
+  }
+
+  // Word starts-with: every query word starts a matching name word.
+  const allNameStarts = queryTokens.every((token) => nameTokens.some((word) => word.startsWith(token)));
+  if (nameTokens.length > 0 && allNameStarts) {
+    const extra = Math.max(0, nameTokens.length - queryTokens.length);
+    const phraseBonus = name.startsWith(queryTokens[0]) ? 40 : 0;
+    return 840 - extra * 12 + phraseBonus;
+  }
+  const allShortStarts = queryTokens.every((token) => shortTokens.some((word) => word.startsWith(token)));
+  if (shortTokens.length > 0 && allShortStarts) {
+    const extra = Math.max(0, shortTokens.length - queryTokens.length);
+    return 800 - extra * 8;
+  }
+
+  // Whole phrase inside the name, preferably on a word boundary.
+  if (name.includes(needle)) {
+    if (name.startsWith(needle) || name.includes(` ${needle}`)) return 700;
+    return 120;
+  }
+  if (shortname.includes(needle)) {
+    if (shortname.startsWith(needle) || /[._\- ]/.test(shortname.charAt(shortname.indexOf(needle) - 1))) return 680;
+    return 100;
+  }
+  if (category === needle) return 500;
+  if (category.startsWith(needle)) return 420;
   return 0;
 }
 
 /**
- * Ranked search by display name (and shortname as a fallback), best matches
- * first. Owners search "assault rifle" or "ak" — both find `rifle.ak`.
+ * Ranked search by display name and shortname, best matches first. Exact token
+ * and word-start matches beat loose substrings, so "ak" finds Assault Rifle and
+ * its skins before Birthday Cake or Connected Speaker.
  */
 export function searchRustItems(query, { limit = 25 } = {}) {
   const needle = String(query ?? '').trim().toLowerCase();
@@ -92,7 +147,7 @@ export function searchRustItems(query, { limit = 25 } = {}) {
 
   const scored = [];
   for (const item of load()) {
-    const score = scoreItem(item, needle);
+    const score = scoreRustItem(item, needle);
     if (score > 0) scored.push({ item, score });
   }
 

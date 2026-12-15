@@ -1,4 +1,4 @@
-import { ButtonStyle } from 'discord.js';
+import { AttachmentBuilder, ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { listBids } from '../db/repositories/marketplace.js';
 import { balances } from '../services/economy-service.js';
@@ -13,6 +13,7 @@ import { COLORS, EMOJI } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatCoins, relativeTimestamp, truncate } from '../utils/format.js';
+import { normalizeTheme, renderKitCard } from '../services/kit-card-renderer.js';
 
 const MODE_LABEL = { buy_now: 'Buy now', bid: 'Auction', sale: 'On sale' };
 
@@ -70,19 +71,50 @@ export default {
       fields.push({ name: 'Active listings', value: 'No listings yet. Pick an asset below and create the first one.' });
     }
 
+    let selectedMeta = null;
+    if (selectedListing?.metadata) {
+      try {
+        selectedMeta = JSON.parse(selectedListing.metadata);
+      } catch {
+        selectedMeta = null;
+      }
+    }
+
     if (selectedListing) {
       const price = marketPrice(selectedListing, member, settings);
       const details = [
         `**${selectedListing.asset_label}**`,
-        `${MODE_LABEL[selectedListing.mode] ?? selectedListing.mode} · ${formatCoins(price, currency)}`,
+        `${MODE_LABEL[selectedListing.mode] ?? selectedListing.mode} · ${formatCoins(price, currency)} · stock ${Number(selectedListing.quantity) || 1}`,
         `Seller <@${selectedListing.seller_id}>`,
         selectedListing.mode === 'bid' && selectedListing.ends_at
           ? `Ends ${relativeTimestamp(selectedListing.ends_at, 'R')} · high bid ${selectedListing.high_bid ? formatCoins(selectedListing.high_bid, currency) : 'none'}`
           : null,
         selectedListing.vip_price ? `VIP price ${formatCoins(selectedListing.vip_price, marketCurrency(settings, { vip: true }))}` : null,
+        selectedMeta?.description ? `> ${truncate(selectedMeta.description, 240)}` : null,
+        selectedMeta?.deliveryLockMinutes !== undefined
+          ? `Delivery lock ${Number(selectedMeta.deliveryLockMinutes) || 0} min`
+          : null,
         bids.length ? `${bids.length} bid${bids.length === 1 ? '' : 's'}` : null,
       ].filter(Boolean);
       fields.push({ name: 'Selected listing', value: truncate(details.join('\n'), 1024) });
+    }
+
+    let kitCardImage = null;
+    const files = [];
+    if (selectedListing?.kind === 'kit' && selectedMeta?.kitState) {
+      try {
+        const card = await renderKitCard({
+          guildId: ctx.guildId,
+          state: selectedMeta.kitState,
+          theme: normalizeTheme(selectedMeta.cardTheme),
+          serverName: ctx.guild?.name ?? 'Rust Server',
+          invite: ctx.guild?.vanityURLCode ? `discord.gg/${ctx.guild.vanityURLCode}` : null,
+        });
+        files.push(new AttachmentBuilder(card, { name: 'market-kit.png' }));
+        kitCardImage = 'attachment://market-kit.png';
+      } catch {
+        kitCardImage = null;
+      }
     }
 
     if (selectedAsset) {
@@ -96,6 +128,7 @@ export default {
     const embed = buildEmbed({
       title: `${EMOJI.shop} ${ctx.guild?.name ?? 'Server'} Marketplace`,
       color: vip ? COLORS.gold : COLORS.brand,
+      image: kitCardImage,
       description:
         params.notice ??
         'Trade items, kits and roles with other players. Team and clan members cannot trade with each other, and purchased kits/roles stay delivery-locked for the configured time.',
@@ -178,6 +211,6 @@ export default {
       navRow({ backPanel: 'market' }),
     );
 
-    return { embeds: [embed], components: controls.filter((entry) => entry.components.length > 0) };
+    return { embeds: [embed], components: controls.filter((entry) => entry.components.length > 0), files };
   },
 };

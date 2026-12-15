@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from 'discord.js';
 import { transaction } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { addItem, consumeItem, listItems } from '../db/repositories/inventory.js';
@@ -17,7 +18,9 @@ import {
   recordSale,
   setAssetLock,
   transitionListing,
+  updateActiveKitListing,
 } from '../db/repositories/marketplace.js';
+import { staffRoleIds } from './staff-service.js';
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -91,6 +94,38 @@ export function assertFairTrade(guildId, sellerId, buyerId) {
   }
 }
 
+// Staff tiers and staff permission bits must never appear as tradeable roles.
+const STAFF_TRADE_ROLE_PATTERN =
+  /\b(owner|admin|administrator|moderator|mod|staff|support|manager|developer|dev|founder|operator|supervisor|coordinator|management|officer|producer|stream team|bot owner|head admin|team lead)\b/i;
+
+const STAFF_ROLE_PERMISSION_BITS = Object.freeze([
+  PermissionFlagsBits.Administrator,
+  PermissionFlagsBits.ManageGuild,
+  PermissionFlagsBits.ManageRoles,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.ManageWebhooks,
+  PermissionFlagsBits.ManageThreads,
+]);
+
+/** True only for a player-facing role that may be traded on the marketplace. */
+export function isTradeableRole({ guildId, role, guild = null } = {}) {
+  if (!role?.id) return false;
+  if (guild?.id && String(role.id) === String(guild.id)) return false;
+  if (role.id === '@everyone' || role.name === '@everyone') return false;
+  if (role.managed || role.tags?.botId || role.tags?.integrationId) return false;
+  if (staffRoleIds(guildId).has(String(role.id))) return false;
+  if (STAFF_TRADE_ROLE_PATTERN.test(String(role.name ?? ''))) return false;
+  const permissions = role.permissions;
+  if (permissions && typeof permissions.has === 'function') {
+    if (STAFF_ROLE_PERMISSION_BITS.some((bit) => permissions.has(bit))) return false;
+  }
+  return true;
+}
+
 export function listMarketAssets(guildId, member) {
   if (!member?.id) return [];
   const items = listItems(guildId, member.id).map((row) => {
@@ -105,7 +140,7 @@ export function listMarketAssets(guildId, member) {
     };
   });
   const roles = [...(member.roles?.cache?.values?.() ?? [])]
-    .filter((role) => role.id !== member.guild.id && !role.managed)
+    .filter((role) => isTradeableRole({ guildId, role, guild: member.guild }))
     .sort((left, right) => right.position - left.position)
     .map((role) => {
       const lock = getAssetLock(guildId, member.id, role.id);
@@ -161,6 +196,9 @@ export function createListing({ guildId, sellerId, member, kind, assetKey, asset
     const role = member?.guild?.roles?.cache?.get?.(roleId);
     if (!role) throw new ValidationError('That role no longer exists.');
     if (role.managed) throw new ValidationError('Bot-managed roles cannot be sold.');
+    if (!isTradeableRole({ guildId, role, guild: member?.guild })) {
+      throw new ValidationError('Staff roles cannot be traded on the marketplace.');
+    }
     if (!member.roles.cache.has(roleId)) throw new ValidationError('You do not own that role.');
   } else {
     const item = listItems(guildId, sellerId).find((row) => row.item_key === assetKey);
@@ -190,6 +228,100 @@ export function createListing({ guildId, sellerId, member, kind, assetKey, asset
     endsAt,
     metadata: { sellerLabel: member?.user?.username ?? null },
   });
+}
+
+/**
+ * Publishes a builder kit as a sellable Kit Asset. The seller receives the
+ * matching kit inventory copies (if needed) so the normal purchase delivery
+ * can transfer a kit after a sale. Re-publishing updates the active listing.
+ */
+export function publishKitListing({
+  guildId,
+  sellerId,
+  kitName,
+  price,
+  description = '',
+  stock = 1,
+  deliveryLockMinutes = null,
+  metadata = {},
+}) {
+  const settings = getGuildSettings(guildId);
+  assertKindAllowed(settings, 'kit');
+  if (!modeEnabled(settings, 'buy_now')) throw new ValidationError('Buy now listings are disabled by an administrator.');
+
+  const name = String(kitName ?? '').trim().replaceAll('"', '');
+  if (!name) throw new ValidationError('The kit needs a name before it can be published.');
+  const numericPrice = Math.trunc(Number(price));
+  if (!Number.isFinite(numericPrice) || numericPrice <= 0) throw new ValidationError('Price must be a positive whole number.');
+  const quantity = Math.max(1, Math.min(999, Math.trunc(Number(stock) || 1)));
+  const lockMinutes =
+    deliveryLockMinutes === null || deliveryLockMinutes === undefined || deliveryLockMinutes === ''
+      ? Math.max(0, Number(settings.marketplace.lockMinutes) || 0)
+      : Math.max(0, Math.min(10_080, Math.trunc(Number(deliveryLockMinutes) || 0)));
+  const cleanDescription = String(description ?? '').trim().slice(0, 200);
+
+  const assetKey = `kit:${name}`;
+  const owned = listItems(guildId, sellerId).find((row) => row.item_key === assetKey);
+  const have = Number(owned?.quantity) || 0;
+  if (have < quantity) {
+    addItem({
+      guildId,
+      userId: sellerId,
+      itemKey: assetKey,
+      quantity: quantity - have,
+      metadata: { source: 'kit-builder-publish', kitName: name },
+    });
+  }
+
+  const assetLabel = `Kit · ${name}`;
+  const existing = listActiveListings(guildId, { includeMine: sellerId }).find(
+    (listing) => listing.asset_key === assetKey && String(listing.seller_id) === String(sellerId),
+  );
+  let previousMetadata = {};
+  if (existing?.metadata) {
+    try {
+      previousMetadata = JSON.parse(existing.metadata) || {};
+    } catch {
+      previousMetadata = {};
+    }
+  }
+  const listingMetadata = {
+    ...previousMetadata,
+    ...(metadata && typeof metadata === 'object' ? metadata : {}),
+    description: cleanDescription,
+    stock: quantity,
+    deliveryLockMinutes: lockMinutes,
+    publishedBy: sellerId,
+    publishedAt: Date.now(),
+  };
+  if (existing) {
+    const updated = updateActiveKitListing({
+      id: existing.id,
+      sellerId,
+      assetLabel,
+      quantity,
+      price: numericPrice,
+      metadata: listingMetadata,
+    });
+    if (updated) return { listing: updated, updated: true, closed: !settings.marketplace.enabled };
+  }
+
+  const listing = insertListing({
+    guildId,
+    sellerId,
+    kind: 'kit',
+    assetKey,
+    assetLabel,
+    quantity,
+    price: numericPrice,
+    vipPrice: null,
+    mode: 'buy_now',
+    currency: marketCurrency(settings),
+    feePercent: Number(settings.marketplace.feePercent) || 0,
+    endsAt: null,
+    metadata: listingMetadata,
+  });
+  return { listing, updated: false, closed: !settings.marketplace.enabled };
 }
 
 export function cancelListing({ guildId, userId, listingId }) {
@@ -289,7 +421,15 @@ export async function buyListing({ client, guildId, buyerId, listingId, amount =
       }
 
       clearAssetLock(guildId, listing.seller_id, listing.asset_key);
-      const lockMinutes = Math.max(0, Number(settings.marketplace.lockMinutes) || 0);
+      let lockMinutes = Math.max(0, Number(settings.marketplace.lockMinutes) || 0);
+      try {
+        const listingMeta = listing.metadata ? JSON.parse(listing.metadata) : null;
+        if (listingMeta?.deliveryLockMinutes !== null && listingMeta?.deliveryLockMinutes !== undefined) {
+          lockMinutes = Math.max(0, Math.min(10_080, Number(listingMeta.deliveryLockMinutes) || 0));
+        }
+      } catch {
+        // Keep the server-wide lock when listing metadata is not JSON.
+      }
       if (lockMinutes > 0 && (listing.kind === 'kit' || listing.kind === 'role')) {
         setAssetLock({
           guildId,

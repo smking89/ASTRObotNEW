@@ -112,16 +112,28 @@ export default {
           },
           {
             name: 'Trigger',
-            value: selected.bind
-              ? selected.bind.startsWith('!')
-                ? `Chat word \`${selected.bind}\` (does not work on console)`
-                : `Quick chat: \`${selected.bind}\``
-              : 'None',
+            value: selected.emoteBind
+              ? `Emote bind: **${selected.emoteBind.emoteLabel}** (cooldown ${
+                  Number(selected.emoteBind.cooldownMinutes) > 0 ? `${Number(selected.emoteBind.cooldownMinutes)} min` : 'none'
+                })`
+              : selected.bind
+                ? selected.bind.startsWith('!')
+                  ? `Chat word \`${selected.bind}\` (does not work on console)`
+                  : `Quick chat: \`${selected.bind}\``
+                : 'None',
             inline: true,
           },
           {
             name: 'Contents',
-            value: `Set in the game kit **${selected.name}**. AstroBot calls that kit, so changing the kit in game changes what players get here.`,
+            value:
+              Array.isArray(selected.items) && selected.items.length
+                ? truncate(
+                    selected.items
+                      .map((item) => `**${item.name}** x${item.amount}${Number(item.skin) > 0 ? ` · skin ${item.skin}` : ''}`)
+                      .join('\n'),
+                    1024,
+                  )
+                : `Set in the game kit **${selected.name}**. AstroBot calls that kit, so changing the kit in game changes what players get here.`,
           },
         ],
         footer: 'No console command is needed',
@@ -213,6 +225,7 @@ export default {
         button({ id: customId('kit', 'add'), label: 'Register kit', emoji: '➕', style: ButtonStyle.Success }),
         button({ id: customId('kit', 'sync'), label: 'Sync from game', emoji: '🔄', style: ButtonStyle.Primary }),
         button({ id: customId('ppanel', 'open'), label: 'Player view', emoji: '👤' }),
+        button({ id: customId('kbuilder', 'open'), label: 'Visual Kit Builder', emoji: '🎨', style: ButtonStyle.Primary }),
       ),
     ];
 

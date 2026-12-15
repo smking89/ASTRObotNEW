@@ -74,6 +74,24 @@ export function listDueBidListings(now = Date.now()) {
     .all(now);
 }
 
+export function updateActiveKitListing({ id, sellerId, assetLabel, quantity, price, metadata = null }) {
+  const result = getDb()
+    .prepare(
+      `UPDATE marketplace_listings
+       SET asset_label = ?, quantity = ?, price = ?, metadata = ?
+       WHERE id = ? AND seller_id = ? AND status = 'active'`,
+    )
+    .run(
+      String(assetLabel).slice(0, 200),
+      Math.max(1, Math.trunc(quantity)),
+      Math.trunc(price),
+      metadata ? JSON.stringify(metadata) : null,
+      id,
+      String(sellerId),
+    );
+  return result.changes > 0 ? getListing(id) : null;
+}
+
 export function updateListing(id, fields) {
   const allowed = ['status', 'high_bidder_id', 'high_bid', 'buyer_id', 'sold_at', 'price', 'vip_price', 'ends_at'];
   const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));

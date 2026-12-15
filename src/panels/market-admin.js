@@ -1,4 +1,3 @@
-import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -73,7 +72,6 @@ export default {
           button({ id: customId('cfg', 'section', 'config', 'marketplace'), label: 'Marketplace settings', emoji: '⚙️' }),
           button({ id: customId('openpanel', 'market'), label: 'Open marketplace', emoji: '🏪' }),
           button({ id: customId('market-admin', 'refresh'), label: 'Refresh', emoji: '🔄' }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
         ),
         navRow({ backPanel: 'market-admin', showRefresh: false }),
       ],

@@ -8889,6 +8889,298 @@ async function main() {
     );
   }
 
+  // --- visual Kit Builder, Card Studio and Marketplace asset rules --------
+  {
+    const ak = searchRustItems('ak', { limit: 200 });
+    const rifleAt = ak.findIndex((item) => item.shortname === 'rifle.ak');
+    const cakeAt = ak.findIndex((item) => item.shortname === 'cakefiveyear');
+    const speakerAt = ak.findIndex((item) => item.shortname === 'connected.speaker');
+    ok(
+      'catalog search ranks exact-token ak matches before loose substrings',
+      rifleAt === 0 &&
+        ak.slice(0, 4).every((item) => item.shortname === 'rifle.ak' || item.shortname.startsWith('rifle.ak.') || /\bak\b/i.test(item.name)) &&
+        (cakeAt === -1 || rifleAt < cakeAt) &&
+        (speakerAt === -1 || rifleAt < speakerAt),
+      `rifle@${rifleAt} cake@${cakeAt} speaker@${speakerAt}`,
+    );
+  }
+
+  {
+    const {
+      CONTAINER_CAPS,
+      appendKitItem,
+      buildKitConsoleCommands,
+      containerCounts,
+      defaultStackForItem,
+      findKitCatalogItem,
+    } = await import('../src/services/kit-builder-service.js');
+    const stack = (shortname) => defaultStackForItem(findKitCatalogItem(GUILD, shortname));
+    ok(
+      'kit builder uses smart default stack sizes',
+      stack('rifle.ak') === 1 &&
+        stack('metal.facemask') === 1 &&
+        stack('hammer') === 1 &&
+        stack('ammo.rifle') === 128 &&
+        stack('ammo.pistol') === 128 &&
+        stack('ammo.shotgun') === 64 &&
+        stack('syringe.medical') === 3 &&
+        stack('wood') === 1000,
+      ['rifle.ak', 'ammo.rifle', 'ammo.pistol', 'ammo.shotgun', 'syringe.medical', 'wood'].map((s) => `${s}:${stack(s)}`).join(','),
+    );
+    const draft = { state: { kitName: 'Caps', activeContainer: 'wear', items: [] } };
+    const fakeItem = { shortname: 'rifle.ak', name: 'Assault Rifle', category: 'Weapons', image: null };
+    for (let index = 0; index < CONTAINER_CAPS.wear; index += 1) appendKitItem(draft, fakeItem);
+    const wearFull = appendKitItem(draft, fakeItem);
+    draft.state.activeContainer = 'belt';
+    for (let index = 0; index < CONTAINER_CAPS.belt; index += 1) appendKitItem(draft, fakeItem);
+    const beltFull = appendKitItem(draft, fakeItem);
+    draft.state.activeContainer = 'main';
+    for (let index = 0; index < CONTAINER_CAPS.main; index += 1) appendKitItem(draft, fakeItem);
+    const mainFull = appendKitItem(draft, fakeItem);
+    const counts = containerCounts(draft.state.items);
+    ok(
+      'kit builder enforces Gear 7, Belt 6 and Inventory 24 slot caps',
+      CONTAINER_CAPS.wear === 7 &&
+        CONTAINER_CAPS.belt === 6 &&
+        CONTAINER_CAPS.main === 24 &&
+        counts.wear === 7 &&
+        counts.belt === 6 &&
+        counts.main === 24 &&
+        wearFull.full &&
+        beltFull.full &&
+        mainFull.full &&
+        /Switch \*\*Target Container\*\* in Row 1/.test(mainFull.message),
+      JSON.stringify(counts),
+    );
+    const commands = buildKitConsoleCommands({
+      kitName: 'Starter',
+      activeContainer: 'belt',
+      items: [
+        { container: 'belt', shortname: 'rifle.ak', name: 'Assault Rifle', amount: 1, skin: 0, iconUrl: null },
+        { container: 'main', shortname: 'ammo.rifle', name: '5.56 Rifle Ammo', amount: 128, skin: 0, iconUrl: null },
+      ],
+    });
+    ok(
+      'kit console commands use the Rust Console Kit Manager syntax',
+      commands[0] === 'kit delete "Starter"' &&
+        commands[1] === 'kit add "Starter" "rifle.ak" "1" "1" "Belt"' &&
+        commands[2] === 'kit add "Starter" "ammo.rifle" "128" "1" "Main"',
+      commands.join(' | '),
+    );
+  }
+
+  {
+    const renderer = await import('../src/services/kit-card-renderer.js');
+    const theme = renderer.normalizeTheme({
+      preset: 'clean-glass',
+      frameColor: '#abc',
+      slotColor: '#11223380',
+      textColor: '#fff',
+      wonkiness: 4,
+      watermarkPosition: 'center',
+    });
+    const tiltA = renderer.tiltForItem('rifle.ak', 3, 4);
+    const tiltB = renderer.tiltForItem('rifle.ak', 3, 4);
+    ok(
+      'card studio normalizes hex colors, alpha, wonkiness and watermark position',
+      theme.frameColor === '#AABBCC' &&
+        theme.slotColor === '#11223380' &&
+        theme.textColor === '#FFFFFF' &&
+        theme.wonkiness === 4 &&
+        theme.watermarkPosition === 'center' &&
+        renderer.hexToRgba('#11223380').includes('rgba(17, 34, 51, 0.502)') &&
+        tiltA === tiltB &&
+        Math.abs(tiltA) <= 4,
+      JSON.stringify(theme),
+    );
+  }
+
+  await okAsync('kit card renders a 1200x675 PNG with auto-resized aspect-locked watermark', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'kit-card-'));
+    const previous = process.env.KIT_BUILDER_DIR;
+    process.env.KIT_BUILDER_DIR = dir;
+    try {
+      const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+      const { renderKitCard, saveKitBrandingAsset, kitBrandingFile } = await import('../src/services/kit-card-renderer.js');
+      const watermark = createCanvas(600, 300);
+      const wmCtx = watermark.getContext('2d');
+      wmCtx.fillStyle = '#FFD166';
+      wmCtx.fillRect(0, 0, 600, 300);
+      await saveKitBrandingAsset({ guildId: 'smoke-card', kind: 'watermark', buffer: watermark.toBuffer('image/png') });
+      const saved = await loadImage(kitBrandingFile('smoke-card', 'watermark'));
+      const png = await renderKitCard({
+        guildId: 'smoke-card',
+        state: {
+          kitName: 'Starter',
+          activeContainer: 'belt',
+          items: [
+            { container: 'belt', shortname: 'rifle.ak', name: 'Assault Rifle', amount: 1, skin: 0, iconUrl: null },
+            { container: 'main', shortname: 'ammo.rifle', name: '5.56 Rifle Ammo', amount: 128, skin: 0, iconUrl: null },
+          ],
+        },
+        theme: { preset: 'rust-dark', frameColor: '#E05A33', slotColor: '#15110FCC', textColor: '#FFF4E6', wonkiness: 4, watermarkPosition: 'bottom-right' },
+        serverName: 'Smoke Server',
+        invite: 'discord.gg/astrobot',
+      });
+      const rendered = await loadImage(png);
+      if (rendered.width !== 1200 || rendered.height !== 675) throw new Error(`${rendered.width}x${rendered.height}`);
+      if (saved.width !== 440 || saved.height !== 160) throw new Error(`watermark ${saved.width}x${saved.height}`);
+      if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('not a PNG');
+      return true;
+    } finally {
+      if (previous === undefined) delete process.env.KIT_BUILDER_DIR;
+      else process.env.KIT_BUILDER_DIR = previous;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  await okAsync('kit builder panel has 5 rows, reset selects and Card Studio tabs', async () => {
+    const { loadKitDraft, saveKitDraftPayload } = await import('../src/services/kit-builder-service.js');
+    const ctx = { guildId: 'smoke-kb-panel', userId: ALICE, guild: { name: 'Smoke Server', roles: { cache: new Map() } } };
+    const draft = loadKitDraft(ctx.guildId, ctx.userId);
+    draft.state.items = [];
+    draft.ui.view = 'loadout';
+    saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
+    const loadout = await registry.panels.get('kit-builder').render({ ctx, params: {} });
+    const rows = loadout.components;
+    const selectDefaults = rows.slice(0, 2).flatMap((actionRow) => actionRow.components[0].options ?? []).filter((option) => option.default);
+    if (rows.length !== 5 || rows.some((actionRow) => actionRow.components.length > 5)) throw new Error('bad row count');
+    if (rows[0].components[0].options.length !== 18) throw new Error(`row1 options ${rows[0].components[0].options.length}`);
+    if (rows[1].components[0].options.length > 25) throw new Error('row2 over 25 options');
+    if (selectDefaults.length !== 0) throw new Error('select option keeps default after render');
+    const embed = loadout.embeds[0].data ?? loadout.embeds[0];
+    if (embed.image?.url !== 'attachment://kit-card.png' || loadout.files.length !== 1) throw new Error('card not attached');
+    const labels = rows.map((actionRow) => actionRow.components.map((component) => (component.data ?? component).label));
+    if (!labels[2].includes('Search catalog') || !labels[2].includes('Amount / Skin / Name') || !labels[2].includes('Undo') || !labels[2].includes('Card Studio')) {
+      throw new Error(`row3 ${labels[2]}`);
+    }
+    if (!labels[3].includes('Add to Server') || !labels[3].includes('Create Bind') || !labels[3].includes('Publish to Marketplace') || !labels[3].includes('Save Image')) {
+      throw new Error(`row4 ${labels[3]}`);
+    }
+    draft.ui.view = 'studio';
+    saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
+    const studio = await registry.panels.get('kit-builder').render({ ctx, params: {} });
+    const studioRows = studio.components;
+    if (studioRows.length !== 5) throw new Error('studio rows');
+    if (studioRows[0].components[0].options.length !== 12 || studioRows[1].components[0].options.length !== 8) {
+      throw new Error('studio select options');
+    }
+    const studioLabels = studioRows.map((actionRow) => actionRow.components.map((component) => (component.data ?? component).label));
+    if (!studioLabels[2].includes('Upload Watermark') || !studioLabels[2].includes('Upload Background') || !studioLabels[2].includes('Custom Hex Colors')) {
+      throw new Error(`studio row3 ${studioLabels[2]}`);
+    }
+    if (!studioLabels[3].includes('Save as Guild Default') || !studioLabels[3].includes('Back to Loadout')) {
+      throw new Error(`studio row4 ${studioLabels[3]}`);
+    }
+    return true;
+  });
+
+  {
+    const { bindMatches, emoteBindAllows, findKitByBind, KIT_EMOTES } = await import('../src/services/kit-service.js');
+    const emoteKit = { name: 'Clap Kit', emoteBind: { emote: 'clap', cooldownMinutes: 15, access: 'vip', roleId: null } };
+    const vipMember = { roles: { cache: new Map([['vip-role', {}]]) } };
+    ok(
+      'emote binds match emote chat lines and enforce VIP access',
+      KIT_EMOTES.some((entry) => entry.id === 'thumbs-up') &&
+        bindMatches('Clap', 'Clap - Clap') &&
+        findKitByBind([emoteKit], 'Clap - Clap')?.name === 'Clap Kit' &&
+        emoteBindAllows(emoteKit.emoteBind, vipMember, { marketplace: { vip: { roleId: 'vip-role' } } }) &&
+        !emoteBindAllows(emoteKit.emoteBind, { roles: { cache: new Map() } }, { marketplace: { vip: { roleId: 'vip-role' } } }),
+      JSON.stringify(emoteKit.emoteBind),
+    );
+  }
+
+  {
+    const { isTradeableRole } = await import('../src/services/marketplace-service.js');
+    const role = (name, extra = {}) => ({
+      id: name.toLowerCase().replaceAll(/[^a-z0-9]/g, '-'),
+      name,
+      position: 1,
+      managed: false,
+      permissions: { has: () => false },
+      ...extra,
+    });
+    const adminRole = role('AstroBot Administrator');
+    const developerRole = role('DEVELOPER');
+    const botOwnerRole = role('Bot Owner');
+    const moderatorRole = role('Moderator');
+    const permRole = role('Helpful', { permissions: { has: (bit) => bit === PermissionFlagsBits.ManageGuild } });
+    const managedRole = role('Integration', { managed: true });
+    const vipRole = role('VIP');
+    const memberRole = role('Member');
+    ok(
+      'only player-facing roles are tradeable on the Marketplace',
+      !isTradeableRole({ guildId: GUILD, role: adminRole }) &&
+        !isTradeableRole({ guildId: GUILD, role: developerRole }) &&
+        !isTradeableRole({ guildId: GUILD, role: botOwnerRole }) &&
+        !isTradeableRole({ guildId: GUILD, role: moderatorRole }) &&
+        !isTradeableRole({ guildId: GUILD, role: permRole }) &&
+        !isTradeableRole({ guildId: GUILD, role: managedRole }) &&
+        isTradeableRole({ guildId: GUILD, role: vipRole }) &&
+        isTradeableRole({ guildId: GUILD, role: memberRole }),
+      [adminRole, developerRole, botOwnerRole, moderatorRole, permRole, managedRole, vipRole, memberRole]
+        .map((entry) => `${entry.name}:${isTradeableRole({ guildId: GUILD, role: entry })}`)
+        .join(','),
+    );
+  }
+
+  await okAsync('market admin panel no longer sends duplicate custom ids', async () => {
+    const ctx = { guildId: GUILD, userId: ALICE, guild: { name: 'Smoke Guild', roles: { cache: new Map() } } };
+    const payload = await registry.panels.get('market-admin').render({ ctx, params: {} });
+    const ids = payload.components.flatMap((actionRow) => actionRow.components.map((component) => (component.data ?? component).custom_id));
+    if (new Set(ids).size !== ids.length) throw new Error(`duplicate ids: ${ids.join(', ')}`);
+    return true;
+  });
+
+  await okAsync('publishing a kit registers a sellable Marketplace Kit Asset with card metadata', async () => {
+    const guildId = `${GUILD}kb`;
+    ensureGuild({ id: guildId, name: 'Kit Market Smoke' });
+    patchGuildSetting(guildId, 'marketplace.allowKits', true);
+    patchGuildSetting(guildId, 'marketplace.lockMinutes', 30);
+    patchGuildSetting(guildId, 'marketplace.enabled', true);
+    const { publishBuiltKit, loadKitDraft, saveKitDraftPayload } = await import('../src/services/kit-builder-service.js');
+    const ctx = { guildId, userId: ALICE, guild: { name: 'Kit Market Smoke', roles: { cache: new Map() } } };
+    const draft = loadKitDraft(guildId, ctx.userId);
+    draft.state.kitName = 'Market Starter';
+    draft.state.items = [
+      { container: 'belt', shortname: 'rifle.ak', name: 'Assault Rifle', amount: 1, skin: 0, iconUrl: null },
+      { container: 'main', shortname: 'ammo.rifle', name: '5.56 Rifle Ammo', amount: 128, skin: 0, iconUrl: null },
+    ];
+    saveKitDraftPayload(guildId, ctx.userId, draft);
+    const result = publishBuiltKit({
+      guildId,
+      sellerId: ctx.userId,
+      state: draft.state,
+      theme: draft.theme,
+      price: 2500,
+      description: 'Starter rifle kit',
+      stock: 4,
+      deliveryLockMinutes: 12,
+      actorId: ctx.userId,
+    });
+    const meta = JSON.parse(result.listing.metadata);
+    const republish = publishBuiltKit({
+      guildId,
+      sellerId: ctx.userId,
+      state: draft.state,
+      theme: draft.theme,
+      price: 2200,
+      description: 'Updated description',
+      stock: 2,
+      deliveryLockMinutes: 8,
+      actorId: ctx.userId,
+    });
+    const inventory = getDb()
+      .prepare('SELECT quantity FROM inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(guildId, ctx.userId, 'kit:Market Starter')?.quantity;
+    if (result.listing.kind !== 'kit' || result.listing.asset_key !== 'kit:Market Starter') throw new Error('wrong listing kind');
+    if (meta.description !== 'Starter rifle kit' || meta.stock !== 4 || meta.deliveryLockMinutes !== 12) throw new Error('missing metadata');
+    if (!Array.isArray(meta.kitState?.items) || meta.kitState.items.length !== 2 || !meta.cardTheme) throw new Error('missing card metadata');
+    if (!republish.updated || republish.listing.id !== result.listing.id || republish.listing.price !== 2200) throw new Error('republish did not update');
+    if (Number(inventory) < 4) throw new Error(`kit inventory ${inventory}`);
+    return true;
+  });
+
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });
   fs.rmSync(process.env.THE_BOOTH_FILE, { force: true });
   console.log(`\n${checks}/${checks} smoke checks passed.`);
