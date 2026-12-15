@@ -130,9 +130,12 @@ import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
 import {
   arenaAtPosition,
   arenaChatAction,
+  arenaMinutes,
   arenaPopupLine,
   arenaPopupText,
+  arenaTimerSeconds,
   fillArenaPopup,
+  formatArenaTimer,
   arenaZoneName,
   buildArenaStateCommands,
   buildArenaZoneCommands,
@@ -5459,12 +5462,12 @@ async function main() {
         arena: { name: 'targets', status: 'live', mode: 'private', maxPlayers: 2, queue: ['A', 'B'] },
       });
       return (
-        open.startsWith('TARGETS | OPEN 0/4 | Public') &&
-        open.includes('move out = start') &&
-        open.includes('be careful = public/private') &&
-        open.includes('retreat = leave') &&
-        live.startsWith('TARGETS | LIVE 2/2 | Private') &&
-        open.length <= 150
+        open.startsWith('TARGETS | OPEN 0/4 | 5:00 | Public') &&
+        open.includes('move out=start') &&
+        open.includes('be careful=public/private') &&
+        open.includes('retreat=leave') &&
+        live.startsWith('TARGETS | LIVE 2/2 | 5:00 | Private') &&
+        open.length <= 100
       );
     })(),
   );
@@ -5492,13 +5495,14 @@ async function main() {
         commands.some((command) => command.includes('leavemessage "You left targets."')) &&
         commands.some((command) => command.includes('color (255,255,255)')) &&
         state.some((command) => command.includes('color (255,0,100)')) &&
-        state.some((command) => command.includes('<#ff0000>TARGETS<#ffffff> | LIVE 0/4'))
+        state.some((command) => command.includes('entermessage "TARGETS | LIVE 0/4 | 5:00 | Public')) &&
+        !state.some((command) => command.includes('<#'))
       );
     })(),
   );
 
   ok(
-    'a staff popup text fills its tokens and keeps its lines',
+    'a staff popup text fills its tokens, keeps its lines and drops colour tags',
     (() => {
       const arena = {
         name: 'how_arenas_work',
@@ -5506,30 +5510,38 @@ async function main() {
         mode: 'private',
         maxPlayers: 4,
         queue: ['A'],
+        matchMinutes: 5,
         phrases: { start: 'move out', toggle: 'be careful', leave: 'retreat' },
-        popup: 'HOW ARENAS WORK\\nZone: {count}/{max} {state} {mode}\\n{start} = start',
+        popup: 'HOW ARENAS WORK\\nZone: {count}/{max} {state} {timer}\\n{start} = start',
       };
       const text = arenaPopupLine({ arena });
       return (
-        text === 'HOW ARENAS WORK\\nZone: 1/4 Live Private\\nmove out = start' &&
+        text === 'HOW ARENAS WORK<br>Zone: 1/4 Live 5:00<br>move out = start' &&
         fillArenaPopup({ arena, text: '{title}' }) === 'HOW ARENAS WORK' &&
-        arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>' } }) === '<#ff3366>HOW ARENAS WORK<#ffffff>' &&
-        arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>', colorPopup: false } }) === 'HOW ARENAS WORK'
+        arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>' } }) === 'HOW ARENAS WORK' &&
+        arenaPopupLine({ arena: { ...arena, popup: '<color=#ff0000>HOW</color> <#00ff00>NOW' } }) === 'HOW NOW'
       );
     })(),
   );
 
   ok(
-    'arena popup colour follows the state and can be turned off',
+    'arena timer counts down in a live match and shows the match length while open',
     (() => {
-      const base = { name: 'targets', maxPlayers: 4, queue: [] };
-      const open = arenaPopupLine({ arena: { ...base, status: 'open', colorPopup: true } });
-      const live = arenaPopupLine({ arena: { ...base, status: 'live', colorPopup: true } });
-      const plain = arenaPopupLine({ arena: { ...base, status: 'live', colorPopup: false } });
+      const base = { name: 'targets', maxPlayers: 4, queue: [], matchMinutes: 5 };
+      const open = arenaPopupLine({ arena: { ...base, status: 'open' } });
+      const live = arenaPopupLine({ arena: { ...base, status: 'live', matchEndsAt: 1_090_000 } });
       return (
-        open === 'TARGETS | OPEN 0/4 | Public | move out = start | be careful = public/private | retreat = leave' &&
-        live.startsWith('<#ff0000>TARGETS<#ffffff> | LIVE 0/4') &&
-        plain === arenaPopupText({ arena: { ...base, status: 'live' } })
+        arenaMinutes(undefined) === 5 &&
+        arenaMinutes(0) === 1 &&
+        arenaMinutes(999) === 60 &&
+        formatArenaTimer(90) === '1:30' &&
+        formatArenaTimer(0) === '0:00' &&
+        formatArenaTimer(3600) === '60:00' &&
+        arenaTimerSeconds({ status: 'open', matchMinutes: 5 }, 1_000_000) === 300 &&
+        arenaTimerSeconds({ status: 'live', matchMinutes: 5, matchEndsAt: 1_090_000 }, 1_000_000) === 90 &&
+        open === 'TARGETS | OPEN 0/4 | 5:00 | Public | move out=start | be careful=public/private | retreat=leave' &&
+        live.startsWith('TARGETS | LIVE 0/4 | ') &&
+        !live.includes('<#')
       );
     })(),
   );

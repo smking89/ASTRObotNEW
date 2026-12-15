@@ -6,20 +6,20 @@ import { COLORS } from '../../config/constants.js';
 
 /**
  * /createarena popup: the words inside the zone banner.
- * Tokens stay live: {title} {state} {count} {max} {mode} {start} {toggle} {leave}.
- * Colour tags use `<#rrggbb>`. Type `\n` for a new line.
+ * Tokens stay live: {title} {state} {count} {max} {mode} {start} {toggle} {leave} {timer}.
+ * Type `\n` for a new line. Colour tags are removed.
  */
 export default {
   name: 'popup',
-  description: 'Set the words inside the arena popup, with colour tags and live counts.',
+  description: 'Set the words inside the arena popup, with live counts and timer.',
   configure(sub) {
     sub.addStringOption((option) => option.setName('name').setDescription('Arena name').setRequired(true).setMaxLength(20));
     sub.addStringOption((option) =>
       option
         .setName('text')
-        .setDescription('Use {title} {count} {state} <#ff3366> \\n. Type reset for the default.')
+        .setDescription('Use {title} {count} {state} {timer} \\n. Type reset for the default.')
         .setRequired(true)
-        .setMaxLength(250),
+        .setMaxLength(100),
     );
   },
   async execute(ctx) {
@@ -39,7 +39,7 @@ export default {
           title: 'Arena popup saved',
           description: [
             `**${String(arena.name).replace(/_/g, ' ')}** now sends:`,
-            `> ${arenaPopupLine({ arena }).replace(/\\n/g, '\n> ')}`,
+            `> ${arenaPopupLine({ arena }).replace(/<br>/gi, '\n> ')}`,
             'Walk into the zone to see it.',
           ].join('\n'),
           color: COLORS.success,

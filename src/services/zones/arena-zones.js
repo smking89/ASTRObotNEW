@@ -6,7 +6,7 @@ import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { getLinkByGamertag } from '../../db/repositories/links.js';
 import { createJsonStore, runZoneCommands } from './zone-store.js';
 import { queueZoneCommand } from './zone-queue.js';
-import { parseColorList, rgbToHex, rgbTuple } from './colors.js';
+import { parseColorList, rgbTuple } from './colors.js';
 import { buildTeleportCommand } from './portal-domes.js';
 import { provideKit } from '../kit-service.js';
 import { trackedPosition } from '../position-tracker.js';
@@ -38,13 +38,14 @@ const store = createJsonStore({
 });
 
 export const ARENA_STATUS = Object.freeze(['open', 'live']);
-export const ARENA_COLORS = Object.freeze({ open: 'white', live: '#ff0064' });
-/** Title colour in the popup line: the chat line takes `<#rrggbb>` tags. */
-export const ARENA_HEADER_COLORS = Object.freeze({ open: 'white', live: 'red' });
-export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16 });
+/** Dome colour: white while open, hot pink while the match runs. */
+export const ARENA_COLORS = Object.freeze({ open: '#ffffff', live: '#ff0064' });
+export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16, minMinutes: 1, maxMinutes: 60 });
 export const DEFAULT_ARENA_PHRASES = Object.freeze({ start: 'move out', toggle: 'be careful', leave: 'retreat' });
-/** The console prints a zone message as one chat line; keep it readable. */
-export const MAX_POPUP_LENGTH = 150;
+/** Default match length in minutes when staff do not pick one. */
+export const DEFAULT_ARENA_MINUTES = 5;
+/** The console cuts a zone enter message at 100 characters. */
+export const MAX_POPUP_LENGTH = 100;
 
 const round = (value) => Math.round(Number(value) * 100) / 100;
 const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
@@ -71,6 +72,32 @@ export function arenaLimit(value, { min, max, fallback }) {
   const number = Math.round(Number(value));
   if (!Number.isFinite(number)) return fallback;
   return Math.min(max, Math.max(min, number));
+}
+
+/** Match length in minutes, kept inside the allowed range. */
+export function arenaMinutes(value, fallback = DEFAULT_ARENA_MINUTES) {
+  return arenaLimit(value, {
+    min: ARENA_LIMITS.minMinutes,
+    max: ARENA_LIMITS.maxMinutes,
+    fallback: DEFAULT_ARENA_MINUTES,
+  }) || fallback;
+}
+
+/** Seconds left in a live match, or the full match length while the lobby is open. */
+export function arenaTimerSeconds(arena, now = Date.now()) {
+  const minutes = arenaMinutes(arena?.matchMinutes);
+  if (arena?.status === 'live' && Number.isFinite(Number(arena.matchEndsAt))) {
+    return Math.max(0, Math.ceil((Number(arena.matchEndsAt) - now) / 1000));
+  }
+  return minutes * 60;
+}
+
+/** `M:SS`, the same short shape on every screen. */
+export function formatArenaTimer(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${minutes}:${String(rest).padStart(2, '0')}`;
 }
 
 /** Staff words, with the three defaults filled in. */
@@ -132,16 +159,13 @@ export function arenaPopupText({ arena, players = null } = {}) {
   const mode = arena?.mode === 'private' ? 'Private' : 'Public';
   const words = arenaPhrases(arena?.phrases);
   const title = String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase();
-  const text = `${title} | ${state} ${count}/${max} | ${mode} | ${words.start} = start | ${words.toggle} = public/private | ${words.leave} = leave`;
+  const timer = formatArenaTimer(arenaTimerSeconds(arena));
+  const text = `${title} | ${state} ${count}/${max} | ${timer} | ${mode} | ${words.start}=start | ${words.toggle}=public/private | ${words.leave}=leave`;
   return text.slice(0, MAX_POPUP_LENGTH);
 }
 
 function zoneColorWord(arena) {
   return ARENA_COLORS[arena?.status] ?? ARENA_COLORS.open;
-}
-
-function colorHex(word) {
-  return rgbToHex(parseColorList(word, { max: 1, fallback: 'white' })[0]);
 }
 
 /** Values a staff popup text may use, so the count stays current by itself. */
@@ -156,7 +180,15 @@ export function arenaPopupTokens({ arena, players = null } = {}) {
     start: arenaPhrases(arena?.phrases).start,
     toggle: arenaPhrases(arena?.phrases).toggle,
     leave: arenaPhrases(arena?.phrases).leave,
+    timer: formatArenaTimer(arenaTimerSeconds(arena)),
   };
+}
+
+/** Popup words carry no colour tags, so no console prints them as text. */
+export function stripPopupColors(text) {
+  return String(text ?? '')
+    .replace(/<\/?color(?:=#[0-9a-fA-F]{3,8})?>/gi, '')
+    .replace(/<#[0-9a-fA-F]{6,8}>/g, '');
 }
 
 /** Staff text with `{title}`, `{count}`, `{state}` and the rest filled in. */
@@ -164,29 +196,21 @@ export function fillArenaPopup({ arena, players = null, text = null }) {
   const template = String(text ?? arena?.popup ?? '').trim();
   if (!template) return '';
   const values = arenaPopupTokens({ arena, players });
-  return template
-    .replace(/\{(title|state|count|max|mode|start|toggle|leave)\}/gi, (match, key) => values[String(key).toLowerCase()] ?? match)
-    .slice(0, 250);
+  return stripPopupColors(
+    template
+      .replace(/\{(title|state|count|max|mode|start|toggle|leave|timer)\}/gi, (match, key) => values[String(key).toLowerCase()] ?? match)
+      .replace(/\\n/g, '<br>'),
+  ).slice(0, MAX_POPUP_LENGTH);
 }
 
 /**
- * The popup with a coloured title, as the live test zone showed. The console
- * keeps the tags in the enter message; `colorPopup: false` sends plain words
- * for a build that prints them as text.
+ * The popup words as plain text. The dome colour shows open (white) or live
+ * (hot pink); the popup itself carries no colour tags.
  */
 export function arenaPopupLine({ arena, players = null } = {}) {
-  // A staff text keeps its own words and colours, and its own line breaks.
   const custom = fillArenaPopup({ arena, players });
-  if (custom) return arena?.colorPopup === false ? custom.replace(/<#[0-9a-fA-F]{6}>/g, '') : custom;
-
-  const text = arenaPopupText({ arena, players });
-  if (arena?.colorPopup === false) return text;
-  const head = String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase();
-  if (!text.startsWith(head)) return text;
-  const tint = colorHex(ARENA_HEADER_COLORS[arena?.status] ?? ARENA_HEADER_COLORS.open);
-  // An open lobby is white already, so a white tag would only add noise.
-  if (tint === colorHex('white')) return text;
-  return `<${tint}>${text.slice(0, head.length)}<${colorHex('white')}>${text.slice(head.length)}`;
+  if (custom) return custom;
+  return arenaPopupText({ arena, players });
 }
 
 /** Commands that create the lobby zone with its first look and popup text. */
@@ -224,10 +248,10 @@ export async function setArenaPopup({ guildId, connection, name, text }) {
   return arena;
 }
 
-/** Rewrites the popup with or without colour tags, and keeps the choice. */
-export async function setArenaColors({ guildId, connection, name, enabled }) {
+/** Saves the match length in minutes and writes the popup again. */
+export async function setArenaMinutes({ guildId, connection, name, minutes }) {
   const arena = await writeArena(guildId, name, (row) => {
-    row.colorPopup = Boolean(enabled);
+    row.matchMinutes = arenaMinutes(minutes);
   });
   if (!arena) throw new ValidationError(`There is no arena named **${name}**.`);
   await refreshArenaPopup({ guildId, connection, arena });
@@ -250,7 +274,8 @@ export function describeArena(arena) {
   const mode = arena.mode === 'private' ? 'private' : 'public';
   const spawn = arena.spawn ? `spawn set` : 'no spawn yet';
   const kit = arena.kitName ? `kit ${arena.kitName}` : 'no kit';
-  return `**${String(arena.name).replace(/_/g, ' ')}** · ${state} · ${mode} · ${(arena.queue ?? []).length}/${arena.maxPlayers} · radius ${arena.radius} m · ${spawn} · ${kit}`;
+  const timer = formatArenaTimer(arenaTimerSeconds(arena));
+  return `**${String(arena.name).replace(/_/g, ' ')}** · ${state} · ${mode} · ${(arena.queue ?? []).length}/${arena.maxPlayers} · ${timer} · radius ${arena.radius} m · ${spawn} · ${kit}`;
 }
 
 async function read() {
@@ -286,7 +311,7 @@ export async function addArena({
   kitName = null,
   maxPlayers = 4,
   phrases = DEFAULT_ARENA_PHRASES,
-  colorPopup = true,
+  minutes = DEFAULT_ARENA_MINUTES,
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -310,7 +335,10 @@ export async function addArena({
     status: 'open',
     mode: 'public',
     queue: [],
-    colorPopup: colorPopup !== false,
+    matchMinutes: arenaMinutes(minutes),
+    matchStartedAt: null,
+    matchEndsAt: null,
+    matchPlayers: [],
     phrases: arenaPhrases(phrases),
     createdAt: now(),
     updatedAt: now(),
@@ -453,6 +481,9 @@ async function giveArenaKit({ guildId, connection, arena, gamertag }) {
 /** Moves every player in the lobby to the spawn, then starts the match. */
 export async function startArena({ guildId, connection, arena, gamertag = null }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  if (arena.status === 'live' && Number(arena.matchEndsAt) > Date.now()) {
+    throw new ValidationError(`**${String(arena.name).replace(/_/g, ' ')}** already has a live match. Wait for its timer to end.`);
+  }
   const players = [...(arena.queue ?? [])];
   if (gamertag && !players.some((nameIn) => same(nameIn, gamertag))) players.unshift(String(gamertag));
   if (!arena.spawn) throw new ValidationError(`**${String(arena.name).replace(/_/g, ' ')}** has no spawn yet. Staff: stand on the arena pad and use \`/createarena spawn\`.`);
@@ -470,16 +501,37 @@ export async function startArena({ guildId, connection, arena, gamertag = null }
   }
   if (sent.length === 0) throw new ValidationError('The server refused every teleport. Check the spawn point.');
 
+  const minutes = arenaMinutes(arena.matchMinutes);
+  const now = Date.now();
   const started = await writeArena(guildId, arena.name, (row) => {
     row.status = 'live';
+    row.matchMinutes = minutes;
+    row.matchStartedAt = now;
+    row.matchEndsAt = now + minutes * 60_000;
+    row.matchPlayers = [...sent];
   });
   await refreshArenaPopup({ guildId, connection, arena: started ?? arena });
 
   const results = [];
   for (const nameIn of sent) results.push(await giveArenaKit({ guildId, connection, arena, gamertag: nameIn }));
-  await sayInGame(connection, `ARENA ${String(arena.name).replace(/_/g, ' ')} is live: ${sent.length} player(s).`);
-  log.info(`Arena ${arena.name} started with ${sent.length} player(s); kits: ${results.join(', ') || 'none'}.`);
+  await sayInGame(connection, `ARENA ${String(arena.name).replace(/_/g, ' ')} is live for ${minutes} min: ${sent.length} player(s).`);
+  log.info(`Arena ${arena.name} started for ${minutes} min with ${sent.length} player(s); kits: ${results.join(', ') || 'none'}.`);
   return { arena: started ?? arena, players: sent, kits: results };
+}
+
+/** Ends a live match and opens the lobby again for the next one. */
+export async function finishArenaMatch({ guildId, connection, arena, reason = 'timer' }) {
+  const next = await writeArena(guildId, arena.name, (row) => {
+    row.status = 'open';
+    row.matchEndsAt = null;
+    row.matchPlayers = [];
+    row.lastMatchEndedAt = Date.now();
+    row.lastMatchEndReason = reason;
+  });
+  if (!next) throw new ValidationError(`There is no arena named **${arena.name}**.`);
+  await refreshArenaPopup({ guildId, connection, arena: next });
+  await sayInGame(connection, `ARENA ${String(next.name).replace(/_/g, ' ')} is open again.`);
+  return next;
 }
 
 /** Public and private are labels: this console cannot block teams. */
@@ -500,6 +552,8 @@ export async function leaveArena({ guildId, connection, arena, gamertag }) {
     // Retreat resets the arena: the dome goes back to joinable and the popup
     // shows OPEN again.
     row.status = 'open';
+    row.matchEndsAt = null;
+    row.matchPlayers = [];
   });
   if (connection?.connected) {
     const command = buildTeleportCommand({ gamertag, x: arena.x, y: arena.y + 1, z: arena.z });

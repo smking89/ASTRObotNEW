@@ -224,8 +224,9 @@ Two example signs:
 - Player signs stay small: each line holds up to 8 letters. Players cannot
   edit, rebuild, list, turn on auto rebuild, protect with a Box zone, or
   delete another player's sign. Every sign row saves its owner, so a player
-  can remove only their own sign; staff can remove any sign. The killfeed
-  layout also fills `{weapon}` when the console kill line names a weapon.
+  can remove only their own sign; staff can remove any sign.
+- The killfeed layout fills `{weapon}` and drops the weapon clause when the
+  console kill line names no weapon.
 - `/sign remove:true name:…` removes the sign without a restart. The bot runs
   `entid kill <id>` for each saved dot, then drops the saved row. Dots that the
   console refuses stay saved, so a second run can finish the job.
@@ -244,6 +245,20 @@ Removal command tests on the live server:
 
 Do not use `entity.deleteentity <shortname>` for a sign: it deletes **every**
 entity of that type on the map, such as all stone nodes.
+
+## Arena lobby
+
+- `/createarena create name:targets minutes:5` makes a walk-in lobby where you
+  stand. The dome is white while open and hot pink while a match is live.
+- Match length is 5 minutes by default. `/createarena timer name:targets
+  minutes:10` changes it. A live match counts down in the popup and the lobby
+  opens again when the timer ends, even when nobody is online.
+- The popup is plain text with no colour tags: `{title}`, `{state}`,
+  `{count}`, `{max}`, `{mode}`, `{timer}`, `{start}`, `{toggle}`, `{leave}`.
+  `/createarena popup` sets it, max 100 characters. Type `\n` for a new line;
+  the bot sends `<br>`. Colour tags are removed.
+- Players start with quick chat **Move out**, switch public/private with
+  **Be careful**, and leave with **Retreat**, which also opens the lobby.
 
 Pyramids and houses are still built by players in game. `/spawn` can add nodes,
 boxes and props to decorate or fill a build, and `/protect` keeps the build
