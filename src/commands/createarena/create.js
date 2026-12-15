@@ -2,7 +2,7 @@ import { MessageFlags } from 'discord.js';
 import { runtime } from '../../core/runtime.js';
 import { ValidationError } from '../../core/errors.js';
 import { positionForUser } from '../../services/player-pose.js';
-import { addArena, arenaPopupText, describeArena } from '../../services/zones/arena-zones.js';
+import { addArena, arenaPopupLine, describeArena } from '../../services/zones/arena-zones.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 
@@ -21,6 +21,9 @@ export default {
     sub.addStringOption((option) =>
       option.setName('kit').setDescription('Registered kit name given at the spawn').setRequired(false).setMaxLength(40),
     );
+    sub.addBooleanOption((option) =>
+      option.setName('colors').setDescription('Coloured title in the popup (default True)').setRequired(false),
+    );
   },
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
@@ -36,6 +39,7 @@ export default {
       radius: ctx.option('radius') ?? 6,
       maxPlayers: ctx.option('max_players') ?? 4,
       kitName: ctx.option('kit') ?? null,
+      colorPopup: ctx.option('colors') ?? true,
     });
 
     await ctx.reply({
@@ -47,7 +51,8 @@ export default {
             describeArena(arena),
             '',
             '**Popup inside the zone:**',
-            `> ${arenaPopupText({ arena })}`,
+            `> ${arenaPopupLine({ arena })}`,
+            'The title turns red while a match is live. If your build prints the colour tags as text, run `/createarena colors name:' + String(arena.name) + ' enabled:False`.',
             '',
             'Next: stand on the arena pad and run `/createarena spawn`, so a start has somewhere to send players.',
             'Players start the match with quick chat **Move out**, switch public/private with **Be careful**, and leave with **Retreat**.',

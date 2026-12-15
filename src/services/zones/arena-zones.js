@@ -6,7 +6,7 @@ import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { getLinkByGamertag } from '../../db/repositories/links.js';
 import { createJsonStore, runZoneCommands } from './zone-store.js';
 import { queueZoneCommand } from './zone-queue.js';
-import { parseColorList, rgbTuple } from './colors.js';
+import { parseColorList, rgbToHex, rgbTuple } from './colors.js';
 import { buildTeleportCommand } from './portal-domes.js';
 import { provideKit } from '../kit-service.js';
 import { trackedPosition } from '../position-tracker.js';
@@ -39,6 +39,8 @@ const store = createJsonStore({
 
 export const ARENA_STATUS = Object.freeze(['open', 'live']);
 export const ARENA_COLORS = Object.freeze({ open: 'white', live: 'red' });
+/** Title colour in the popup line: the chat line takes `<#rrggbb>` tags. */
+export const ARENA_HEADER_COLORS = Object.freeze({ open: 'white', live: 'red' });
 export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16 });
 export const DEFAULT_ARENA_PHRASES = Object.freeze({ start: 'move out', toggle: 'be careful', leave: 'retreat' });
 /** The console prints a zone message as one chat line; keep it readable. */
@@ -138,6 +140,26 @@ function zoneColorWord(arena) {
   return ARENA_COLORS[arena?.status] ?? ARENA_COLORS.open;
 }
 
+function colorHex(word) {
+  return rgbToHex(parseColorList(word, { max: 1, fallback: 'white' })[0]);
+}
+
+/**
+ * The popup with a coloured title, as the live test zone showed. The console
+ * keeps the tags in the enter message; `colorPopup: false` sends plain words
+ * for a build that prints them as text.
+ */
+export function arenaPopupLine({ arena, players = null } = {}) {
+  const text = arenaPopupText({ arena, players });
+  if (arena?.colorPopup === false) return text;
+  const head = String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase();
+  if (!text.startsWith(head)) return text;
+  const tint = colorHex(ARENA_HEADER_COLORS[arena?.status] ?? ARENA_HEADER_COLORS.open);
+  // An open lobby is white already, so a white tag would only add noise.
+  if (tint === colorHex('white')) return text;
+  return `<${tint}>${text.slice(0, head.length)}<${colorHex('white')}>${text.slice(head.length)}`;
+}
+
 /** Commands that create the lobby zone with its first look and popup text. */
 export function buildArenaZoneCommands({ arena }) {
   const zoneName = arena.zoneName ?? arenaZoneName(arena.name);
@@ -147,7 +169,7 @@ export function buildArenaZoneCommands({ arena }) {
     `zones.editcustomzone "${zoneName}" showarea 1`,
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" showchatmessage 1`,
-    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(arenaPopupText({ arena }))}"`,
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(arenaPopupLine({ arena }))}"`,
     `zones.editcustomzone "${zoneName}" leavemessage "You left ${escapeQuotes(String(arena.name).replace(/_/g, ' '))}."`,
   ];
 }
@@ -158,8 +180,18 @@ export function buildArenaStateCommands({ arena }) {
   const rgb = parseColorList(zoneColorWord(arena), { max: 1, fallback: 'white' })[0];
   return [
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
-    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(arenaPopupText({ arena }))}"`,
+    `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(arenaPopupLine({ arena }))}"`,
   ];
+}
+
+/** Rewrites the popup with or without colour tags, and keeps the choice. */
+export async function setArenaColors({ guildId, connection, name, enabled }) {
+  const arena = await writeArena(guildId, name, (row) => {
+    row.colorPopup = Boolean(enabled);
+  });
+  if (!arena) throw new ValidationError(`There is no arena named **${name}**.`);
+  await refreshArenaPopup({ guildId, connection, arena });
+  return arena;
 }
 
 /** A circle test on X and Z, with half a metre of slack for a moving player. */
@@ -214,6 +246,7 @@ export async function addArena({
   kitName = null,
   maxPlayers = 4,
   phrases = DEFAULT_ARENA_PHRASES,
+  colorPopup = true,
   now = () => Date.now(),
 }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
@@ -237,6 +270,7 @@ export async function addArena({
     status: 'open',
     mode: 'public',
     queue: [],
+    colorPopup: colorPopup !== false,
     phrases: arenaPhrases(phrases),
     createdAt: now(),
     updatedAt: now(),

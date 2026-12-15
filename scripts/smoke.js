@@ -129,6 +129,7 @@ import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
 import {
   arenaAtPosition,
   arenaChatAction,
+  arenaPopupLine,
   arenaPopupText,
   arenaZoneName,
   buildArenaStateCommands,
@@ -5479,7 +5480,22 @@ async function main() {
         commands.some((command) => command.includes('leavemessage "You left targets."')) &&
         commands.some((command) => command.includes('color (255,255,255)')) &&
         state.some((command) => command.includes('color (255,0,0)')) &&
-        state.some((command) => command.includes('LIVE 0/4'))
+        state.some((command) => command.includes('<#ff0000>TARGETS<#ffffff> | LIVE 0/4'))
+      );
+    })(),
+  );
+
+  ok(
+    'arena popup colour follows the state and can be turned off',
+    (() => {
+      const base = { name: 'targets', maxPlayers: 4, queue: [] };
+      const open = arenaPopupLine({ arena: { ...base, status: 'open', colorPopup: true } });
+      const live = arenaPopupLine({ arena: { ...base, status: 'live', colorPopup: true } });
+      const plain = arenaPopupLine({ arena: { ...base, status: 'live', colorPopup: false } });
+      return (
+        open === 'TARGETS | OPEN 0/4 | Public | move out = start | be careful = public/private | retreat = leave' &&
+        live.startsWith('<#ff0000>TARGETS<#ffffff> | LIVE 0/4') &&
+        plain === arenaPopupText({ arena: { ...base, status: 'live' } })
       );
     })(),
   );
