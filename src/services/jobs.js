@@ -6,6 +6,7 @@ import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
 import { startBoothWatch } from './booth-watch.js';
 import { startArenaWatch } from './arena-watch.js';
+import { startQrBroadcastLoop } from './qr-broadcast-service.js';
 import { runOrpCycle } from './orp-zones.js';
 import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
@@ -271,6 +272,7 @@ export function startJobs(client) {
   const stopSignRebuild = startSignRebuildLoop({ rconManager });
   const stopBoothWatch = startBoothWatch({ rconManager });
   const stopArenaWatch = startArenaWatch({ rconManager });
+  const stopQrBroadcasts = startQrBroadcastLoop({ rconManager });
   const stopTheBooth = startTheBoothLoop({ rconManager, client });
 
   const marketLoop = setInterval(() => {
@@ -557,6 +559,7 @@ export function startJobs(client) {
       stopSignRebuild();
       stopBoothWatch();
       stopArenaWatch();
+      stopQrBroadcasts();
       stopPlaytime();
       stopStats();
       stopPositions();

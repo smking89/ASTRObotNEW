@@ -102,6 +102,27 @@ The **Kit Builder** panel sets a kit up without a command string:
   a real newline stayed a newline while the two characters `\` + `n` stayed
   text. No player was online to check the in-game look.
 
+## Repeating QR broadcasts
+
+`/qrbroadcast create url:<link> [qr_position:left|right|top|bottom] [top_text:<words>] [side_text:<words>] [bottom_text:<words>] [color:<name or #RRGGBB>] [size:40-150] [bold:true|false] [interval_minutes:1-1440] [hud_mode:top-right|zone] [zone:<Custom Zone>]`
+
+- `qr_position` puts the QR on the left or right of `side_text`, or above or
+  below it. `top_text` and `bottom_text` sit above and below the whole block.
+  Each text field takes up to 4 lines split by `|`.
+- `color` takes a colour name such as Cyan, Red or White, or a `#RRGGBB` code.
+  The bot wraps the text in `<color=#HEX>...</color>`. `size` is clamped to
+  40-150% and wrapped in `<size=XX%>...</size>`. `bold` adds `<b>`.
+- `hud_mode:top-right` sends the standard SERVER BROADCAST popup through
+  `global.say`. `hud_mode:zone` targets a Custom Zone `entermessage`; the bot
+  refuses a layout over 100 characters because the console cuts zone entry
+  messages at 100 characters. A QR layout is longer than 100, so use top-right.
+- Presets are saved in the `qr_broadcasts` table with the URL, position, text,
+  colour, size, interval and enabled state. The scheduler sends each enabled
+  preset through `global.say` every `interval_minutes` when the Rust server is
+  connected.
+- `/qrbroadcast test id:<id>` sends one preset now. `/qrbroadcast toggle id:<id>`
+  pauses or resumes its timer. `/qrbroadcast delete id:<id>` removes it.
+
 ## Protect box
 
 `/protect name:<name> [width:3-200] [depth:3-200] [height:3-200]`

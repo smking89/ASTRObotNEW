@@ -1,0 +1,125 @@
+import { MessageFlags } from 'discord.js';
+import { buildEmbed } from '../../ui/embeds.js';
+import { COLORS } from '../../config/constants.js';
+import { createQrBroadcast, qrBroadcastLayout, qrBroadcastSummary } from '../../services/qr-broadcast-service.js';
+import { truncate } from '../../utils/format.js';
+
+function previewBlock(layout) {
+  return `\`\`\`\n${layout.preview.join('\n').replaceAll('`', "'")}\n\`\`\``;
+}
+
+/** /qrbroadcast create: save a repeating QR broadcast and show its preview. */
+export default {
+  name: 'create',
+  description: 'Save a repeating QR broadcast and preview the game layout.',
+  configure(sub) {
+    sub.addStringOption((option) =>
+      option.setName('url').setDescription('The link to encode in the QR code.').setRequired(true).setMaxLength(300),
+    );
+    sub.addStringOption((option) =>
+      option
+        .setName('qr_position')
+        .setDescription('Where the QR sits inside the layout. Default left.')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Left of side text', value: 'left' },
+          { name: 'Right of side text', value: 'right' },
+          { name: 'Top of side text', value: 'top' },
+          { name: 'Bottom of side text', value: 'bottom' },
+        ),
+    );
+    sub.addStringOption((option) =>
+      option.setName('top_text').setDescription('Words above the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+    );
+    sub.addStringOption((option) =>
+      option.setName('side_text').setDescription('Words beside the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+    );
+    sub.addStringOption((option) =>
+      option.setName('bottom_text').setDescription('Words below the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+    );
+    sub.addStringOption((option) =>
+      option
+        .setName('color')
+        .setDescription('Text colour: Cyan, Red, White or #RRGGBB. Default #FFD700.')
+        .setRequired(false)
+        .setMaxLength(40),
+    );
+    sub.addIntegerOption((option) =>
+      option
+        .setName('size')
+        .setDescription('Text size percent, clamped to 40-150. Default 80.')
+        .setRequired(false)
+        .setMinValue(10)
+        .setMaxValue(300),
+    );
+    sub.addBooleanOption((option) =>
+      option.setName('bold').setDescription('Wrap text in <b> bold. Default false.').setRequired(false),
+    );
+    sub.addIntegerOption((option) =>
+      option
+        .setName('interval_minutes')
+        .setDescription('Minutes between sends, 1 to 1440. Default 15.')
+        .setRequired(false)
+        .setMinValue(1)
+        .setMaxValue(1440),
+    );
+    sub.addStringOption((option) =>
+      option
+        .setName('hud_mode')
+        .setDescription('Top-Right global.say or Zone Banner entry message. Default Top-Right.')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Top-Right (global.say)', value: 'top-right' },
+          { name: 'Zone Banner (entry message)', value: 'zone' },
+        ),
+    );
+    sub.addStringOption((option) =>
+      option
+        .setName('zone')
+        .setDescription('Custom Zone title when hud_mode is Zone Banner.')
+        .setRequired(false)
+        .setMaxLength(48),
+    );
+  },
+  async execute(ctx) {
+    await ctx.defer({ ephemeral: true });
+
+    const broadcast = createQrBroadcast({
+      guildId: ctx.guildId,
+      input: {
+        url: ctx.option('url'),
+        qr_position: ctx.option('qr_position'),
+        top_text: ctx.option('top_text'),
+        side_text: ctx.option('side_text'),
+        bottom_text: ctx.option('bottom_text'),
+        color: ctx.option('color'),
+        size: ctx.option('size'),
+        bold: ctx.option('bold'),
+        interval_minutes: ctx.option('interval_minutes'),
+        hud_mode: ctx.option('hud_mode'),
+        zone_name: ctx.option('zone'),
+      },
+    });
+    const layout = qrBroadcastLayout(broadcast);
+
+    await ctx.reply({
+      embeds: [
+        buildEmbed({
+          title: `QR broadcast #${broadcast.id} saved`,
+          description: truncate(
+            [
+              qrBroadcastSummary(broadcast),
+              previewBlock(layout),
+              `Next send: <t:${Math.floor(Number(broadcast.next_run_at) / 1000)}:R>`,
+              `Test it now with \`/qrbroadcast test id:${broadcast.id}\`.`,
+            ].join('\n'),
+            3900,
+          ),
+          color: COLORS.success,
+          footer: 'AstroBot · QR broadcasts',
+        }),
+      ],
+      flags: MessageFlags.Ephemeral,
+    });
+  },
+};

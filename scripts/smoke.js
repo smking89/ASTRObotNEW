@@ -92,7 +92,24 @@ import { liveTotals, recordLiveStats } from '../src/services/server-live-service
 import { gradientColor, parseColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
 import { textToPixels } from '../src/services/zones/font-5x7.js';
 import { buildSignCommands } from '../src/services/zones/neon-signs.js';
-import { buildQrLines, buildQrSayCommand, buildQrSayText, matrixToBlockRows } from '../src/services/qr-code.js';
+import {
+  buildQrBroadcastLayout,
+  buildQrLines,
+  buildQrSayCommand,
+  buildQrSayText,
+  clampQrFontSize,
+  matrixToBlockRows,
+  qrTextMarkup,
+} from '../src/services/qr-code.js';
+import {
+  buildQrBroadcastPreset,
+  createQrBroadcast,
+  deleteQrBroadcast,
+  getQrBroadcast,
+  sweepQrBroadcasts,
+  testQrBroadcast,
+  toggleQrBroadcast,
+} from '../src/services/qr-broadcast-service.js';
 import {
   boothGeometry,
   buildBoothCommands,
@@ -5855,6 +5872,137 @@ async function main() {
       !buildQrSayText(['ab', 'cd']).includes('\n') &&
       buildQrSayCommand(['ab', 'cd']) === 'global.say "ab\\ncd"',
   );
+  ok(
+    'qr broadcast layout supports colour, size clamp, bold and QR alignment',
+    (() => {
+      const layout = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        topText: 'FREE VIP+',
+        sideText: 'CODE FREE|Scan or visit|yourserver.com',
+        bottomText: 'Join now',
+        qrPosition: 'left',
+        color: 'cyan',
+        size: 999,
+        bold: true,
+      });
+      const right = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'right', tags: false });
+      const top = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'top', tags: false });
+      const bottom = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'bottom', tags: false });
+      const rightLine = right.preview.find((line) => line.includes('SIDE')) ?? '';
+      return (
+        clampQrFontSize(10) === 40 &&
+        clampQrFontSize(999) === 150 &&
+        clampQrFontSize(null) === 80 &&
+        qrTextMarkup('FREE VIP+', { color: 'red', size: 90, bold: true }) ===
+          '<color=#FF0000><size=90%><b>FREE VIP+</b></size></color>' &&
+        layout.color === '#00FFFF' &&
+        layout.size === 150 &&
+        layout.preview[0] === 'FREE VIP+' &&
+        layout.preview.at(-1) === 'Join now' &&
+        layout.preview.some((line) => line.includes('FREE VIP+')) &&
+        layout.lines.some((line) => line.includes('<color=#00FFFF><size=150%><b>CODE FREE</b></size></color>')) &&
+        layout.lines[0].startsWith('<line-height=55%>') &&
+        layout.lines.at(-1).endsWith('</line-height>') &&
+        rightLine.startsWith('SIDE  ') &&
+        top.preview.indexOf('SIDE') === top.qrRows.length &&
+        bottom.preview[0] === 'SIDE'
+      );
+    })(),
+  );
+  ok(
+    'qr broadcast preset clamps values and enforces the zone message limit',
+    (() => {
+      const preset = buildQrBroadcastPreset({
+        url: 'https://discord.gg/astrobot',
+        qr_position: 'left',
+        top_text: 'FREE VIP+',
+        side_text: 'CODE FREE|Scan or visit',
+        bottom_text: 'Scan or visit',
+        color: 'cyan',
+        size: 999,
+        bold: true,
+        interval_minutes: 9999,
+        hud_mode: 'top-right',
+      });
+      let zoneRefused = false;
+      try {
+        buildQrBroadcastPreset({ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'targets' });
+      } catch (error) {
+        zoneRefused = error instanceof ValidationError && /100 characters/.test(error.message);
+      }
+      return (
+        preset.color === '#00FFFF' &&
+        preset.size === 150 &&
+        preset.interval_minutes === 1440 &&
+        preset.bold === true &&
+        preset.hud_mode === 'top-right' &&
+        preset.top_text === 'FREE VIP+' &&
+        preset.side_text === 'CODE FREE | Scan or visit' &&
+        zoneRefused
+      );
+    })(),
+  );
+  await okAsync('qr broadcast presets save, toggle, send and run on the timer', async () => {
+    const guildId = '100000000000000710';
+    const created = createQrBroadcast({
+      guildId,
+      input: {
+        url: 'https://discord.gg/astrobot',
+        side_text: 'FREE VIP+|CODE FREE',
+        color: 'red',
+        size: 80,
+        bold: true,
+        interval_minutes: 5,
+      },
+      now: 1_000_000,
+    });
+    if (!created || created.id <= 0 || !created.enabled || created.next_run_at !== 1_300_000) {
+      throw new Error(`preset was not saved: ${JSON.stringify(created)}`);
+    }
+    if (created.color !== '#FF0000' || created.size !== 80 || !created.bold) throw new Error('preset style was not saved');
+
+    const paused = toggleQrBroadcast({ guildId, id: created.id, now: 1_000_000 });
+    if (paused.enabled || paused.next_run_at !== null) throw new Error('toggle did not pause the timer');
+    const resumed = toggleQrBroadcast({ guildId, id: created.id, now: 2_000_000 });
+    if (!resumed.enabled || resumed.next_run_at !== 2_300_000) throw new Error('toggle did not resume the timer');
+
+    const commands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        return 'Command executed';
+      },
+    };
+    const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
+    if (
+      !commands[0]?.startsWith('global.say "<line-height=55%>') ||
+      !commands[0].includes('<color=#FF0000><size=80%><b>FREE VIP+</b></size></color>') ||
+      !tested.reply.includes('Command executed')
+    ) {
+      throw new Error(`test command is wrong: ${commands[0]}`);
+    }
+
+    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, created.id);
+    commands.length = 0;
+    const sent = await sweepQrBroadcasts({
+      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
+      now: 3_000_000,
+    });
+    const after = getQrBroadcast(guildId, created.id);
+    if (sent !== 1 || commands.length !== 1 || after.last_sent_at !== 3_000_000 || after.next_run_at !== 3_300_000) {
+      throw new Error(`timer send did not update the row: sent=${sent} next=${after.next_run_at}`);
+    }
+
+    deleteQrBroadcast({ guildId, id: created.id });
+    let gone = false;
+    try {
+      getQrBroadcast(guildId, created.id);
+    } catch {
+      gone = true;
+    }
+    if (!gone) throw new Error('delete did not remove the preset');
+  });
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
   const boothInfo = parseBoothInfo(

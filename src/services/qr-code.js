@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { ValidationError } from '../core/errors.js';
+import { resolveColor } from '../config/colour-words.js';
 
 /**
  * A QR code as Unicode block characters, for one game chat line.
@@ -30,6 +31,14 @@ export const QR_PROMO_SIZE = '80%';
 export const QR_MAX_PROMO_LINES = 4;
 /** A link that does not fit version 2 grows to the smallest version that fits. */
 export const QR_MAX_VERSION = 10;
+/** QR placement inside a broadcast layout. */
+export const QR_POSITIONS = Object.freeze(['left', 'right', 'top', 'bottom']);
+/** Font size percent limits for the new broadcast text tags. */
+export const QR_FONT_MIN = 40;
+export const QR_FONT_MAX = 150;
+export const QR_FONT_DEFAULT = 80;
+export const QR_BROADCAST_TEXT_LINES = 4;
+export const QR_BROADCAST_TEXT_LENGTH = 40;
 
 const WRAP_OPEN = `<line-height=${QR_LINE_HEIGHT}%><mspace=${QR_MSPACE}>`;
 const WRAP_CLOSE = `</mspace></line-height>`;
@@ -101,6 +110,33 @@ export function matrixToBlockRows(rows, { darkCell = QR_BLOCKS.bothDark } = {}) 
   return lines;
 }
 
+/** Clamp a font size percent to the safe range. */
+export function clampQrFontSize(value) {
+  if (value == null || value === '') return QR_FONT_DEFAULT;
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number)) return QR_FONT_DEFAULT;
+  return Math.min(QR_FONT_MAX, Math.max(QR_FONT_MIN, number));
+}
+
+/** Text lines for a broadcast block: split by `|` or a new line. */
+export function splitQrText(value, maxLines = QR_BROADCAST_TEXT_LINES) {
+  const parts = Array.isArray(value) ? value : String(value ?? '').split(/[|\n]/);
+  return parts
+    .map((part) => String(part).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, QR_BROADCAST_TEXT_LENGTH))
+    .filter(Boolean)
+    .slice(0, maxLines);
+}
+
+/** One coloured, sized and optionally bold text line. */
+export function qrTextMarkup(text, { color = QR_PROMO_GOLD, size = QR_FONT_DEFAULT, bold = false } = {}) {
+  const safe = String(text ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (!safe) return '';
+  const hex = resolveColor(color).hex;
+  const percent = clampQrFontSize(size);
+  const inner = bold ? `<b>${safe}</b>` : safe;
+  return `<color=${hex}><size=${percent}%>${inner}</size></color>`;
+}
+
 /** Promo words: up to four parts, split by `|` or a new line. */
 export function splitPromo(promo) {
   const parts = Array.isArray(promo) ? promo : String(promo ?? '').split(/[|\n]/);
@@ -165,6 +201,98 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
     modules: qr.size,
     width: framed[0].length,
     rows: plain.length,
+  };
+}
+
+/**
+ * A full QR broadcast layout with top, side and bottom words. `qrPosition`
+ * places the QR on the left/right of the side words, or above/below them.
+ */
+export function buildQrBroadcastLayout({
+  url,
+  version = null,
+  topText = '',
+  sideText = '',
+  bottomText = '',
+  qrPosition = 'left',
+  color = QR_PROMO_GOLD,
+  size = QR_FONT_DEFAULT,
+  bold = false,
+  tags = true,
+} = {}) {
+  const position = String(qrPosition ?? 'left').toLowerCase();
+  if (!QR_POSITIONS.includes(position)) {
+    throw new ValidationError('QR position must be left, right, top or bottom.');
+  }
+
+  const qr = buildQrMatrix(url, { version });
+  const framed = addQuietZone(qr.rows);
+  const plainQr = matrixToBlockRows(framed);
+  const hiddenQr = tags ? matrixToBlockRows(framed, { darkCell: QR_HIDDEN_BLOCK }) : null;
+  const top = splitQrText(topText);
+  const side = splitQrText(sideText);
+  const bottom = splitQrText(bottomText);
+  const style = (line) => qrTextMarkup(line, { color, size, bold });
+  const topStyled = top.map(style);
+  const sideStyled = side.map(style);
+  const bottomStyled = bottom.map(style);
+  const sideStart = Math.max(0, Math.ceil(plainQr.length / 2) - side.length);
+
+  const sideIndex = (index) => index - sideStart;
+  const plainHorizontal = plainQr.map((row, index) => {
+    const words = side[sideIndex(index)];
+    if (!words) return row;
+    return position === 'left' ? `${row}  ${words}` : `${words}  ${row}`;
+  });
+
+  let plainRows;
+  if (position === 'left' || position === 'right') plainRows = [...top, ...plainHorizontal, ...bottom];
+  else if (position === 'top') plainRows = [...top, ...plainQr, ...side, ...bottom];
+  else plainRows = [...top, ...side, ...plainQr, ...bottom];
+
+  let lines;
+  if (tags) {
+    const block = hiddenQr.map((row, index) => {
+      const words = sideStyled[sideIndex(index)];
+      let line = '';
+      if (index === 0) line += MSPACE_OPEN;
+      if (position === 'right' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
+      line += row;
+      if (position === 'left' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
+      if (index === hiddenQr.length - 1) line += MSPACE_CLOSE;
+      return line;
+    });
+
+    let contentRows;
+    if (position === 'left' || position === 'right') contentRows = [...topStyled, ...block, ...bottomStyled];
+    else if (position === 'top') contentRows = [...topStyled, ...block, ...sideStyled, ...bottomStyled];
+    else contentRows = [...topStyled, ...sideStyled, ...block, ...bottomStyled];
+
+    lines = contentRows.map((line, index) => {
+      const open = index === 0 ? `<line-height=${QR_LINE_HEIGHT}%>` : '';
+      const close = index === contentRows.length - 1 ? '</line-height>' : '';
+      return `${open}${line}${close}`;
+    });
+  } else {
+    lines = plainRows;
+  }
+
+  return {
+    lines,
+    preview: plainRows,
+    qrRows: plainQr,
+    version: qr.version,
+    modules: qr.size,
+    width: framed[0].length,
+    rows: plainQr.length,
+    textRows: plainRows.length,
+    position,
+    top,
+    side,
+    bottom,
+    color: resolveColor(color).hex,
+    size: clampQrFontSize(size),
+    bold: Boolean(bold),
   };
 }
 
