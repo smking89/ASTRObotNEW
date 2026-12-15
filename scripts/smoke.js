@@ -23,7 +23,16 @@ import { isStandaloneCommand } from '../src/core/router.js';
 import { assertManualMintAllowed, balances, claimDaily, credit, debit, depositToBank, mint, transfer } from '../src/services/economy-service.js';
 import { awardXp, summary } from '../src/services/progression-service.js';
 import { isEntityId, isNpc, isPlayerListReply, parseLine, parsePlayerList, parsePosition, parseRotationYaw } from '../src/services/rcon/parser.js';
-import { buildKillfeedEmbed, cleanNpcName, dispatchKillfeed, formatKillfeed, npcDeathText, npcLabel, pickVerb } from '../src/services/rcon/killfeed.js';
+import {
+  buildKillfeedEmbed,
+  cleanNpcName,
+  dispatchKillfeed,
+  formatKillfeed,
+  npcDeathText,
+  npcLabel,
+  pickVerb,
+  shownKillName,
+} from '../src/services/rcon/killfeed.js';
 import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/services/rcon/placeholders.js';
 import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-broadcast.js';
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_ENTITIES } from '../src/config/entities.js';
@@ -7088,6 +7097,13 @@ async function main() {
     orpSpacingError({ zones: [{ x: 0, z: 0, radius: 30, name: 'one' }], x: 10, z: 0, radius: 30, minDistance: 10 }) !== null &&
       orpSpacingError({ zones: [{ x: 0, z: 0, radius: 10, name: 'one' }], x: 200, z: 0, radius: 10, minDistance: 10 }) === null,
     'ORP spacing failed',
+  );
+  ok(
+    'killfeed never prints an entity id as a name',
+    shownKillName({ name: '4992346' }) === 'a world object' &&
+      shownKillName({ name: 'Zero0None0' }) === 'Zero0None0' &&
+      shownKillName(null) === 'Unknown',
+    'killfeed id guard failed',
   );
   ok(
     'Sign direction turns compass points into yaw angles',

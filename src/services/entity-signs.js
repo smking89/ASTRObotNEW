@@ -394,13 +394,13 @@ export function buildNeonBackdropPlan({ pixels, baseY = 0, name = 'sign', yaw = 
   const ys = pixels.map((point) => Number(point.y));
   const zs = pixels.map((point) => Number(point.z));
   const clamp = (value) => Math.min(200, Math.max(3, Math.round(value)));
-  const radians = ((Number(yaw) || 0) * Math.PI) / 180;
-  const forward = { x: Math.sin(radians), z: Math.cos(radians) };
   return {
+    // The panel sits on the dots, not behind them: the glow tint then covers
+    // the letters, so a stone dot reads as a coloured neon dot.
     name: signZoneName(name),
     center: {
-      x: round((Math.min(...xs) + Math.max(...xs)) / 2 - forward.x * 1.6),
-      z: round((Math.min(...zs) + Math.max(...zs)) / 2 - forward.z * 1.6),
+      x: round((Math.min(...xs) + Math.max(...xs)) / 2),
+      z: round((Math.min(...zs) + Math.max(...zs)) / 2),
     },
     baseY: round(Math.min(...ys) - 1),
     size: {

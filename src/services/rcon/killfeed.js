@@ -43,8 +43,8 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
 
   const replacements = {
     ...buildPlaceholders({ guildId: event.guildId, event, settings: config, identity, killerCoords: tracked }),
-    killer: truncate(event.killer?.name ?? 'Unknown', 40),
-    victim: truncate(event.victim?.name ?? 'Unknown', 40),
+    killer: shownKillName(event.killer, 'Unknown'),
+    victim: shownKillName(event.victim, 'Unknown'),
     verb: pickVerb(config.killfeed, distance),
     distance: distance ?? '?',
     grid: coords?.grid ?? gridRef(coords?.x, coords?.z),
@@ -90,6 +90,17 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
     .replace(/\s*·\s*$/g, '')
     .replaceAll(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * A bare number is an entity id, not a player. The feed shows a plain word
+ * instead, so a destroyed box never appears as `killed 4992346`.
+ */
+export function shownKillName(side, fallback = 'Unknown') {
+  const raw = String(side?.name ?? '').trim();
+  if (!raw) return fallback;
+  if (isEntityId(raw)) return 'a world object';
+  return truncate(raw, 40);
 }
 
 /** PvP red, PvE blue, suicide amber. */
