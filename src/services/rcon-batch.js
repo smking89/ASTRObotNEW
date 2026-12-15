@@ -4,6 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { trimRcon, truncate } from '../utils/format.js';
 import { queueZoneCommand, zoneReplyText } from './zones/zone-queue.js';
+import { ZONE_FAILURE_PATTERN } from './zones/zone-store.js';
 
 /**
  * Base names that stop the server, remove every player, or wipe inventories.
@@ -46,13 +47,18 @@ export function destructiveCommands(commands) {
   return commands.filter(isDestructiveCommand);
 }
 
+/** True when the console reply reports a refused or failed command. */
+export function consoleReplyFailed(reply) {
+  return ZONE_FAILURE_PATTERN.test(String(reply ?? ''));
+}
+
 /** Runs the commands in order and returns the result card. */
 export async function runRconBatch({ guildId, connection, commands }) {
   const results = [];
   for (const command of commands) {
     try {
-      const output = await queueZoneCommand(guildId, connection, command);
-      results.push({ command, ok: true, output: zoneReplyText(output).trim() });
+      const output = zoneReplyText(await queueZoneCommand(guildId, connection, command)).trim();
+      results.push({ command, ok: !consoleReplyFailed(output), output });
     } catch (error) {
       results.push({ command, ok: false, output: error.message });
     }
@@ -69,10 +75,10 @@ export async function runRconBatch({ guildId, connection, commands }) {
   return {
     embeds: [
       buildEmbed({
-        title: failed === 0 ? `Console batch: ${results.length} command(s)` : `Console batch: ${failed} failed`,
+        title: failed === 0 ? `Console batch: ${results.length} command(s)` : `Console batch: ${failed} of ${results.length} failed`,
         description: lines.join('\n') || 'No commands ran.',
         color: failed === 0 ? COLORS.success : COLORS.warning,
-        footer: failed === 0 ? 'All commands sent in order' : 'Some commands failed. Read the lines above.',
+        footer: failed === 0 ? 'All commands ran' : 'Some commands failed. Read the lines above.',
       }),
     ],
   };

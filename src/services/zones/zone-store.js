@@ -14,7 +14,7 @@ import { queueZoneCommand } from './zone-queue.js';
  */
 
 /** A console reply with any of these words means the zone command failed. */
-export const ZONE_FAILURE_PATTERN = /cannot|failed|not found|error|invalid|unknown/i;
+export const ZONE_FAILURE_PATTERN = /cannot|can't|could not|couldn't|failed|not found|does not exist|error|invalid|unknown/i;
 
 /**
  * Creates a small JSON-backed store.

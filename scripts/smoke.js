@@ -125,7 +125,7 @@ import {
   orpConfig,
   orpSpacingError,
 } from '../src/services/orp-zones.js';
-import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
+import { consoleReplyFailed, createPendingBatch, destructiveCommands, runRconBatch, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
 import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
 import {
   arenaAtPosition,
@@ -5898,6 +5898,33 @@ async function main() {
       destructiveCommands(splitRconCommands('kickall\nclearinventory')).length === 2 &&
       destructiveCommands(splitRconCommands('say hello\nserver.save')).length === 0,
   );
+  ok(
+    'rcon batch marks console error replies as failed',
+    consoleReplyFailed('[CreateCustomZone] Cannot create zone: Input a size greater than 1 (on each side)!') &&
+      consoleReplyFailed('[EditCustomZone] Could not find zone [TARGETS]') &&
+      !consoleReplyFailed('[CreateCustomZone] Successfully created zone [arena_targets]') &&
+      !consoleReplyFailed(''),
+  );
+  await okAsync('rcon batch counts refused commands as failed', async () => {
+    const fake = {
+      connected: true,
+      request: async (command) =>
+        command.startsWith('zones.createcustomzone')
+          ? '[CreateCustomZone] Cannot create zone: Input a size greater than 1 (on each side)!'
+          : '[EditCustomZone] Successfully changed [showarea]',
+    };
+    const body = await runRconBatch({
+      guildId: 'smoke-rcon-batch',
+      connection: fake,
+      commands: ['zones.createcustomzone "T" (x,y,z) 0 Sphere 3 0 0 0 0 0', 'zones.editcustomzone "T" showarea 1'],
+    });
+    const data = body.embeds[0].toJSON();
+    return (
+      String(data.title).includes('1 of 2 failed') &&
+      String(data.description).includes('❌') &&
+      String(data.description).includes('✅')
+    );
+  });
   ok(
     'rcon flags server and global aliases in any case',
     ['global.quit', 'server.stop', 'SERVER.KICKALL', 'global.clearinventory', 'server.restart'].every((command) =>
