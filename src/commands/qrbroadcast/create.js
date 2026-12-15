@@ -14,12 +14,12 @@ export default {
   description: 'Save a repeating QR broadcast and preview the game layout.',
   configure(sub) {
     sub.addStringOption((option) =>
-      option.setName('url').setDescription('The link to encode in the QR code.').setRequired(true).setMaxLength(300),
+      option.setName('url').setDescription('The link to encode. Zone Banner mode puts it last in the banner text.').setRequired(true).setMaxLength(300),
     );
     sub.addStringOption((option) =>
       option
         .setName('qr_position')
-        .setDescription('Where the QR sits inside the layout. Default left.')
+        .setDescription('Where the QR sits in Top-Right mode. Default left.')
         .setRequired(false)
         .addChoices(
           { name: 'Left of side text', value: 'left' },
@@ -29,31 +29,43 @@ export default {
         ),
     );
     sub.addStringOption((option) =>
-      option.setName('top_text').setDescription('Words above the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+      option
+        .setName('top_text')
+        .setDescription('Words above the QR, or first banner lines in Zone Banner mode. Use | for up to 4 lines.')
+        .setRequired(false)
+        .setMaxLength(160),
     );
     sub.addStringOption((option) =>
-      option.setName('side_text').setDescription('Words beside the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+      option
+        .setName('side_text')
+        .setDescription('Words beside the QR, or next banner lines in Zone Banner mode. Use | for up to 4 lines.')
+        .setRequired(false)
+        .setMaxLength(160),
     );
     sub.addStringOption((option) =>
-      option.setName('bottom_text').setDescription('Words below the QR. Use | for up to 4 lines.').setRequired(false).setMaxLength(160),
+      option
+        .setName('bottom_text')
+        .setDescription('Words below the QR, or last banner lines before the URL. Use | for up to 4 lines.')
+        .setRequired(false)
+        .setMaxLength(160),
     );
     sub.addStringOption((option) =>
       option
         .setName('color')
-        .setDescription('Text colour: Cyan, Red, White or #RRGGBB. Default #FFD700.')
+        .setDescription('Top-Right QR text colour: Cyan, Red, White or #RRGGBB. Default #FFD700.')
         .setRequired(false)
         .setMaxLength(40),
     );
     sub.addIntegerOption((option) =>
       option
         .setName('size')
-        .setDescription('Text size percent, clamped to 40-150. Default 80.')
+        .setDescription('Top-Right QR text size percent, clamped to 40-150. Default 80.')
         .setRequired(false)
         .setMinValue(10)
         .setMaxValue(300),
     );
     sub.addBooleanOption((option) =>
-      option.setName('bold').setDescription('Wrap text in <b> bold. Default false.').setRequired(false),
+      option.setName('bold').setDescription('Top-Right QR: wrap text in <b> bold. Default false.').setRequired(false),
     );
     sub.addIntegerOption((option) =>
       option
@@ -66,17 +78,17 @@ export default {
     sub.addStringOption((option) =>
       option
         .setName('hud_mode')
-        .setDescription('Top-Right global.say or Zone Banner entry message. Default Top-Right.')
+        .setDescription('Top-Right QR in global.say or a short Zone Banner text. Default Top-Right.')
         .setRequired(false)
         .addChoices(
-          { name: 'Top-Right (global.say)', value: 'top-right' },
-          { name: 'Zone Banner (entry message)', value: 'zone' },
+          { name: 'Top-Right (QR in global.say)', value: 'top-right' },
+          { name: 'Zone Banner (text, no QR)', value: 'zone' },
         ),
     );
     sub.addStringOption((option) =>
       option
         .setName('zone')
-        .setDescription('Custom Zone title when hud_mode is Zone Banner.')
+        .setDescription('Existing Custom Zone title when hud_mode is Zone Banner.')
         .setRequired(false)
         .setMaxLength(48),
     );

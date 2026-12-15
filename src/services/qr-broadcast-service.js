@@ -4,6 +4,7 @@ import { resolveColor } from '../config/colour-words.js';
 import {
   buildQrBroadcastLayout,
   buildQrZoneText,
+  clampQrFontSize,
   sendQrSay,
   splitQrText,
   QR_FONT_DEFAULT,
@@ -60,6 +61,25 @@ export function normaliseHudMode(value) {
   throw new ValidationError('HUD mode must be Top-Right (global.say) or Zone Banner (zones.editcustomzone).');
 }
 
+/**
+ * Zone Banner mode sends short text, not a QR code. A Custom Zone entry
+ * message holds 100 characters total, and the smallest QR needs more.
+ * The URL goes last so the banner still carries the link.
+ */
+export function buildQrZoneBanner({ url, topText = '', sideText = '', bottomText = '' } = {}) {
+  const lines = [...splitQrText(topText), ...splitQrText(sideText), ...splitQrText(bottomText)];
+  const link = String(url ?? '').trim();
+  if (link) lines.push(link);
+  return { lines, text: buildQrZoneText(lines) };
+}
+
+function zoneBannerTooLong(length) {
+  return new ValidationError(
+    `A Zone Banner holds ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +
+      `This banner text needs ${length} characters, so shorten the text or use hud_mode Top-Right (QR in global.say).`,
+  );
+}
+
 export function buildQrBroadcastPreset(input = {}) {
   const url = String(input.url ?? '').trim();
   if (!url) throw new ValidationError('Give the link to encode.');
@@ -78,23 +98,15 @@ export function buildQrBroadcastPreset(input = {}) {
   const bold = Boolean(input.bold);
   const intervalMinutes = qrBroadcastIntervalMinutes(input.interval_minutes ?? input.intervalMinutes);
 
-  const layout = buildQrBroadcastLayout({
-    url,
-    topText,
-    sideText,
-    bottomText,
-    qrPosition,
-    color,
-    size,
-    bold,
-  });
-  const zoneMessage = buildQrZoneText(layout.lines);
-  if (hudMode === 'zone' && zoneMessage.length > QR_BROADCAST_LIMITS.zoneMessageMax) {
-    throw new ValidationError(
-      `The console cuts Custom Zone entry messages at ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +
-        `This QR layout needs ${zoneMessage.length} characters, so use hud_mode Top-Right (global.say).`,
-    );
+  if (hudMode === 'zone') {
+    const banner = buildQrZoneBanner({ url, topText, sideText, bottomText });
+    if (banner.text.length > QR_BROADCAST_LIMITS.zoneMessageMax) throw zoneBannerTooLong(banner.text.length);
   }
+
+  const layout =
+    hudMode === 'zone'
+      ? null
+      : buildQrBroadcastLayout({ url, topText, sideText, bottomText, qrPosition, color, size, bold });
 
   return {
     url,
@@ -103,7 +115,7 @@ export function buildQrBroadcastPreset(input = {}) {
     side_text: sideText,
     bottom_text: bottomText,
     color,
-    size: layout.size,
+    size: layout ? layout.size : clampQrFontSize(size),
     bold,
     hud_mode: hudMode,
     zone_name: zoneName || null,
@@ -112,6 +124,15 @@ export function buildQrBroadcastPreset(input = {}) {
 }
 
 export function qrBroadcastLayout(row) {
+  if (row.hud_mode === 'zone') {
+    const banner = buildQrZoneBanner({
+      url: row.url,
+      topText: row.top_text ?? '',
+      sideText: row.side_text ?? '',
+      bottomText: row.bottom_text ?? '',
+    });
+    return { lines: banner.lines, preview: banner.lines, text: banner.text, hud_mode: 'zone' };
+  }
   return buildQrBroadcastLayout({
     url: row.url,
     topText: row.top_text ?? '',
@@ -132,9 +153,15 @@ export function buildQrZoneCommand({ zoneName, layout }) {
 }
 
 export function qrBroadcastSummary(row) {
-  const mode = row.hud_mode === 'zone' ? `Zone banner: ${row.zone_name}` : 'Top-right SERVER BROADCAST (global.say)';
+  if (row.hud_mode === 'zone') {
+    return [
+      `Zone banner text: ${row.zone_name} (no QR)`,
+      `every ${row.interval_minutes} min`,
+      row.enabled ? 'enabled' : 'paused',
+    ].join(' · ');
+  }
   return [
-    mode,
+    'Top-right SERVER BROADCAST (QR in global.say)',
     `QR ${row.qr_position}`,
     `every ${row.interval_minutes} min`,
     `colour ${row.color}`,
@@ -194,12 +221,7 @@ export async function sendQrBroadcast({ guildId, connection, broadcast, layout =
 
   if (broadcast.hud_mode === 'zone') {
     const text = buildQrZoneText(built.lines);
-    if (text.length > QR_BROADCAST_LIMITS.zoneMessageMax) {
-      throw new ValidationError(
-        `The console cuts Custom Zone entry messages at ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +
-          `This QR layout needs ${text.length} characters, so use Top-Right (global.say).`,
-      );
-    }
+    if (text.length > QR_BROADCAST_LIMITS.zoneMessageMax) throw zoneBannerTooLong(text.length);
     const command = buildQrZoneCommand({ zoneName: broadcast.zone_name, layout: built });
     const failures = await runZoneCommands({ guildId, connection, commands: [command], stopAfter: 1 });
     if (failures.length > 0) {

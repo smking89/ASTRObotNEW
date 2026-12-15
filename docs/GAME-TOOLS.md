@@ -114,16 +114,23 @@ The **Kit Builder** panel sets a kit up without a command string:
 - `color` takes a colour name such as Cyan, Red or White, or a `#RRGGBB` code.
   The bot wraps the text in `<color=#HEX>...</color>`. `size` is clamped to
   40-150% and wrapped in `<size=XX%>...</size>`. `bold` adds `<b>`.
-- `hud_mode:top-right` sends the standard SERVER BROADCAST popup through
-  `global.say`. `hud_mode:zone` targets a Custom Zone `entermessage`; the bot
-  refuses a layout over 100 characters because the console cuts zone entry
-  messages at 100 characters. A QR layout is longer than 100, so use top-right.
+- `hud_mode:top-right` sends the QR through `global.say`. `hud_mode:zone`
+  edits an existing Custom Zone `entermessage` with the plain `top_text`,
+  `side_text` and `bottom_text` lines and the URL last. It shows no QR, because
+  the console cuts zone entry messages at 100 characters and every QR layout is
+  longer. The bot refuses banner text over 100 characters. Use a dedicated
+  zone: this changes the zone's own entry message.
 - Presets are saved in the `qr_broadcasts` table with the URL, position, text,
   colour, size, interval and enabled state. The scheduler sends each enabled
-  preset through `global.say` every `interval_minutes` when the Rust server is
-  connected.
+  preset every `interval_minutes` when the Rust server is connected: top-right
+  presets through `global.say`, zone presets through `zones.editcustomzone`.
 - `/qrbroadcast test id:<id>` sends one preset now. `/qrbroadcast toggle id:<id>`
   pauses or resumes its timer. `/qrbroadcast delete id:<id>` removes it.
+- Live test on Astro 3X (15 December 2026): the top-right QR send ran and
+  returned an empty console reply. Zone Banner mode saved
+  `FREE VIP+\nSCAN NOW\nhttps://discord.gg/astrobot` in a temporary zone, and
+  `zones.customzoneinfo` showed the same text. The temporary zone was deleted.
+  No player was online to see the game popup.
 
 ## Protect box
 

@@ -103,9 +103,11 @@ import {
 } from '../src/services/qr-code.js';
 import {
   buildQrBroadcastPreset,
+  buildQrZoneBanner,
   createQrBroadcast,
   deleteQrBroadcast,
   getQrBroadcast,
+  qrBroadcastLayout,
   sweepQrBroadcasts,
   testQrBroadcast,
   toggleQrBroadcast,
@@ -6061,7 +6063,7 @@ async function main() {
     })(),
   );
   ok(
-    'qr broadcast preset clamps values and enforces the zone message limit',
+    'qr broadcast preset clamps values and keeps zone banners inside 100 characters',
     (() => {
       const preset = buildQrBroadcastPreset({
         url: 'https://discord.gg/astrobot',
@@ -6075,9 +6077,22 @@ async function main() {
         interval_minutes: 9999,
         hud_mode: 'top-right',
       });
+      const zone = buildQrBroadcastPreset({
+        url: 'https://discord.gg/astrobot',
+        top_text: 'FREE VIP+',
+        side_text: 'CODE FREE',
+        hud_mode: 'zone',
+        zone_name: 'targets',
+      });
+      const banner = buildQrZoneBanner({ url: 'https://discord.gg/astrobot', topText: 'ONE|TWO' });
       let zoneRefused = false;
       try {
-        buildQrBroadcastPreset({ url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'targets' });
+        buildQrBroadcastPreset({
+          url: 'https://discord.gg/astrobot',
+          side_text: `${'A'.repeat(40)}|${'B'.repeat(40)}|${'C'.repeat(40)}`,
+          hud_mode: 'zone',
+          zone_name: 'targets',
+        });
       } catch (error) {
         zoneRefused = error instanceof ValidationError && /100 characters/.test(error.message);
       }
@@ -6089,6 +6104,10 @@ async function main() {
         preset.hud_mode === 'top-right' &&
         preset.top_text === 'FREE VIP+' &&
         preset.side_text === 'CODE FREE | Scan or visit' &&
+        zone.hud_mode === 'zone' &&
+        zone.zone_name === 'targets' &&
+        qrBroadcastLayout(zone).preview.join('|') === 'FREE VIP+|CODE FREE|https://discord.gg/astrobot' &&
+        banner.text === 'ONE\\nTWO\\nhttps://discord.gg/astrobot' &&
         zoneRefused
       );
     })(),
@@ -6155,6 +6174,54 @@ async function main() {
       gone = true;
     }
     if (!gone) throw new Error('delete did not remove the preset');
+  });
+  await okAsync('qr broadcast zone mode edits the zone with short banner text', async () => {
+    const guildId = '100000000000000710';
+    const created = createQrBroadcast({
+      guildId,
+      input: {
+        url: 'https://discord.gg/astrobot',
+        top_text: 'FREE VIP+',
+        hud_mode: 'zone',
+        zone_name: 'qr_banner',
+      },
+      now: 1_000_000,
+    });
+    const commands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        return '[EditCustomZone] Successfully changed [entermessage]';
+      },
+    };
+    const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
+    if (
+      commands[0] !== 'zones.editcustomzone "qr_banner" entermessage "FREE VIP+\\nhttps://discord.gg/astrobot"' ||
+      tested.reply !== 'zone banner updated' ||
+      tested.hud_mode !== 'zone'
+    ) {
+      throw new Error(`zone banner command is wrong: ${commands[0]}`);
+    }
+    const refusedFake = { connected: true, request: async () => 'Could not find zone [qr_banner]' };
+    let refused = false;
+    try {
+      await testQrBroadcast({ guildId, connection: refusedFake, id: created.id });
+    } catch (error) {
+      refused = error instanceof ValidationError && /console refused the zone banner/.test(error.message);
+    }
+    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, created.id);
+    commands.length = 0;
+    const sent = await sweepQrBroadcasts({
+      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
+      now: 3_000_000,
+    });
+    const after = getQrBroadcast(guildId, created.id);
+    deleteQrBroadcast({ guildId, id: created.id });
+    if (!refused) throw new Error('missing zone was not reported');
+    if (sent !== 1 || !commands[0]?.startsWith('zones.editcustomzone "qr_banner"') || after.last_sent_at !== 3_000_000) {
+      throw new Error(`zone timer send is wrong: sent=${sent} command=${commands[0]}`);
+    }
   });
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
