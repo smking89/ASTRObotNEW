@@ -2,11 +2,13 @@ import { MessageFlags, TextInputStyle } from 'discord.js';
 import { burn, economyScopeKey, mint } from '../services/economy-service.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { economyTotals, topPlayers } from '../db/repositories/players.js';
-import { modal, customId } from '../ui/components.js';
+import { button, modal, customId, row } from '../ui/components.js';
 import { parseUserId, parseIntStrict } from '../utils/parse.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { formatCoins, formatNumber } from '../utils/format.js';
+import { ValidationError } from '../core/errors.js';
+import { activeMintedVote, MINTED_REMOVAL_THRESHOLD, startMintedVote } from '../services/minted-vote-service.js';
 
 /** /shop-mint panel buttons. */
 export default {
@@ -75,6 +77,65 @@ export default {
       const { settings } = patchGuildSetting(ctx.guildId, 'economy.walletCap', cap, { actorId: ctx.userId });
       ctx.guildConfig = settings;
       return ctx.panel('shop-mint', { notice: `Wallet cap set to ${formatCoins(cap)}.` });
+    }
+
+    if (action === 'startvote') {
+      const ownerId = ctx.guild?.ownerId ? String(ctx.guild.ownerId) : null;
+      if (!ownerId || ownerId !== String(ctx.userId)) {
+        throw new ValidationError('Only the server owner can start a minted currency removal vote.');
+      }
+      const settings = getGuildSettings(ctx.guildId);
+      if (!settings.economy.minted) throw new ValidationError('Minted currency is not enabled on this server.');
+      if (activeMintedVote(ctx.guildId)) throw new ValidationError('A removal vote is already open. Use /currency-vote to vote.');
+      const channelId =
+        settings.events?.eventChannelId ?? settings.events?.autoChannelId ?? settings.channels?.broadcasts ?? ctx.channelId ?? null;
+      const vote = startMintedVote({ guildId: ctx.guildId, actorId: ctx.userId, channelId });
+      let posted = false;
+      if (channelId) {
+        const channel =
+          (ctx.channel && String(ctx.channelId) === String(channelId) ? ctx.channel : null) ??
+          (await ctx.guild?.channels?.fetch?.(channelId).catch(() => null)) ??
+          (await ctx.client?.channels?.fetch?.(channelId).catch(() => null));
+        if (channel?.isTextBased?.()) {
+          posted = Boolean(
+            await channel
+              .send({
+                embeds: [
+                  buildEmbed({
+                    title: '🗳️ Vote: remove minted currency?',
+                    color: COLORS.gold,
+                    description: `The server owner opened a 24-hour vote to turn off minted currency (earned-only currency).\nAt least **${MINTED_REMOVAL_THRESHOLD}%** of cast votes must be **Yes** to remove it.\nPress a button below or open \`/currency-vote\`. One vote per player; you can change your vote before it closes.`,
+                    footer: 'AstroBot · server vote',
+                  }),
+                ],
+                components: [
+                  row(
+                    button({
+                      id: customId('cvote', 'yes'),
+                      label: 'Vote Yes (remove)',
+                      emoji: '✅',
+                      style: 4,
+                    }),
+                    button({
+                      id: customId('cvote', 'no'),
+                      label: 'Vote No (keep)',
+                      emoji: '❌',
+                      style: 2,
+                    }),
+                  ),
+                ],
+                allowedMentions: { parse: [] },
+              })
+              .then(() => true)
+              .catch(() => false),
+          );
+        }
+      }
+      return ctx.panel('shop-mint', {
+        notice: posted
+          ? `Removal vote opened in <#${channelId}> and closes in 24 hours. At least **${MINTED_REMOVAL_THRESHOLD}%** yes votes are needed.`
+          : `Removal vote opened. Open **/currency-vote** to vote. At least **${MINTED_REMOVAL_THRESHOLD}%** yes votes are needed.`,
+      });
     }
 
     if (action === 'history') {

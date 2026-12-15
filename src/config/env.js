@@ -68,12 +68,6 @@ export const env = Object.freeze({
     enforceGuildApproval: bool('ENFORCE_GUILD_APPROVAL', false),
   }),
 
-  tip4serv: Object.freeze({
-    webhookSecret: str('TIP4SERV_WEBHOOK_SECRET'),
-    webhookPort: int('TIP4SERV_WEBHOOK_PORT', 8080),
-    webhookPath: str('TIP4SERV_WEBHOOK_PATH', '/tip4serv/webhook'),
-  }),
-
   rcon: Object.freeze({
     reconnectMs: int('RCON_RECONNECT_MS', 15000),
   }),

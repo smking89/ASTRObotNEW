@@ -26,6 +26,27 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     // When true, Administrator alone no longer satisfies the restricted tier.
     strictRestricted: false,
     teamRoleIds: [],
+    // Optional per-feature role gates. Empty list = everyone. A member needs
+    // at least one listed role to use that feature's commands and panels.
+    // Staff and admins always pass so they can configure and test features.
+    featureRoles: {
+      shop: [],
+      market: [],
+      play: [],
+      lfg: [],
+      claim: [],
+      battlePass: [],
+      team: [],
+      bounty: [],
+      challenges: [],
+      referrals: [],
+      leaderboards: [],
+      events: [],
+      support: [],
+      moderation: [],
+      freeroles: [],
+      dialARide: [],
+    },
   },
 
   channels: {
@@ -424,14 +445,12 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     enabled: true,
     tiers: 100,
     xpPerTier: 1000,
-    // Premium is sold for real money through the owner's store page or a
-    // Tip4Serv product. Coins cannot buy premium unless explicitly enabled.
+    // Premium is sold for real money through the owner's store page.
+    // Coins cannot buy premium unless explicitly enabled.
     premium: {
       priceLabel: '$4.99',
-      // Checkout page on the server owner's website (or Tip4Serv store page).
+      // Checkout page on the server owner's website.
       checkoutUrl: '',
-      // Tip4Serv product id the signed webhook maps to premium delivery.
-      tip4servProductId: '',
       enableCoinPurchase: false,
       coinPrice: 0,
     },
@@ -629,6 +648,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     teamTp: 'on',
     teamSummon: 'on',
     vipRoleId: null,
+    tpHomeRoleIds: [],
+    teamTpRoleIds: [],
+    teamSummonRoleIds: [],
     warmupSeconds: 3,
     cooldownSeconds: 60,
     teamCooldownSeconds: 60,
@@ -705,10 +727,6 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     // App, then staff give the plan role and a licence key by hand.
     cashAppTag: '',
     paymentNote: '',
-    // Optional: a Tip4Serv store and its signed webhook can still apply a plan
-    // to the buying guild automatically.
-    // proUrl/tip4servProductId remain as the Pro monthly fallback for stores
-    // configured before Max and annual billing existed.
     enabled: true,
     proUrl: '',
     serverProUrl: '',
@@ -720,16 +738,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     proYearlyUrl: '',
     maxMonthlyUrl: '',
     maxYearlyUrl: '',
-    tip4servProductId: '',
-    proMonthlyProductId: '',
-    proYearlyProductId: '',
-    maxMonthlyProductId: '',
-    maxYearlyProductId: '',
     // One extra Discord server, sold as the same add-on on Pro and Max.
     seatMonthlyUrl: '',
     seatYearlyUrl: '',
-    seatMonthlyProductId: '',
-    seatYearlyProductId: '',
     membershipDays: 30,
   },
 

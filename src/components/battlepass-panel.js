@@ -17,17 +17,15 @@ export default {
 
     if (action === 'open') return ctx.panel('battle-pass');
 
-    // Premium is sold for real money. The button opens the owner's checkout page
-    // (or explains the Tip4Serv product); the signed webhook grants the track.
+    // Premium is sold for real money. The button opens the owner's checkout page.
     if (action === 'premium') {
       const progress = ensureProgress(ctx.guildId, ctx.userId);
       if (progress.premium) throw new ValidationError('Premium is already active.');
 
       const premium = settings.battlePass.premium ?? {};
       const checkoutUrl = String(premium.checkoutUrl ?? '').trim();
-      const productId = String(premium.tip4servProductId ?? '').trim();
 
-      if (!checkoutUrl && !productId) {
+      if (!checkoutUrl) {
         return ctx.reply({
           embeds: [buildEmbed({ description: 'Premium is not available on this server yet.', color: COLORS.warning })],
           flags: MessageFlags.Ephemeral,
@@ -35,11 +33,9 @@ export default {
       }
 
       const description = [
-        checkoutUrl
-          ? `Buy the premium pass on the server store: ${checkoutUrl}`
-          : `Premium is sold as Tip4Serv product \`${productId}\`.`,
+        `Buy the premium pass on the server store: ${checkoutUrl}`,
         'Use your Discord account at checkout so the bot can find you.',
-        'Premium unlocks automatically after the payment is confirmed.',
+        'Premium unlocks after staff or the store confirms payment.',
       ].join('\n\n');
 
       return ctx.reply({

@@ -10,7 +10,7 @@ import {
 } from '../services/the-booth-service.js';
 import { customId, modal } from '../ui/components.js';
 
-/** /the-booth panel buttons. Every setting is saved as a pick, not typed. */
+/** The Booth settings buttons, opened from the Server Events panel. */
 export default {
   id: 'the-booth',
   access: 'restricted',

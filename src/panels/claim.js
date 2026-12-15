@@ -13,7 +13,7 @@ import { CLAIM_MILESTONES, STREAK_REWARDS } from '../services/economy-service.js
 import { loginStreakConfig, loginStreakState } from '../services/login-streak-service.js';
 import { emoteBindAllows, kitCooldownMs, kitCooldownText } from '../services/kit-service.js';
 import { normalizeDialARideConfig } from '../config/dial-a-ride.js';
-import { dialARideVehicleList } from '../services/action-engine.js';
+import { dialARideVehicleAllowed, dialARideVehicleList } from '../services/action-engine.js';
 
 const DAY_MS = 86_400_000;
 
@@ -133,9 +133,13 @@ export default {
         : ''
       : '';
 
-    // Dial-A-Ride fallback: enabled vehicles from the shared config.
+    // Dial-A-Ride fallback: only enabled vehicles this member's roles allow.
     const darCfg = normalizeDialARideConfig(settings);
-    const vehicles = darCfg.enabled ? dialARideVehicleList(darCfg, { enabledOnly: true }) : [];
+    const vehicles = darCfg.enabled
+      ? dialARideVehicleList(darCfg, { enabledOnly: true }).filter((vehicle) =>
+          dialARideVehicleAllowed(darCfg, vehicle, ctx.member, settings),
+        )
+      : [];
     const selectedVehicle =
       vehicles.find((vehicle) => vehicle.id === String(params.vehicleId ?? '')) ?? null;
 
@@ -196,7 +200,7 @@ export default {
         },
         {
           name: 'Quick claim & Dial-A-Ride',
-          value: `Choose a kit and press **Claim Kit**${selectedKit ? ` (${selectedKit.name}${kitCooldownHint})` : ''}.\nChoose a vehicle and press **Summon Vehicle**${selectedVehicle ? ` (${selectedVehicle.name})` : ''}. Both share cooldowns and Combat Lock with in-game Quick Chat.`,
+          value: `Choose a kit and press **Claim Kit**${selectedKit ? ` (${selectedKit.name}${kitCooldownHint})` : ''}.\nChoose a vehicle and press **Summon Vehicle**${selectedVehicle ? ` (${selectedVehicle.name})` : ''}. Only vehicles your Discord roles allow are listed here and in Quick Chat. Both share cooldowns and Combat Lock.`,
         },
       ],
       footer: 'Streak rewards are set by this server — kits and vehicles use the unified action layer',

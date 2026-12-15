@@ -131,6 +131,29 @@ export default {
       });
     }
 
+    if (action === 'roles') {
+      const { cfg, vehicle } = loadVehicle(ctx.guildId, vehicleId);
+      if (!vehicle) throw new ValidationError('That Dial-A-Ride vehicle no longer exists.');
+      const ids = [...new Set((ctx.values ?? []).map(String))].filter((id) => /^\d{17,20}$/.test(id));
+      if (ids.length === 0) throw new ValidationError('Pick at least one role from the dropdown.');
+      const next = cfg.vehicles.map((entry) => (entry.id === vehicleId ? { ...entry, roleIds: ids } : entry));
+      patchGuildSetting(ctx.guildId, 'dialARide.vehicles', next, { actorId: ctx.userId });
+      return ctx.panel('vehicle-settings', {
+        vehicleId,
+        notice: `Roles for **${vehicle.name}** set to ${ids.map((id) => `<@&${id}>`).join(', ')}.`,
+      });
+    }
+
+    if (action === 'rolesclear') {
+      const { vehicle } = loadVehicle(ctx.guildId, vehicleId);
+      if (!vehicle) throw new ValidationError('That Dial-A-Ride vehicle no longer exists.');
+      saveVehicle(ctx, vehicleId, (entry) => ({ ...entry, roleIds: [] }));
+      return ctx.panel('vehicle-settings', {
+        vehicleId,
+        notice: `Custom roles cleared for **${vehicle.name}**. It now uses the **${vehicle.category}** category role list.`,
+      });
+    }
+
     if (action === 'enabled') {
       const updated = saveVehicle(ctx, vehicleId, (entry) => ({ ...entry, enabled: !entry.enabled }));
       return ctx.panel('vehicle-settings', {

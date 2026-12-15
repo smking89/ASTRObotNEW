@@ -11,6 +11,7 @@ import { getTeamForUser } from '../db/repositories/teams.js';
 import { parseCustomId } from '../ui/components.js';
 import { runWithIcons } from '../ui/icons.js';
 import { assertFeatureEnabled, featureForCommand } from '../services/feature-service.js';
+import { assertCommandRole, assertFeatureRole, componentRoleKey } from '../services/role-gate-service.js';
 import { moduleForCommand, moduleForComponent, trackAction } from '../services/analytics-tracker.js';
 import { createLogger } from './logger.js';
 
@@ -93,6 +94,7 @@ async function handleCommand(client, interaction) {
   assertFeatureEnabled(guildConfig, featureForCommand(command.name));
   const team = interaction.inGuild() ? getTeamForUser(interaction.guildId, interaction.user.id) : null;
   const grants = resolveGrants({ member: interaction.member, guild: interaction.guild, guildConfig, inTeam: Boolean(team) });
+  assertCommandRole({ settings: guildConfig, commandName: command.name, member: interaction.member, grants });
 
   const ctx = buildContext({ interaction, client, command, grants, guildConfig });
   ctx.team = team;
@@ -213,6 +215,12 @@ async function handleComponent(client, interaction) {
   if (!hasPermissionBits(interaction.member, handler.permissions)) {
     throw new PermissionError(describeAccess(handler.access ?? 'player'), { message: `Component ${parsed.handler} missing Discord permission.` });
   }
+  assertFeatureRole({
+    settings: guildConfig,
+    key: componentRoleKey(parsed.handler, parsed.args),
+    member: interaction.member,
+    grants,
+  });
 
   consume(`comp:${interaction.user.id}:${parsed.handler}`, { limit: 8, windowMs: 3000 });
   await handler.execute(ctx);

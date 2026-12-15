@@ -4,14 +4,14 @@ import { addMembershipSeats } from './memberships.js';
 
 /**
  * Recurring add-ons must be delivered once per subscription, not once per
- * renewal transaction. Tip4Serv sends a stable subscription id on renewals;
- * one-time purchases fall back to their transaction id in the service layer.
+ * renewal transaction. A recurring purchase sends a stable subscription id on
+ * renewals; one-time purchases fall back to their transaction id in the service layer.
  *
  * The unique row is claimed inside the same transaction as the seat grant, so a
  * crash rolls both back and a retry can still deliver the seat.
  */
 export function grantSeatAddonOnce({
-  provider = 'tip4serv',
+  provider = 'manual',
   providerRef,
   guildId = null,
   userId,
@@ -19,7 +19,7 @@ export function grantSeatAddonOnce({
   seats = 1,
   tier = 'pro',
   expiresAt = null,
-  grantedBy = 'tip4serv',
+  grantedBy = 'manual',
 }) {
   const ref = String(providerRef ?? '').trim();
   if (!ref) throw new Error('Add-on grant is missing a subscription or transaction reference.');

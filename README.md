@@ -108,8 +108,6 @@ the current database as `pre-restore-<stamp>.db`, and writes a clean copy. Start
 | `LOG_LEVEL` | no | `debug` / `info` / `warn` / `error` |
 | `ENABLE_BACKGROUND_JOBS` | no | Toggles RCON, scheduler, playtime and webhook loops |
 | `ENFORCE_GUILD_APPROVAL` | no | Require `/dev guild approve` before a guild can use the bot |
-| `TIP4SERV_WEBHOOK_SECRET` | no | Storefront webhook HMAC verification |
-| `TIP4SERV_WEBHOOK_PORT` / `TIP4SERV_WEBHOOK_PATH` | no | Local webhook listener (default `8080`, `/tip4serv/webhook`) |
 | `RCON_RECONNECT_MS` | no | Reconnect backoff |
 | `PLAYTIME_COIN_*`, `NITRO_BOOSTER_MULTIPLIER`, `DEATH_PENALTY_PERCENT` | no | Economy defaults (guild settings override) |
 | `BRAND_LOGO_URL` | no | Public https image used as the embed footer icon (fallback: bot avatar) |
@@ -151,7 +149,7 @@ src/
   panels/                  embed + component builders, one file per panel
   db/                      schema.sql, connection, repositories/
   services/                economy, progression, playtime, scheduler, backup, kits,
-                           Tip4Serv, moderation helpers
+                           purchases, moderation helpers
     games/                 blackjack, clash, dice, slots, wheel, tower, mines, crash, plinko, roulette,
                            lootbox, defuse, minefield, recycler, range, scratch, challenge
     rcon/                  client, parser, manager, killfeed, protection, telemetry
@@ -322,15 +320,23 @@ through the same component permission pass.
 - Kill rewards differentiate player and scientist victims; death penalties subtract a percentage
   of wallet only.
 - Bounties, daily streaks, referrals, battle pass and progression all feed the same account row.
-- Tip4Serv webhook verifies `HMAC-SHA256(raw body)` with `TIP4SERV_WEBHOOK_SECRET`, deduplicates
-  transaction IDs, then delivers coins, kits, roles or the premium battle pass.
+- Purchases are delivered by staff or internal purchase delivery; no Tip4Serv or external
+  storefront webhook is used.
 - The premium battle pass is a real-money product. Set **Premium checkout URL** to the server
-  owner's store page (or Tip4Serv product page) and **Tip4Serv premium product ID** to the product
-  the webhook should treat as premium. `/battle-pass` then links buyers straight to checkout; they
-  enter their Discord ID and the signed webhook sets `battle_pass.premium` automatically. Premium
-  costs no coins by default — the legacy coin path only appears when **Allow coin purchase** is
-  explicitly enabled with a coin price. Until a checkout URL or Tip4Serv product is set,
-  `/battle-pass` marks premium as unavailable and hides the buy button.
+  owner's store page. `/battle-pass` then links buyers straight to checkout; they enter their
+  Discord ID and staff confirm the purchase. Premium costs no coins by default — the legacy coin
+  path only appears when **Allow coin purchase** is explicitly enabled with a coin price. Until a
+  checkout URL is set, `/battle-pass` marks premium as unavailable and hides the buy button.
+- **Server Events** (`/events`) is the single panel for custom events (Node Pyramid, Bridge
+  Building, Gun Game, Docked Cargo) and The Booth game. Players join events there; admins configure
+  rewards, duration and use **Gather POS** to save event points. Bridge Building has separate Start
+  and Finish points. The old `/the-booth` command is removed; Booth settings open from `/events`.
+- Minted currency is earned-only and cannot be given with `/give`. Only the server owner can
+  configure or create it. The owner cannot remove it directly: they start a vote in `/shop-mint`,
+  players vote with `/currency-vote` (or the posted buttons), and at least 60% of cast votes must be
+  Yes after the 24-hour window for it to turn off.
+- Admins and the server owner can wipe cooldown timers for one player or every player with
+  `/reset-cooldowns`. This clears shared cooldowns, kit claim cooldowns and daily reward timers.
 
 `/rules` (staff) posts the configured rules embed: bold rules text, `{support}` resolved to the
 configured **Rules support channel** (falling back to the ticket channel), the embed timestamp, and
@@ -409,8 +415,9 @@ Events**.
   and clan rank.
 - The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs, killfeed placeholders, Combat Lock, Teleports and Dial-A-Ride. `/features` lists every system, `/commands` lists each member's unlocked commands, and `/placeholders` lists every killfeed and game-feed token.
 - **Combat Lock** blocks kits, shop deliveries, teleports and Dial-A-Ride after PvP damage or kills. Configure duration, triggers, optional Raid Block and per-feature switches in `/config` → **Combat & Safety**.
-- **Teleports** share one layer between `/player-panel`, `/tp home slot:<n>` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots (matching role bonuses add together, up to 20), Team TP, Team Summon with Accept/Decline prompts, a **Pending Summons** panel that shows every pending request across pages, a real warmup delay that blocks a second teleport, cancels when the player moves more than 1.5 m, and rechecks Combat Lock, cooldowns and connection before moving, and shared cooldowns. Configure in `/config` → **Teleports**.
-- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Configure vehicle roles, default fuel, distance and cooldowns in `/config` → **Dial-A-Ride**. Use the **Vehicle Settings Panel** button for per-vehicle enable, fuel, rockets, rocket item, cooldown and reset controls; the Vehicles JSON field remains for advanced edits. Fuel applies only to vehicles that need Low Grade Fuel and rockets only to rocket-capable helis (Attack Heli and Scrap Transport Helicopter).
+- **Teleports** share one layer between `/player-panel`, `/tp home slot:<n>` and in-game triggers: TP Home uses `server.printpos` with a +0.75 Y offset, role-based home slots (matching role bonuses add together, up to 20), optional extra role gates for TP Home, Team TP and Team Summon, Team TP, Team Summon with Accept/Decline prompts, a **Pending Summons** panel that shows every pending request across pages, a real warmup delay that blocks a second teleport, cancels when the player moves more than 1.5 m, and rechecks Combat Lock, cooldowns and connection before moving, and shared cooldowns. Configure in `/config` → **Teleports**.
+- **Dial-A-Ride** runs from `/claim` or in game: `[QC] Let's go!` opens a 15-second menu, then reply with the matching Quick Chat to spawn a vehicle south of you with fuel and gear. Rider, Pilot and Driver roles gate each vehicle category, and each vehicle can override that with its own role list. `/claim` and the Quick Chat menu show only vehicles the member's Discord roles allow. Configure roles, default fuel, distance and cooldowns in `/config` → **Dial-A-Ride**. Use the **Vehicle Settings Panel** button for per-vehicle roles, enable, fuel, rockets, rocket item, cooldown and reset controls; the Vehicles JSON field remains for advanced edits. Fuel applies only to vehicles that need Low Grade Fuel and rockets only to rocket-capable helis (Attack Heli and Scrap Transport Helicopter).
+- **Role gates** let owners pick Discord roles for each feature in `/config` → **Feature roles** (Shop, Marketplace, Casino, LFG, Claim, Battle Pass, Teams, Bounties, Challenges, Referrals, Leaderboards, Events, Support, Moderation, Free roles and Dial-A-Ride). Empty means everyone; staff and admins always pass. Role settings use native Discord role pickers in `/config` and `/set`, and templates ship Rider, Pilot and Driver roles wired to Dial-A-Ride.
 - Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
 - Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel; they use the global killfeed channel.
 
@@ -594,9 +601,8 @@ subscription from another server with `/transfer` (or `/plan` → **Move a seat 
 owner is recorded on `guilds.plan_owner_id`; the seat count lives on `memberships.server_limit`.
 
 Assign a paid plan manually with `/dev plan assign guild:<id> plan:<pro|max> owner:@buyer days:<n>`.
-The owner is required for Pro/Max so the Discord-server seat allowance is enforced. Tip4Serv
-purchases apply the plan to the guild in the signed payload and record the buyer as the owner. Grant
-a free trial to a player with:
+The owner is required for Pro/Max so the Discord-server seat allowance is enforced. Staff apply
+plans manually and record the buyer as the owner. Grant a free trial to a player with:
 
 ```
 /dev plan grant user:@player plan:<pro|max> duration:<lifetime|14|30|custom> servers:<n> [days:<n>]
@@ -635,10 +641,8 @@ logo, but the AstroBot wordmark stays on the card.
   and clock time, delivered to a Discord channel, the game console through RCON, or both. `once`,
   `daily` and `weekly` repeat modes are supported; paused announcements can be resumed or sent
   immediately, and the Discord channel can be changed from the panel.
-- Plans are applied by staff or by the signed Tip4Serv webhook. Set the plan payment links and product
-  ids in `/config` → **Plan payments**. There is no checkout command. The signed webhook applies plans
-  and grants one extra-server seat per Tip4Serv subscription. Renewal webhooks reuse that subscription
-  and do not stack another seat.
+- Plans are applied by staff. Set the plan payment links in `/config` → **Plan payments**. There is
+  no checkout command and no Tip4Serv webhook. Staff assign plans and extra-server seats manually.
 - `/plan` is the self-serve seat manager: attach this server, release it, or move a seat here. `/transfer`
   does the same move from a source-server picker and is restricted to the server owner.
 - Licenses belong to the Discord account, not a server. `/license activate` turns a key into the
@@ -710,3 +714,7 @@ logo, but the AstroBot wordmark stays on the card.
   commands, panels and feeds that use it.
 - The same switches appear in `/config` → **Feature switches**. Both screens read one list, so they
   cannot drift.
+- **Feature roles** in `/config` add an optional Discord role gate to each feature. Leave a list
+  empty for everyone, or pick roles with the native role menu. Staff and admins always pass.
+  Dial-A-Ride also has Rider, Pilot and Driver category lists plus per-vehicle role pickers in the
+  Vehicle Settings Panel; teleports accept extra role gates.

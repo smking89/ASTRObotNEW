@@ -25,6 +25,7 @@ const COMMAND_FEATURES = Object.freeze({
   support: 'tickets.enabled',
   mod: 'moderation.enabled',
   'kill-race': 'events.enabled',
+  events: 'events.enabled',
 });
 
 const PANEL_FEATURES = Object.freeze({
@@ -42,6 +43,8 @@ const PANEL_FEATURES = Object.freeze({
   leaderboards: 'leaderboards.enabled',
   support: 'tickets.enabled',
   mod: 'moderation.enabled',
+  events: 'events.enabled',
+  'events-config': 'events.enabled',
 });
 
 const LABELS = Object.freeze({
@@ -62,12 +65,35 @@ const LABELS = Object.freeze({
   'moderation.enabled': 'Moderation commands',
 });
 
+const FEATURE_ROLE_KEYS = Object.freeze({
+  'shop.enabled': 'shop',
+  'marketplace.enabled': 'market',
+  'games.enabled': 'play',
+  'lfg.enabled': 'lfg',
+  'streak.enabled': 'claim',
+  'battlePass.enabled': 'battlePass',
+  'clan.enabled': 'team',
+  'bounties.enabled': 'bounty',
+  'challenges.enabled': 'challenges',
+  'referrals.enabled': 'referrals',
+  'leaderboards.enabled': 'leaderboards',
+  'events.enabled': 'events',
+  'tickets.enabled': 'support',
+  'moderation.enabled': 'moderation',
+  'onboarding.freeroles.enabled': 'freeroles',
+});
+
 export function featureForCommand(commandName) {
   return COMMAND_FEATURES[String(commandName ?? '')] ?? null;
 }
 
 export function featureForPanel(panelId) {
   return PANEL_FEATURES[String(panelId ?? '')] ?? null;
+}
+
+export function featureRoleKeyForPath(path) {
+  if (!path) return null;
+  return FEATURE_ROLE_KEYS[String(path)] ?? null;
 }
 
 export function isFeatureEnabled(settings, path) {

@@ -23,6 +23,7 @@ function savedStatsBase(channelId) {
 import { ensurePreviewIndex } from './preview-service.js';
 import { ensureUpdateIntro } from './changelog-service.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
+import { getPath } from '../utils/object.js';
 import { normalizeStructureName } from './template-builder.js';
 import { deployTemplatePanels, planTemplatePanels } from './panel-deploy.js';
 import { captureRoleBackup, restoreRoleBackup } from './role-backup-service.js';
@@ -158,6 +159,24 @@ export async function captureGuildTemplate(guild) {
     return { ...rest, ...(roleName ? { roleName } : {}) };
   });
 
+  const namesFor = (ids) =>
+    (Array.isArray(ids) ? ids : ids ? [ids] : [])
+      .map((id) => roleById.get(String(id))?.name)
+      .filter(Boolean);
+  const dialARideRoles = {
+    ridersList: namesFor(settings.dialARide?.ridersList),
+    pilotsList: namesFor(settings.dialARide?.pilotsList),
+    driversList: namesFor(settings.dialARide?.driversList),
+  };
+  const featureRoles = Object.fromEntries(
+    Object.entries(settings.access?.featureRoles ?? {}).map(([key, ids]) => [key, namesFor(ids)]),
+  );
+  const teleportRoles = {
+    tpHomeRoleIds: namesFor(settings.teleports?.tpHomeRoleIds),
+    teamTpRoleIds: namesFor(settings.teleports?.teamTpRoleIds),
+    teamSummonRoleIds: namesFor(settings.teleports?.teamSummonRoleIds),
+  };
+
   return {
     version: 1,
     capturedAt: new Date().toISOString(),
@@ -167,6 +186,9 @@ export async function captureGuildTemplate(guild) {
     channels: serializedChannels,
     kits,
     staffRoles,
+    dialARideRoles,
+    featureRoles,
+    teleportRoles,
   };
 }
 
@@ -238,6 +260,9 @@ export function filterTemplateParts(template, parts) {
     panels: chosen.has('panels') ? template.panels ?? [] : [],
     kits: chosen.has('kits') ? template.kits ?? [] : [],
     staffRoles: chosen.has('staffRoles') ? template.staffRoles ?? [] : [],
+    dialARideRoles: chosen.has('roles') ? template.dialARideRoles ?? {} : {},
+    featureRoles: chosen.has('roles') ? template.featureRoles ?? {} : {},
+    teleportRoles: chosen.has('roles') ? template.teleportRoles ?? {} : {},
   };
 }
 
@@ -631,6 +656,33 @@ async function applyGuildTemplateUnlocked(
         patchGuildSetting(guild.id, 'access.staffRoleIds', merged, { actorId });
         staffMerged = staffIds.filter((id) => !current.includes(id)).length;
       }
+    }
+
+    const mapRoleNames = (names) =>
+      [...new Set((Array.isArray(names) ? names : []).map((name) => roleMap.get(keyOf(name))).filter(Boolean))];
+    const mergeRoleList = (path, names) => {
+      const ids = mapRoleNames(names);
+      if (ids.length === 0) return;
+      const current = getPath(settings, path);
+      if (Array.isArray(current)) {
+        const merged = [...new Set([...current, ...ids])];
+        if (merged.length !== current.length) patchGuildSetting(guild.id, path, merged, { actorId });
+        return;
+      }
+      if (current && ids.includes(String(current))) return;
+      patchGuildSetting(guild.id, path, ids[0], { actorId });
+    };
+
+    const dialARideRoles = template.dialARideRoles ?? {};
+    for (const field of ['ridersList', 'pilotsList', 'driversList']) {
+      mergeRoleList(`dialARide.${field}`, dialARideRoles[field]);
+    }
+    for (const [key, names] of Object.entries(template.featureRoles ?? {})) {
+      mergeRoleList(`access.featureRoles.${key}`, names);
+    }
+    const teleportRoles = template.teleportRoles ?? {};
+    for (const field of ['tpHomeRoleIds', 'teamTpRoleIds', 'teamSummonRoleIds']) {
+      mergeRoleList(`teleports.${field}`, teleportRoles[field]);
     }
 
     const templateKits = template.kits ?? [];

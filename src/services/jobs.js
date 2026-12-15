@@ -11,7 +11,8 @@ import { runOrpCycle } from './orp-zones.js';
 import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
 import { startQueueWatchdog } from './queue-watchdog.js';
-import { startTip4ServWebhook } from './tip4serv-service.js';
+import { startCustomEventsLoop } from './custom-event-service.js';
+import { startMintedVoteLoop } from './minted-vote-service.js';
 import { sweepChallenges } from './games/challenge.js';
 import { runShopMaintenance } from './shop-maintenance.js';
 import { checkAllCirculation } from './circulation-service.js';
@@ -265,7 +266,8 @@ export function startJobs(client) {
   const stopStats = startStatsChannelsLoop(client, { rconManager });
   const stopPositions = startPositionTracker({ rconManager });
   const stopQueueWatchdog = startQueueWatchdog(client, { rconManager });
-  const webhook = startTip4ServWebhook({ client, rconManager });
+  const stopCustomEvents = startCustomEventsLoop({ client });
+  const stopMintedVotes = startMintedVoteLoop({ client });
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
   const stopGameBroadcast = startGameBroadcastLoop({ rconManager });
   const stopSpawnPoints = startSpawnPointLoop({ rconManager, client });
@@ -564,11 +566,12 @@ export function startJobs(client) {
       stopStats();
       stopPositions();
       stopQueueWatchdog();
+      stopCustomEvents();
+      stopMintedVotes();
       stopGlobalKillfeed();
       stopCrashLoop();
       scheduler?.stop();
       rconManager?.shutdown();
-      await webhook?.close();
       log.info('Background jobs stopped.');
     },
   };

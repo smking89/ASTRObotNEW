@@ -100,7 +100,7 @@ export function restoreProTrial({ guildId, days = TRIAL_DAYS, actorId = null } =
  * guilds. Seat checks happen when an admin attaches a guild, not here: a paid
  * webhook must never fail after money has been taken.
  */
-export function applyPaidPlan({ guildId, tier, days, source = 'tip4serv', ownerId = null }) {
+export function applyPaidPlan({ guildId, tier, days, source = 'manual', ownerId = null }) {
   const plan = normalizePlanId(tier);
   const expiresAt = Date.now() + Math.max(1, Number(days) || 30) * DAY_MS;
   setGuildPlan(guildId, plan, { expiresAt, source, ownerId });

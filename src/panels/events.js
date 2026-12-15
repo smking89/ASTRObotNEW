@@ -1,0 +1,258 @@
+import { ButtonStyle } from 'discord.js';
+import { COLORS } from '../config/constants.js';
+import {
+  CUSTOM_EVENT_DEFS,
+  CUSTOM_EVENT_TYPES,
+  activeCustomEvent,
+  activeEventSummary,
+  boothEventStatus,
+  customEventProblems,
+  eventConfigSummary,
+  eventDef,
+  getCustomEventConfig,
+  isParticipant,
+  isSignedUp,
+  listCustomEventConfigs,
+  listEventSignups,
+} from '../services/custom-event-service.js';
+import { activeTheBoothRound } from '../services/the-booth-service.js';
+import { buildEmbed } from '../ui/embeds.js';
+import { button, customId, navRow, row, stringSelect, userSelect } from '../ui/components.js';
+function isAdmin(ctx) {
+  return Boolean(ctx.grants?.has?.('admin') || ctx.grants?.has?.('restricted'));
+}
+
+/** /events panel: players join events; admins configure and run them. */
+export default {
+  id: 'events',
+  async render({ ctx, params = {} }) {
+    const selected = eventDef(params.event)?.id ?? 'node_pyramid';
+    const def = eventDef(selected);
+    const configs = listCustomEventConfigs(ctx.guildId);
+    const config = configs.find((entry) => entry.type === selected) ?? getCustomEventConfig(ctx.guildId, selected);
+    const active = activeCustomEvent(ctx.guildId);
+    const boothRound = activeTheBoothRound(ctx.guildId);
+    const admin = isAdmin(ctx);
+
+    const selectedActive = active?.event_type === selected;
+    const participant = selectedActive ? isParticipant(active.id, ctx.userId) : false;
+    const signedUp = isSignedUp(ctx.guildId, selected, ctx.userId);
+    const signups = listEventSignups(ctx.guildId, selected);
+    const summary = activeEventSummary(ctx.guildId);
+
+    const fields = [
+      { name: 'Active event', value: summary.line, inline: false },
+      {
+        name: `${def.emoji} ${def.label}`,
+        value: def.description,
+        inline: false,
+      },
+    ];
+
+    if (def.booth) {
+      fields.push({
+        name: 'Status',
+        value: boothRound
+          ? `Round running · **${boothRound.outcomes.length}** roll(s) · about **${Math.max(0, Math.ceil((boothRound.endsAt - Date.now()) / 60_000))} min** left.`
+          : 'No Booth round is running.',
+        inline: true,
+      });
+      fields.push({
+        name: 'Joined queue',
+        value: `${signups.length + (participant ? 1 : 0)} player(s)${signedUp ? ' · you are in' : ''}`,
+        inline: true,
+      });
+    } else {
+      const problems = customEventProblems(selected, config);
+      fields.push({
+        name: 'Status',
+        value: config.enabled ? (problems.length ? `⚠️ ${problems[0]}` : 'Ready') : 'Off',
+        inline: true,
+      });
+      fields.push({
+        name: 'Prize',
+        value: config.prize > 0 ? `${config.prize} coins` : 'No coin prize',
+        inline: true,
+      });
+      fields.push({
+        name: 'Length',
+        value: `${config.durationMinutes} min`,
+        inline: true,
+      });
+      fields.push({
+        name: 'Points',
+        value: eventConfigSummary(config, selected),
+        inline: false,
+      });
+    }
+
+    fields.push({
+      name: 'Your entry',
+      value: selectedActive
+        ? participant
+          ? 'You joined the running event.'
+          : 'You are not in the running event.'
+        : signedUp
+          ? 'You joined the next event.'
+          : def.booth
+            ? 'The Booth is played in game. Press Join to mark yourself ready.'
+            : 'Press Join to enter the next event.',
+      inline: true,
+    });
+
+    fields.push({
+      name: 'All events',
+      value: CUSTOM_EVENT_TYPES.map((type) => {
+        const entry = CUSTOM_EVENT_DEFS[type];
+        const entryConfig = configs.find((item) => item.type === type);
+        const status = entry.booth
+          ? boothRound
+            ? 'running'
+            : 'ready'
+          : !entryConfig?.enabled
+            ? 'off'
+            : customEventProblems(type, entryConfig).length
+              ? 'needs setup'
+              : active?.event_type === type
+                ? 'running'
+                : 'ready';
+        return `${entry.emoji} **${entry.label}** · ${status}`;
+      }).join('\n'),
+      inline: false,
+    });
+
+    if (params.notice) fields.unshift({ name: 'Notice', value: params.notice, inline: false });
+
+    const embed = buildEmbed({
+      title: '🎪 Server Events',
+      color: summary.active ? COLORS.success : COLORS.brand,
+      description:
+        'Join a custom event. Admins can configure points with **Gather POS**, change rewards and start events. The Booth game settings live here too, in the Events panel.',
+      fields,
+      footer: admin ? 'Admin controls are visible' : 'Events open · pick an event to join'
+    });
+
+    const controls = [
+      row(
+        stringSelect({
+          id: customId('events', 'pick'),
+          placeholder: 'Choose an event',
+          options: CUSTOM_EVENT_TYPES.map((type) => {
+            const entry = CUSTOM_EVENT_DEFS[type];
+            const entryConfig = configs.find((item) => item.type === type);
+            const entryStatus = entry.booth
+              ? boothRound
+                ? 'Running now'
+                : 'Booth game'
+              : !entryConfig?.enabled
+                ? 'Off'
+                : customEventProblems(type, entryConfig).length
+                  ? 'Needs setup'
+                  : active?.event_type === type
+                    ? 'Running now'
+                    : 'Ready to join';
+            return {
+              label: entry.label,
+              value: type,
+              description: entryStatus,
+              emoji: entry.emoji,
+              default: type === selected,
+            };
+          }),
+        }),
+      ),
+    ];
+
+    if (params.pickWinner && active && admin) {
+      controls.push(
+        row(
+          userSelect({
+            id: customId('events', 'winnerpick', active.id),
+            placeholder: 'Pick the event winner',
+          }),
+        ),
+      );
+    }
+
+    const playerButtons = [
+      button({
+        id: customId('events', 'join', selected),
+        label: def.booth ? 'Join' : participant || signedUp ? 'Joined' : 'Join',
+        emoji: '✅',
+        style: ButtonStyle.Success,
+        disabled: (!def.booth && !config.enabled) || participant || signedUp,
+      }),
+      button({
+        id: customId('events', 'leave', selected),
+        label: 'Leave',
+        emoji: '↩️',
+        disabled: !participant && !signedUp,
+      }),
+    ];
+
+    if (active?.event_type === 'bridge_building' && participant) {
+      playerButtons.push(
+        button({
+          id: customId('events', 'finish', 'bridge_building'),
+          label: 'I Finished',
+          emoji: '🏁',
+          style: ButtonStyle.Primary,
+        }),
+      );
+    }
+
+    playerButtons.push(
+      button({ id: customId('events', 'refresh', selected), label: 'Refresh', emoji: '🔄' }),
+    );
+    controls.push(row(...playerButtons));
+
+    if (admin) {
+      const adminButtons = [
+        button({
+          id: customId('events', 'config', selected),
+          label: def.booth ? 'Booth settings' : 'Configure',
+          emoji: '⚙️',
+        }),
+      ];
+
+      const busy = Boolean(active) || Boolean(boothRound);
+      if (def.booth ? boothRound : selectedActive) {
+        adminButtons.push(
+          button({
+            id: customId('events', 'stop', selected),
+            label: def.booth ? 'Stop Booth' : 'End event',
+            emoji: '⏹️',
+            style: ButtonStyle.Danger,
+          }),
+        );
+      } else {
+        adminButtons.push(
+          button({
+            id: customId('events', 'start', selected),
+            label: def.booth ? 'Start Booth' : 'Start event',
+            emoji: '▶️',
+            style: ButtonStyle.Success,
+            disabled: busy,
+          }),
+        );
+      }
+
+      if (selectedActive && active) {
+        adminButtons.push(
+          button({
+            id: customId('events', 'winner', selected),
+            label: 'Declare winner',
+            emoji: '🏆',
+            style: ButtonStyle.Primary,
+          }),
+        );
+      }
+
+      controls.push(row(...adminButtons));
+    }
+
+    controls.push(navRow({ backPanel: 'hub', refreshArgs: ['events'] }));
+
+    return { embeds: [embed], components: controls };
+  },
+};

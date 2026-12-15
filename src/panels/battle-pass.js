@@ -21,8 +21,7 @@ export default {
     const premium = settings.battlePass.premium ?? {};
     const priceLabel = String(premium.priceLabel ?? '').trim();
     const checkoutUrl = String(premium.checkoutUrl ?? '').trim();
-    const premiumProductId = String(premium.tip4servProductId ?? '').trim();
-    const purchaseConfigured = Boolean(checkoutUrl || premiumProductId);
+    const purchaseConfigured = Boolean(checkoutUrl);
     const coinPrice = Number(premium.coinPrice) || 0;
     const coinPurchase = Boolean(premium.enableCoinPurchase) && coinPrice > 0;
     const currency = settings.economy.currency;
@@ -71,7 +70,7 @@ export default {
     });
 
     // Premium is a real-money product. Show no buy button until the owner sets a
-    // checkout URL or Tip4Serv product, so the panel never leads to a dead end.
+    // checkout URL, so the panel never leads to a dead end.
     const premiumControls = [];
     if (pass.premium) {
       premiumControls.push(button({ id: customId('bp', 'premium'), label: 'Premium active', emoji: '⭐', disabled: true }));
@@ -79,8 +78,6 @@ export default {
       premiumControls.push(
         linkButton({ label: priceLabel ? `Buy premium · ${priceLabel}` : 'Buy premium', url: checkoutUrl, emoji: '⭐' }),
       );
-    } else if (premiumProductId) {
-      premiumControls.push(button({ id: customId('bp', 'premium'), label: 'How to buy premium', emoji: '⭐' }));
     }
     if (!pass.premium && coinPurchase) {
       premiumControls.push(

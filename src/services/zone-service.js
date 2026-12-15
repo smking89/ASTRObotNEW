@@ -4,8 +4,8 @@ import { ValidationError } from '../core/errors.js';
 import { withinZone } from './rcon/protection.js';
 
 /**
- * Free-form staff zones. A circle or a polygon is stored as JSON, so staff can
- * cover any shape on the map without a fixed grid.
+ * Free-form staff zones. A Sphere (stored as circle) or a Box is saved as
+ * JSON, matching the shapes Rust Console custom zones support.
  *
  * Modes:
  *   safe    - a kill inside the zone does not score a war or an auto event.
@@ -25,14 +25,29 @@ export function invalidateZoneCache(guildId = null) {
   else zoneCache.clear();
 }
 
-function parseShape(raw) {
+function parseShape(raw, { allowLegacy = false } = {}) {
   try {
     const shape = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!shape || typeof shape !== 'object') return null;
-    if (shape.type === 'circle' && Number.isFinite(Number(shape.radius))) {
-      return { type: 'circle', x: Number(shape.x), z: Number(shape.z), radius: Number(shape.radius) };
+    if (shape.type === 'circle') {
+      const x = Number(shape.x);
+      const z = Number(shape.z);
+      const radius = Number(shape.radius);
+      if (![x, z, radius].every(Number.isFinite) || radius <= 0) return null;
+      return { type: 'circle', x, z, radius };
     }
-    if (shape.type === 'polygon' && Array.isArray(shape.points) && shape.points.length >= 3) {
+    if (shape.type === 'box') {
+      const x = Number(shape.x);
+      const z = Number(shape.z);
+      const width = Number(shape.width);
+      const depth = Number(shape.depth);
+      const height = Number(shape.height);
+      const rotation = Number(shape.rotation ?? 0);
+      if (![x, z, width, depth, height, rotation].every(Number.isFinite)) return null;
+      if (width <= 0 || depth <= 0 || height <= 0) return null;
+      return { type: 'box', x, z, width, depth, height, rotation };
+    }
+    if (allowLegacy && shape.type === 'polygon' && Array.isArray(shape.points) && shape.points.length >= 3) {
       return {
         type: 'polygon',
         points: shape.points.map((point) => ({ x: Number(point.x), z: Number(point.z) })),
@@ -46,7 +61,7 @@ function parseShape(raw) {
 
 function hydrate(row) {
   if (!row) return null;
-  return { ...row, shape: parseShape(row.shape) };
+  return { ...row, shape: parseShape(row.shape, { allowLegacy: true }) };
 }
 
 export function addZone({ guildId, name, mode = 'safe', shape, createdBy = null }) {
@@ -54,7 +69,7 @@ export function addZone({ guildId, name, mode = 'safe', shape, createdBy = null 
   if (!label) throw new ValidationError('Give the zone a name.');
   if (!ZONE_MODES.includes(mode)) throw new ValidationError('Zone mode must be safe, pvp or nobuild.');
   const parsed = parseShape(shape);
-  if (!parsed) throw new ValidationError('Zone shape needs a circle (x, z, radius) or a polygon of three points or more.');
+  if (!parsed) throw new ValidationError('Zone shape needs a Sphere (x, z, radius) or a Box (x, z, width, depth, height).');
 
   const id = uniqueId('zone');
   getDb()

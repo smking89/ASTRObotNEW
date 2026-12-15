@@ -8,7 +8,7 @@ import { button, channelSelect, customId, roleSelect, row, stringSelect } from '
 
 const colourLabel = (value) => (value ? String(value) : 'default');
 
-/** /the-booth panel: every setting is a picker or a button. */
+/** The Booth settings panel, opened from the Server Events panel. */
 export default {
   id: 'the-booth',
   async render({ ctx, params = {} }) {
@@ -162,6 +162,7 @@ export default {
           emoji: '✖️',
           disabled: !config.roleId,
         }),
+        button({ id: customId('events', 'refresh', 'booth'), label: 'Events panel', emoji: '🎪' }),
         button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
       ),
     );

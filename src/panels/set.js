@@ -119,7 +119,7 @@ export default {
   async render({ ctx, params }) {
     if (params.section) {
       const section = QUICK_SECTIONS[params.section];
-      if (section) return settingsPanelPayload({ ctx, panelId: 'set', section, channelField: params.channelField ?? null, choiceField: params.choiceField ?? null });
+      if (section) return settingsPanelPayload({ ctx, panelId: 'set', section, channelField: params.channelField ?? null, choiceField: params.choiceField ?? null, roleField: params.roleField ?? null });
     }
 
     return sectionListPayload({

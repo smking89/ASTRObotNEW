@@ -342,6 +342,20 @@ export function serverCooldownLeft(guildId, kit, windowMs = serverCooldownMs(kit
   return at ? Math.max(0, windowMs - (now - at)) : 0;
 }
 
+/** Clears every saved shared wait for one guild. Used by the admin cooldown reset. */
+export function clearServerClaims(guildId) {
+  loadServerClaims();
+  const prefix = `${guildId}:`;
+  let removed = 0;
+  for (const key of [...serverClaims.keys()]) {
+    if (!key.startsWith(prefix)) continue;
+    serverClaims.delete(key);
+    removed += 1;
+  }
+  if (removed > 0) saveServerClaims();
+  return removed;
+}
+
 /** Moves a saved shared wait to a new kit name, so a rename keeps the wait. */
 export function renameServerClaim(guildId, from, to) {
   loadServerClaims();

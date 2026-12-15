@@ -22,7 +22,7 @@ import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
  * 2. open + migrate SQLite
  * 3. load every command / component / panel file
  * 4. attach gateway events and log in
- * 5. start background loops (RCON, scheduler, playtime, Tip4Serv webhook)
+ * 5. start background loops (RCON, scheduler, playtime, events, votes)
  */
 async function main() {
   assertRuntimeEnv();

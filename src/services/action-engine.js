@@ -42,6 +42,14 @@ import { fetchOnlinePlayers, findOnlinePlayer } from './link-service.js';
 import { positionForGamertag, positionForUser, serverPrintPos } from './player-pose.js';
 import { combatLockFor } from './combat-service.js';
 import { formatCoins } from '../utils/format.js';
+import {
+  featureRoleIds,
+  featureRoleGate,
+  memberCanBypassGates,
+  memberHasAnyRole,
+  normalizeRoleIds,
+  teleportRoleGate,
+} from './role-gate-service.js';
 
 const log = createLogger('actions');
 
@@ -502,10 +510,21 @@ export async function executeTeleport({
   if (!['on', 'vip'].includes(String(accessValue).toLowerCase()) && accessValue !== true) {
     return { ok: false, reason: 'disabled', message: teleportAccessMessage(accessValue) };
   }
+  const needsMember = String(accessValue).toLowerCase() === 'vip' || teleportRoleGate(settings, action, null).roleIds.length > 0;
+  const memberObj = needsMember ? await resolveMember({ guildId, userId: actorId, client, member }) : null;
   if (String(accessValue).toLowerCase() === 'vip') {
-    const memberObj = await resolveMember({ guildId, userId: actorId, client, member });
     if (!isVipMember(memberObj, settings)) {
       return { ok: false, reason: 'vip-only', message: teleportAccessMessage('vip') };
+    }
+  }
+  if (needsMember && !memberCanBypassGates(memberObj)) {
+    const roleGate = teleportRoleGate(settings, action, memberObj);
+    if (!roleGate.allowed) {
+      return {
+        ok: false,
+        reason: 'role-gate',
+        message: `This teleport needs one of these roles: ${roleGate.roleIds.map((id) => `<@&${id}>`).join(', ')}.`,
+      };
     }
   }
 
@@ -741,10 +760,21 @@ export async function createTeamSummonRequest({
   if (!['on', 'vip'].includes(String(accessValue).toLowerCase()) && accessValue !== true) {
     return { ok: false, reason: 'disabled', message: teleportAccessMessage(accessValue) };
   }
+  const needsMember = String(accessValue).toLowerCase() === 'vip' || teleportRoleGate(settings, 'team-summon', null).roleIds.length > 0;
+  const memberObj = needsMember ? await resolveMember({ guildId, userId: fromUserId, client, member }) : null;
   if (String(accessValue).toLowerCase() === 'vip') {
-    const memberObj = await resolveMember({ guildId, userId: fromUserId, client, member });
     if (!isVipMember(memberObj, settings)) {
       return { ok: false, reason: 'vip-only', message: teleportAccessMessage('vip') };
+    }
+  }
+  if (needsMember && !memberCanBypassGates(memberObj)) {
+    const roleGate = teleportRoleGate(settings, 'team-summon', memberObj);
+    if (!roleGate.allowed) {
+      return {
+        ok: false,
+        reason: 'role-gate',
+        message: `Team Summon needs one of these roles: ${roleGate.roleIds.map((id) => `<@&${id}>`).join(', ')}.`,
+      };
     }
   }
 
@@ -853,9 +883,18 @@ function vehicleRoles(cfg, vehicle) {
 
 function vehicleRoleAllowed(vehicle, cfg, member) {
   const roles = vehicleRoles(cfg, vehicle);
-  if (!roles || roles.length === 0) return true;
-  if (!member) return false;
-  return roles.some((roleId) => memberHasRole(member, roleId));
+  return memberHasAnyRole(member, roles);
+}
+
+/** True when a member may use this vehicle, including the global Dial-A-Ride role gate. */
+export function dialARideVehicleAllowed(cfg, vehicle, member, settings = null) {
+  if (settings) {
+    const globalRoles = featureRoleIds(settings, 'dialARide');
+    if (globalRoles.length > 0 && !memberCanBypassGates(member) && !memberHasAnyRole(member, globalRoles)) {
+      return false;
+    }
+  }
+  return vehicleRoleAllowed(vehicle, cfg, member);
 }
 
 export function dialARideVehicleList(cfg, { enabledOnly = true } = {}) {
@@ -901,11 +940,22 @@ export async function executeDialARide({
   const targetGamertag = cleanGamertag(gamertag || link.gamertag);
 
   const memberObj = await resolveMember({ guildId, userId: targetUserId, client, member });
-  if (!vehicleRoleAllowed(vehicle, cfg, memberObj)) {
+  const globalGate = featureRoleGate(settings, 'dialARide', memberObj, { bypass: memberCanBypassGates(memberObj) });
+  if (!globalGate.allowed) {
     return {
       ok: false,
       reason: 'no-role',
-      message: `You do not have the required role for **${vehicle.name}**.`,
+      message: `Dial-A-Ride needs one of these roles: ${globalGate.roleIds.map((id) => `<@&${id}>`).join(', ')}.`,
+    };
+  }
+  if (!vehicleRoleAllowed(vehicle, cfg, memberObj)) {
+    const roleIds = normalizeRoleIds(vehicleRoles(cfg, vehicle));
+    return {
+      ok: false,
+      reason: 'no-role',
+      message: roleIds.length
+        ? `You do not have a role for **${vehicle.name}**: ${roleIds.map((id) => `<@&${id}>`).join(', ')}.`
+        : `You do not have the required role for **${vehicle.name}**.`,
     };
   }
 
@@ -1039,12 +1089,23 @@ export async function startDialARideSession({
     };
   }
   const targetUserId = String(link.user_id);
+  const memberObj = await resolveMember({ guildId, userId: targetUserId, client });
+  const globalGate = featureRoleGate(settings, 'dialARide', memberObj, { bypass: memberCanBypassGates(memberObj) });
+  if (!globalGate.allowed) {
+    return {
+      ok: false,
+      reason: 'no-role',
+      message: `Dial-A-Ride needs one of these roles: ${globalGate.roleIds.map((id) => `<@&${id}>`).join(', ')}.`,
+    };
+  }
   const locked = combatBlocked({ guildId, userId: targetUserId, feature: 'dar', settings, now });
   if (locked) return locked;
 
-  const vehicles = dialARideVehicleList(cfg, { enabledOnly: true });
+  const vehicles = dialARideVehicleList(cfg, { enabledOnly: true }).filter((vehicle) =>
+    vehicleRoleAllowed(vehicle, cfg, memberObj),
+  );
   if (vehicles.length === 0) {
-    return { ok: false, reason: 'no-vehicles', message: 'No Dial-A-Ride vehicles are enabled right now.' };
+    return { ok: false, reason: 'no-vehicles', message: 'No Dial-A-Ride vehicles are available for your roles right now.' };
   }
 
   saveDarSession({

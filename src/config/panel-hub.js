@@ -11,6 +11,7 @@ export const HUB_PLAYER_DESTINATIONS = Object.freeze([
   { id: 'market', label: 'Marketplace', emoji: '🏪', description: 'Trade items, kits and roles with players.' },
   { id: 'freeroles', label: 'Free roles', emoji: '🎭', description: 'Choose self-assignable roles.' },
   { id: 'player-panel', label: 'Player panel', emoji: '📍', description: 'Teleports, TP Home, team TP and summons.' },
+  { id: 'events', label: 'Events', emoji: '🎪', description: 'Join custom events and The Booth.' },
   { id: 'play', label: 'Games', emoji: '🎮', description: 'Solo or 1v1 casino games.' },
   { id: 'claim', label: 'Daily rewards', emoji: '🎁', description: 'Streak, crates and daily coins.' },
   { id: 'coins', label: 'Wallet', emoji: '💰', description: 'Balance, bank and transfers.' },
@@ -34,6 +35,7 @@ export const HUB_MOD_DESTINATIONS = Object.freeze([
 export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'server', label: 'Server management', emoji: '🗄️', description: 'Rust servers, status and wipes.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Schedule Discord and in-game messages.' },
+  { id: 'events', label: 'Server events', emoji: '🎪', description: 'Configure and start custom events and The Booth.' },
   { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
   { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'staff', label: 'Staff panel', emoji: '🛡️', description: 'Applications, reports and staff tools.' },
@@ -58,6 +60,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
 
 export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'server', label: 'Server management', emoji: '🗄️', description: 'Rust servers, status and wipes.' },
+  { id: 'events', label: 'Server events', emoji: '🎪', description: 'Configure and start custom events and The Booth.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Schedule Discord and in-game messages.' },
   { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
   { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },

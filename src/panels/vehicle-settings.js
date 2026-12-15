@@ -3,11 +3,20 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { normalizeDialARideConfig } from '../config/dial-a-ride.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { button, customId, navRow, roleSelect, row, stringSelect } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { truncate } from '../utils/format.js';
 
 const onOff = (value) => (value ? 'On' : 'Off');
+
+function roleNames(ctx, ids = []) {
+  if (!ids.length) return 'none';
+  return ids
+    .map((id) => ctx.guild?.roles?.cache?.get?.(String(id))?.name)
+    .filter(Boolean)
+    .map((name) => `@${name}`)
+    .join(', ') || `${ids.length} role(s)`;
+}
 
 /** Per-vehicle controls for Dial-A-Ride fuel, rockets, cooldowns and toggles. */
 export default {
@@ -44,7 +53,8 @@ export default {
             ? [
                 `**${selected.name}** · ${onOff(selected.enabled)} · cooldown **${selected.cooldownSeconds}s**`,
                 `Shortname: \`${selected.shortname}\` · Quick Chat: \`${selected.quickChat || 'none'}\``,
-                `Category: **${selected.category}** · Roles: ${selected.roleIds?.length ? 'custom list' : 'category role list'}`,
+                `Category: **${selected.category}** · Roles: ${selected.roleIds?.length ? `custom list (${roleNames(ctx, selected.roleIds)})` : `category role list (${roleNames(ctx, selected.category === 'rider' ? cfg.ridersList : selected.category === 'pilot' ? cfg.pilotsList : cfg.driversList)})`}`,
+                `Global Dial-A-Ride roles: ${roleNames(ctx, settings.access?.featureRoles?.dialARide ?? [])}`,
               ].join('\n')
             : 'No vehicle is available.',
         },
@@ -146,6 +156,11 @@ export default {
             emoji: icon('clock'),
           }),
           button({
+            id: customId('vehicle-settings', 'rolesclear', selected.id),
+            label: 'Clear Custom Roles',
+            emoji: '🧹',
+          }),
+          button({
             id: customId('vehicle-settings', 'reset', selected.id),
             label: 'Reset Vehicle',
             emoji: icon('back'),
@@ -155,6 +170,19 @@ export default {
             id: customId('cfg', 'section', 'config', 'dial-a-ride'),
             label: 'Dial-A-Ride Settings',
             emoji: icon('config'),
+          }),
+        ),
+      );
+    }
+
+    if (selected) {
+      controls.push(
+        row(
+          roleSelect({
+            id: customId('vehicle-settings', 'roles', selected.id),
+            placeholder: `Roles allowed to use ${selected.name}`,
+            min: 1,
+            max: 25,
           }),
         ),
       );

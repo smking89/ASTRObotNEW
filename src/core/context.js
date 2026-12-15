@@ -1,6 +1,7 @@
 import { MessageFlags } from 'discord.js';
 import { openPanel } from './panel-kit.js';
 import { assertFeatureEnabled, featureForPanel } from '../services/feature-service.js';
+import { assertPanelRole } from '../services/role-gate-service.js';
 
 /**
  * Thin wrapper over an interaction. Every command, component and modal handler
@@ -153,6 +154,7 @@ export class InteractionContext {
   /** Opens a registered panel, rendering it inline (edit) when possible. */
   async panel(id, params = {}) {
     assertFeatureEnabled(this.guildConfig, featureForPanel(id));
+    assertPanelRole({ settings: this.guildConfig, panelId: id, member: this.member, grants: this.grants });
     return openPanel(this, id, params);
   }
 

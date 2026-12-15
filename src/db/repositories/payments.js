@@ -5,7 +5,7 @@ import { getDb } from '../index.js';
  * primary key means concurrent or retried webhooks only deliver once.
  */
 
-export function beginPayment({ transactionId, guildId, userId, productId = null, provider = 'tip4serv' }) {
+export function beginPayment({ transactionId, guildId, userId, productId = null, provider = 'manual' }) {
   if (!transactionId) return true;
   const result = getDb()
     .prepare(

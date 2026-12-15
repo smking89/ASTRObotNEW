@@ -2,12 +2,12 @@ import { SlashCommandBuilder } from 'discord.js';
 
 export default {
   data: new SlashCommandBuilder()
-    .setName('the-booth')
-    .setDescription('The Booth game: pick the booths, loot kits and rules, or start a round. Staff only.')
+    .setName('events')
+    .setDescription('Server events: join Node Pyramid, Bridge Building, Gun Game, Docked Cargo and The Booth.')
     .setDMPermission(false),
-  access: 'restricted',
+  access: 'player',
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
-    await ctx.panel('the-booth');
+    await ctx.panel('events');
   },
 };

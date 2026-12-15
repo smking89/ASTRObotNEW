@@ -19,6 +19,7 @@ export default {
         section: { id: params.section, ...section },
         channelField: params.channelField ?? null,
         choiceField: params.choiceField ?? null,
+        roleField: params.roleField ?? null,
       });
     }
     return sectionListPayload(rootPayload(ctx, params.page));

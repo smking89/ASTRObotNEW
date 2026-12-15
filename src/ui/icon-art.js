@@ -230,6 +230,8 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🛍️': 'shop',
   '🏪': 'market',
   '🎮': 'games',
+  '🎪': 'hub',
+  '🧹': 'refresh',
   '🎲': 'games',
   '🎰': 'games',
   '🃏': 'games',

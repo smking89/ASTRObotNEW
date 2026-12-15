@@ -387,7 +387,8 @@ import { CARD_BACKS } from '../src/services/games/cards.js';
 import { cardBackPath } from '../src/services/blackjack-image.js';
 import { getPref } from '../src/db/repositories/prefs.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../src/db/repositories/players.js';
-import { deliverPurchase, findProduct } from '../src/services/tip4serv-service.js';
+import { deliverPurchase } from '../src/services/purchase-delivery-service.js';
+import { testEventsTools } from './test-events-tools.js';
 import { classifyDeliveryReply, sendDelivery } from '../src/services/rcon/delivery.js';
 import { runtime } from '../src/core/runtime.js';
 import { CONFIG_SECTIONS } from '../src/config/settings-schema.js';
@@ -3839,17 +3840,37 @@ async function main() {
     const inside = zonesAt(guildId, { x: 120, z: 110 }).length === 1;
     const outside = zonesAt(guildId, { x: 500, z: 500 }).length === 0;
     const safe = safeZoneAt(guildId, { x: 100, z: 100 })?.id === circle.id;
-    const polygon = addZone({
+    const box = addZone({
       guildId,
       name: 'Monument',
       mode: 'pvp',
-      shape: { type: 'polygon', points: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }] },
+      shape: { type: 'box', x: 5, z: 5, width: 10, depth: 10, height: 20, rotation: 0 },
     });
-    const inPolygon = zonesAt(guildId, { x: 5, z: 5 }).length === 1;
+    const inBox = zonesAt(guildId, { x: 5, z: 5 }).length === 1;
+    const outsideBox = zonesAt(guildId, { x: 20, z: 5 }).length === 0;
+    const rotatedBox = addZone({
+      guildId,
+      name: 'Rotated box',
+      mode: 'pvp',
+      shape: { type: 'box', x: 30, z: 30, width: 20, depth: 2, height: 10, rotation: 90 },
+    });
+    const inRotatedBox = zonesAt(guildId, { x: 30, z: 38 }).some((zone) => zone.id === rotatedBox.id);
+    const outsideRotatedBox = zonesAt(guildId, { x: 38, z: 30 }).length === 0;
+    let polygonRejected = false;
+    try {
+      addZone({
+        guildId,
+        name: 'Legacy polygon',
+        mode: 'pvp',
+        shape: { type: 'polygon', points: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }] },
+      });
+    } catch {
+      polygonRejected = true;
+    }
     const removed = removeZone(guildId, circle.id) && zonesAt(guildId, { x: 100, z: 100 }).length === 0;
-    const stillPolygon = zonesAt(guildId, { x: 5, z: 5 }).some((zone) => zone.id === polygon.id);
+    const stillBox = zonesAt(guildId, { x: 5, z: 5 }).some((zone) => zone.id === box.id);
 
-    return inside && outside && safe && inPolygon && removed && stillPolygon;
+    return inside && outside && safe && inBox && outsideBox && inRotatedBox && outsideRotatedBox && polygonRejected && removed && stillBox;
   });
 
   await okAsync('an auto event pays the top killer and writes a competition win', async () => {
@@ -4848,7 +4869,6 @@ async function main() {
 
   // --- premium battle pass (real money) ----------------------------------
   patchGuildSetting(GUILD, 'battlePass.premium.checkoutUrl', '', { actorId: ALICE });
-  patchGuildSetting(GUILD, 'battlePass.premium.tip4servProductId', '', { actorId: ALICE });
   patchGuildSetting(GUILD, 'battlePass.premium.enableCoinPurchase', false, { actorId: ALICE });
 
   const bpHandler = registry.components.get('bp');
@@ -4909,20 +4929,18 @@ async function main() {
     JSON.stringify(battlePassButtons.map((component) => component.data)),
   );
 
-  patchGuildSetting(GUILD, 'battlePass.premium.tip4servProductId', 'premium-pass-499', { actorId: ALICE });
-  const premiumProduct = findProduct(GUILD, 'premium-pass-499');
+  const premiumProduct = { id: 'premium-smoke', name: 'Premium Battle Pass', premium: true };
   const premiumDelivery = await deliverPurchase({
     client: { guilds: { fetch: async () => null } },
     rconManager: null,
     guildId: GUILD,
     userId: CAROL,
     product: premiumProduct,
-    transactionId: 'tip4serv-premium-smoke',
+    transactionId: 'store-premium-smoke',
   });
   ok(
-    'tip4serv premium product delivery activates the premium track',
-    premiumProduct?.premium === true &&
-      premiumDelivery.includes('premium battle pass') &&
+    'paid premium product delivery activates the premium track',
+    premiumDelivery.includes('premium battle pass') &&
       getProgress(GUILD, CAROL)?.premium === 1,
     JSON.stringify({ premiumProduct, premiumDelivery }),
   );
@@ -7630,7 +7648,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v8') &&
+    footerHas(featureData.footer.text, 'v9') &&
       /QR broadcast/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
@@ -7653,7 +7671,7 @@ async function main() {
   const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'wiki guide lists features, QR broadcasts, signs, placeholders, Combat Lock and teleports',
-    footerHas(wikiData.footer.text, 'v4') &&
+    footerHas(wikiData.footer.text, 'v5') &&
       !/white-label/i.test(wikiText) &&
       !/\/dev\b/i.test(wikiText) &&
       !/\/superadmin-panel\b/i.test(wikiText) &&
@@ -7671,7 +7689,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 8 && panelDefinitions.wiki.revision === 4,
+    panelDefinitions.features.revision === 9 && panelDefinitions.wiki.revision === 5,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -7798,6 +7816,7 @@ async function main() {
   );
 
   await testUnifiedActions({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
+  await testEventsTools({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
 
   // --- analytics --------------------------------------------------------
   const tracker = await import('../src/services/analytics-tracker.js');

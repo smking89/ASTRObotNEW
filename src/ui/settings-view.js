@@ -3,7 +3,7 @@ import { COLORS } from '../config/constants.js';
 import { getPath } from '../utils/object.js';
 import { truncate, formatNumber } from '../utils/format.js';
 import { buildEmbed } from './embeds.js';
-import { button, channelSelect, customId, navRow, row, stringSelect } from './components.js';
+import { button, channelSelect, customId, navRow, roleSelect, row, stringSelect } from './components.js';
 import { icon } from './icons.js';
 
 /** Renders a settings section and its editable field picker. */
@@ -61,7 +61,7 @@ export function settingOptionDescription({ ctx, field, value }) {
   return truncate(String(value), 100);
 }
 
-export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, intro = null, channelField = null, choiceField = null }) {
+export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, intro = null, channelField = null, choiceField = null, roleField = null }) {
   const settings = ctx.guildConfig;
   const fields = section.fields.map((field) => ({
     name: field.label,
@@ -71,6 +71,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
 
   const activeField = channelField ? section.fields.find((field) => field.path === channelField) ?? null : null;
   const choice = choiceField ? section.fields.find((field) => field.path === choiceField) ?? null : null;
+  const activeRole = roleField ? section.fields.find((field) => field.path === roleField) ?? null : null;
   const wantsCategory = activeField ? /category/i.test(activeField.path) : false;
 
   const embed = buildEmbed({
@@ -81,15 +82,38 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
         ? `Choose a ${wantsCategory ? 'category' : 'channel or category'} for **${activeField.label}** from the dropdown.`
         : choice
           ? `Choose a value for **${choice.label}** from the dropdown.`
-          : section.description ?? 'Select a setting to edit it.'),
+          : activeRole
+            ? `Pick ${activeRole.multiple ? 'the roles' : 'a role'} for **${activeRole.label}** from the role menu. Pick again to replace the list, or press Clear.`
+            : section.description ?? 'Select a setting to edit it.'),
     color: COLORS.brand,
     fields,
     footer: activeField
       ? 'The dropdown lists live server channels'
-      : `${section.fields.length} setting(s) · changes are saved immediately`,
+      : activeRole
+        ? 'The menu lists live server roles'
+        : `${section.fields.length} setting(s) · changes are saved immediately`,
   });
 
   const controls = [];
+
+  if (activeRole) {
+    controls.push(
+      row(
+        roleSelect({
+          id: customId('cfg', 'rolesave', panelId, section.id, activeRole.path),
+          placeholder: `Choose ${activeRole.label}`,
+          min: 1,
+          max: activeRole.multiple ? 25 : 1,
+        }),
+      ),
+      row(
+        button({ id: customId('cfg', 'roleclear', panelId, section.id, activeRole.path), label: 'Clear', emoji: '🧹' }),
+        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: '↩️' }),
+        button({ id: customId('nav', 'close'), label: 'Close', style: ButtonStyle.Danger }),
+      ),
+    );
+    return { embeds: [embed], components: controls };
+  }
 
   if (choice) {
     controls.push(

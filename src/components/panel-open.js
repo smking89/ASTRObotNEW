@@ -10,6 +10,7 @@ import { ValidationError } from '../core/errors.js';
  */
 export const PUBLIC_PANELS = new Set([
   'play',
+  'events',
   'jackpot',
   'team',
   'claim',

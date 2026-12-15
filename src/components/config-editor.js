@@ -11,6 +11,7 @@ import { formatSettingValue } from '../ui/settings-view.js';
 import { economyScopeKey, migrateLocalBalances } from '../services/economy-service.js';
 import { formatNumber } from '../utils/format.js';
 import { isStatsChannel } from '../services/stats-channels.js';
+import { assertMintedSettingAllowed } from '../services/currency-policy-service.js';
 
 function resolveSection(panelId, sectionId) {
   if (panelId === 'set') return QUICK_SECTIONS[sectionId] ? { id: sectionId, ...QUICK_SECTIONS[sectionId] } : null;
@@ -59,7 +60,13 @@ export default {
         return ctx.panel(panelId === 'set' ? 'set' : 'config', { section: sectionId, choiceField: field.path });
       }
 
+      // Role settings get a native Discord role picker instead of a text modal.
+      if (field.type === 'role') {
+        return ctx.panel(panelId === 'set' ? 'set' : 'config', { section: sectionId, roleField: field.path });
+      }
+
       if (field.type === 'boolean') {
+        assertMintedSettingAllowed({ ctx, path: field.path, current, next: !current });
         const { settings } = patchGuildSetting(ctx.guildId, field.path, !current, { actorId: ctx.userId });
         ctx.guildConfig = settings;
         return refresh(ctx, panelId, sectionId, `${field.label} is now ${!current ? 'enabled' : 'disabled'}.`);
@@ -99,6 +106,7 @@ export default {
       if (!(field.options ?? []).some((option) => option.value === selected)) {
         throw new ValidationError('Choose a value from the dropdown.');
       }
+      assertMintedSettingAllowed({ ctx, path: field.path, current: getPath(ctx.guildConfig, field.path), next: selected });
       const { settings } = patchGuildSetting(ctx.guildId, field.path, selected, { actorId: ctx.userId });
       ctx.guildConfig = settings;
       if (field.path === 'economy.scope') migrateLocalBalances(ctx.guildId, economyScopeKey(ctx.guildId, settings));
@@ -120,6 +128,26 @@ export default {
       return refresh(ctx, panelId, sectionId, `${field.label} set to <#${id}>.`);
     }
 
+    if (action === 'rolesave') {
+      const ids = [...new Set((ctx.values ?? []).map(String))].filter((id) => /^\d{17,20}$/.test(id));
+      if (ids.length === 0) throw new ValidationError('Pick at least one role from the dropdown.');
+      if (!field.multiple && ids.length !== 1) throw new ValidationError('Pick one role from the dropdown.');
+      const value = field.multiple ? ids : ids[0];
+      assertMintedSettingAllowed({ ctx, path: field.path, current: getPath(ctx.guildConfig, field.path), next: value });
+      const { settings } = patchGuildSetting(ctx.guildId, field.path, value, { actorId: ctx.userId });
+      ctx.guildConfig = settings;
+      const names = ids.map((id) => `<@&${id}>`).join(', ');
+      return refresh(ctx, panelId, sectionId, `${field.label} set to ${names}.`);
+    }
+
+    if (action === 'roleclear') {
+      const value = field.multiple ? [] : null;
+      assertMintedSettingAllowed({ ctx, path: field.path, current: getPath(ctx.guildConfig, field.path), next: value });
+      const { settings } = patchGuildSetting(ctx.guildId, field.path, value, { actorId: ctx.userId });
+      ctx.guildConfig = settings;
+      return refresh(ctx, panelId, sectionId, `${field.label} cleared.`);
+    }
+
     if (action === 'cancel') {
       return refresh(ctx, panelId, sectionId);
     }
@@ -127,6 +155,7 @@ export default {
     if (action === 'save') {
       const raw = ctx.option('value') ?? '';
       const value = coerce(field, raw, ctx);
+      assertMintedSettingAllowed({ ctx, path: field.path, current: getPath(ctx.guildConfig, field.path), next: value });
       const { settings } = patchGuildSetting(ctx.guildId, field.path, value, { actorId: ctx.userId });
       ctx.guildConfig = settings;
 

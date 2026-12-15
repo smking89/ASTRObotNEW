@@ -9,10 +9,13 @@ export default {
   description: 'List every zone in this server.',
   async execute(ctx) {
     const zones = listZones(ctx.guildId);
-    const shapeLabel = (zone) =>
-      zone.shape?.type === 'circle'
-        ? `circle ${zone.shape.x}, ${zone.shape.z} · r ${zone.shape.radius}`
-        : `polygon · ${zone.shape?.points?.length ?? 0} points`;
+    const shapeLabel = (zone) => {
+      if (zone.shape?.type === 'circle') return `sphere ${zone.shape.x}, ${zone.shape.z} · r ${zone.shape.radius}`;
+      if (zone.shape?.type === 'box') {
+        return `box ${zone.shape.x}, ${zone.shape.z} · ${zone.shape.width}×${zone.shape.height}×${zone.shape.depth}${zone.shape.rotation ? ` · yaw ${zone.shape.rotation}` : ''}`;
+      }
+      return 'legacy polygon';
+    };
 
     await ctx.reply({
       embeds: [

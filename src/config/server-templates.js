@@ -220,6 +220,24 @@ const ESSENTIAL_ROLE_SPECS = Object.freeze([
     match: /\b(staff|support team|support|manager|producer)\b/i,
     fallback: () => role('Staff', 0x3498db, STAFF_PERMS, { hoist: true }),
   },
+  // Dial-A-Ride roles, matching the rider / pilot / driver split used by the
+  // vehicle categories and Quick Chat. Every layout gets them so vehicle role
+  // gates work out of the box.
+  {
+    key: 'rider',
+    match: /\brider(s)?\b/i,
+    fallback: () => role('Rider', 0x16a085),
+  },
+  {
+    key: 'pilot',
+    match: /\bpilot(s)?\b/i,
+    fallback: () => role('Pilot', 0x2980b9),
+  },
+  {
+    key: 'driver',
+    match: /\bdriver(s)?\b/i,
+    fallback: () => role('Driver', 0x27ae60),
+  },
   { key: 'member', match: /\bmember\b/i, fallback: () => role('Member', 0x95a5a6) },
 ]);
 
@@ -846,6 +864,13 @@ function addEssentials(template) {
     return mapped && mapped !== entry.channelName ? { ...entry, channelName: mapped } : entry;
   });
 
+  const featureRoleKeys = [
+    'shop', 'market', 'play', 'lfg', 'claim', 'battlePass', 'team', 'bounty',
+    'challenges', 'referrals', 'leaderboards', 'events', 'support',
+    'moderation', 'freeroles', 'dialARide',
+  ];
+  const defaultFeatureRoles = Object.fromEntries(featureRoleKeys.map((key) => [key, []]));
+
   return {
     ...template,
     payload: {
@@ -855,6 +880,24 @@ function addEssentials(template) {
       channels: decoratedChannels,
       panels: decoratedPanels,
       staffRoles: [...staffRoles],
+      // Role gates the template ships with. The applier maps names to real role
+      // ids and merges them, so existing owner customisations are kept.
+      dialARideRoles: {
+        ridersList: ['Rider'],
+        pilotsList: ['Pilot'],
+        driversList: ['Driver'],
+        ...(payload.dialARideRoles ?? {}),
+      },
+      featureRoles: {
+        ...defaultFeatureRoles,
+        ...(payload.featureRoles ?? {}),
+      },
+      teleportRoles: {
+        tpHomeRoleIds: [],
+        teamTpRoleIds: [],
+        teamSummonRoleIds: [],
+        ...(payload.teleportRoles ?? {}),
+      },
     },
   };
 }
@@ -1184,6 +1227,10 @@ if (!officialPanels.some((entry) => entry.type === 'features')) {
 }
 if (!officialPanels.some((entry) => entry.type === 'wiki')) {
   officialPanels.push({ type: 'wiki', channelName: OFFICIAL_WIKI_CHANNEL });
+}
+const officialEventsChannel = officialChannels.find((entry) => /events?/i.test(String(entry.name ?? '')))?.name;
+if (officialEventsChannel && !officialPanels.some((entry) => entry.type === 'events')) {
+  officialPanels.push({ type: 'events', channelName: officialEventsChannel });
 }
 
 const OFFICIAL_PRESET = addEssentials({

@@ -61,7 +61,7 @@ export function grantMembership({ userId, tier = 'pro', grantedBy = 'system', ex
  * purchase made without a membership starts the plan named by `tier` with the
  * plan's base seats plus this add-on.
  */
-export function addMembershipSeats({ userId, seats = 1, tier = 'pro', expiresAt = null, grantedBy = 'tip4serv' }) {
+export function addMembershipSeats({ userId, seats = 1, tier = 'pro', expiresAt = null, grantedBy = 'manual' }) {
   const increment = Math.max(1, Math.trunc(Number(seats) || 1));
   const current = getMembership(userId);
   if (!current) {

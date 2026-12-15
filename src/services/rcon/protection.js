@@ -8,12 +8,24 @@
  * RaidLink - pushes a damage alert to a team's private channel.
  */
 
-/** Zone shapes: { type: 'circle', x, z, radius } or { type: 'polygon', points: [{x,z}] } */
+/** Zone shapes: { type: 'circle', x, z, radius }, { type: 'box', x, z, width, depth, height, rotation } or legacy polygon. */
 export function withinZone(zone, point) {
   if (!zone || !point) return false;
 
   if (zone.type === 'circle') {
     return Math.hypot(point.x - zone.x, point.z - zone.z) <= Number(zone.radius ?? 0);
+  }
+
+  if (zone.type === 'box') {
+    const halfWidth = Number(zone.width ?? 0) / 2;
+    const halfDepth = Number(zone.depth ?? 0) / 2;
+    if (halfWidth <= 0 || halfDepth <= 0) return false;
+    const yaw = (Number(zone.rotation ?? 0) * Math.PI) / 180;
+    const dx = Number(point.x) - Number(zone.x);
+    const dz = Number(point.z) - Number(zone.z);
+    const localX = yaw ? dx * Math.cos(yaw) + dz * Math.sin(yaw) : dx;
+    const localZ = yaw ? -dx * Math.sin(yaw) + dz * Math.cos(yaw) : dz;
+    return Math.abs(localX) <= halfWidth && Math.abs(localZ) <= halfDepth;
   }
 
   if (zone.type === 'polygon' && Array.isArray(zone.points) && zone.points.length >= 3) {
@@ -99,8 +111,9 @@ export function parseZone(raw) {
 
 export function describeZone(zone) {
   if (!zone) return 'Not registered';
-  if (zone.type === 'circle') return `Circle @ ${zone.x}, ${zone.z} · radius ${zone.radius}`;
-  if (zone.type === 'polygon') return `Polygon · ${zone.points?.length ?? 0} vertices`;
+  if (zone.type === 'circle') return `Sphere @ ${zone.x}, ${zone.z} · radius ${zone.radius}`;
+  if (zone.type === 'box') return `Box @ ${zone.x}, ${zone.z} · ${zone.width}×${zone.height}×${zone.depth}${zone.rotation ? ` · yaw ${zone.rotation}` : ''}`;
+  if (zone.type === 'polygon') return `Legacy polygon · ${zone.points?.length ?? 0} vertices`;
   return 'Unknown zone';
 }
 

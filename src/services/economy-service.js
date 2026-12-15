@@ -50,7 +50,7 @@ export function mintSourceForKind(kind) {
   if (value.includes('daily')) return 'daily';
   if (value.startsWith('kill')) return 'kills';
   if (value.startsWith('playtime')) return 'playtime';
-  if (value.startsWith('shop') || value === 'tip4serv') return 'shop';
+  if (value.startsWith('shop')) return 'shop';
   if (/^(referral|battlepass|leaderboard|voucher|event)/.test(value)) return 'events';
   return 'other';
 }
@@ -59,7 +59,7 @@ function assertMintSource(kind, settings) {
   if (!settings?.economy?.minted) return;
   const source = mintSourceForKind(kind);
   if (source === 'manual') {
-    throw new ValidationError('This server uses minted currency, so coins cannot be granted manually. Configure mint sources in /config → Economy.');
+    throw new ValidationError('Minted currency cannot be given manually. It must be earned. Configure mint sources in /config → Shop.');
   }
   if (source && settings.economy.mintSources?.[source] !== true) {
     throw new ValidationError(`Minted currency is disabled for ${source} on this server.`);
@@ -68,7 +68,7 @@ function assertMintSource(kind, settings) {
 
 export function assertManualMintAllowed(guildId) {
   if (!getGuildSettings(guildId).economy.minted) return;
-  throw new ValidationError('This server uses minted currency, so manual minting is disabled. Enable a game or event source in /config → Economy.');
+  throw new ValidationError('Minted currency cannot be given manually. It must be earned. Enable a game or event source in /config → Shop.');
 }
 
 /**
