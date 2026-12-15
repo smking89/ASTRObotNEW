@@ -197,7 +197,9 @@ export async function createNeonSign({
   now = () => Date.now(),
 }) {
   if (!isAdmin) throw new ValidationError('Only staff can make neon signs.');
-  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  if (!anchor || ![anchor.x, anchor.y, anchor.z].every((value) => Number.isFinite(Number(value)))) {
+    throw new ValidationError('The server did not report a position.');
+  }
 
   const state = await readSigns();
   const name = cleanSignName(signName);
@@ -207,6 +209,7 @@ export async function createNeonSign({
   if (existing) throw new ValidationError(`A sign named **${existing.name}** already exists on this server. Delete it first.`);
 
   const plan = buildSignCommands({ signName: name, text, text2, anchor, yaw, colors, random });
+  if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
   const failures = await runZoneCommands({ guildId, connection, commands: plan.commands });
 
   if (failures.length > 0) {

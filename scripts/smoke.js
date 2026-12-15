@@ -5861,6 +5861,9 @@ async function main() {
     try {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
       const off = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI' } });
+      const offSpacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', spacing: 4 } });
+      const offProtect = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', protect: true } });
+      const offNeon = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue' } });
       const removeNoName = await run({ grants: [ACCESS.PLAYER], options: { remove: true } });
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', true, { actorId: ALICE });
       const neon = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue' } });
@@ -5871,8 +5874,19 @@ async function main() {
       const edit = await run({ grants: [ACCESS.PLAYER], options: { edit: true, name: 'HI', text: 'YO' } });
       const toggle = await run({ grants: [ACCESS.PLAYER], options: { players: true } });
       const staffNeon = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red,blue' } });
+      const capDots = await run({ grants: [ACCESS.PLAYER], options: { text: 'WWWWWWWW' } });
+      const badPixel = await run({ grants: [ACCESS.ADMIN], options: { text: 'I', pixel: 'bogus' } });
+      const badName = await run({ grants: [ACCESS.ADMIN], options: { text: 'I', name: '!!!' } });
+      const editNoName = await run({ grants: [ACCESS.ADMIN], options: { edit: true } });
+      const editNoText = await run({ grants: [ACCESS.ADMIN], options: { edit: true, name: 'X' } });
+      const rebuildNoName = await run({ grants: [ACCESS.ADMIN], options: { rebuild: true } });
+      const rebuildMissing = await run({ grants: [ACCESS.ADMIN], options: { rebuild: true, name: 'NOPE' } });
+      const neonBadColor = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red' } });
       const okAll =
         off.includes('Only staff can make signs') &&
+        offSpacing.includes('Player signs use spacing 1-3 m') &&
+        offProtect.includes('Only staff can protect a sign') &&
+        offNeon.includes('Only staff can make neon signs') &&
         removeNoName.includes('Give the sign name') &&
         neon.includes('Only staff can make neon signs') &&
         neonNoText.includes('Only staff can make neon signs') &&
@@ -5881,9 +5895,17 @@ async function main() {
         protect.includes('Only staff can protect a sign') &&
         edit.includes('Only staff can edit saved signs') &&
         toggle.includes('Only staff can change who may make signs') &&
-        staffNeon.includes('not connected');
+        staffNeon.includes('not connected') &&
+        capDots.includes('The limit is 80') &&
+        badPixel.includes('Pick a dot type') &&
+        badName.includes('saved sign needs a name') &&
+        editNoName.includes('Give the sign name') &&
+        editNoText.includes('Give the new sign text') &&
+        rebuildNoName.includes('Give the sign name') &&
+        rebuildMissing.includes('No saved sign named') &&
+        neonBadColor.includes('Give 2 to 5 colours');
       if (!okAll) {
-        throw new Error(JSON.stringify({ off, removeNoName, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon }));
+        throw new Error(JSON.stringify({ off, offSpacing, offProtect, offNeon, removeNoName, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon, capDots, badPixel, badName, editNoName, editNoText, rebuildNoName, rebuildMissing, neonBadColor }));
       }
     } finally {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
@@ -5956,14 +5978,24 @@ async function main() {
       } catch (caught) {
         serviceNeon = caught.message;
       }
-      console.log(JSON.stringify({ otherEntity, ownEntity, otherNeon, missing, cap, serviceNeon }));
+      let serviceNeonDup = '';
+      try {
+        await createNeonSign({
+          guildId: GUILD, connection: null, signName: 'NEON', text: 'A',
+          anchor: { x: 0, y: 0, z: 0 }, colors: 'red,blue', isAdmin: true,
+        });
+      } catch (caught) {
+        serviceNeonDup = caught.message;
+      }
+      console.log(JSON.stringify({ otherEntity, ownEntity, otherNeon, missing, cap, serviceNeon, serviceNeonDup }));
       const okAll =
         otherEntity.includes('only delete your own sign') &&
         ownEntity.includes('not connected') &&
         otherNeon.includes('only delete your own sign') &&
         missing.includes('No saved sign named') &&
         cap.includes('already have 2 saved signs') &&
-        serviceNeon.includes('Only staff can make neon signs');
+        serviceNeon.includes('Only staff can make neon signs') &&
+        serviceNeonDup.includes('already exists');
       process.exit(okAll ? 0 : 1);
     `;
     try {

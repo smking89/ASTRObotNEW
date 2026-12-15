@@ -214,7 +214,7 @@ function withStore(task) {
   return run;
 }
 
-function cleanSignName(value, fallback) {
+export function cleanSignName(value, fallback) {
   const name = String(value ?? fallback ?? '')
     .trim()
     .replace(/\s+/g, '-')
