@@ -76,16 +76,31 @@ The **Kit Builder** panel sets a kit up without a command string:
 
 `/qr url:<link> [promo:<words>] [version:1|2] [send:true] [tags:true]`
 
-- The link becomes a QR code of block characters: two module rows are one text
-  row (`█` both dark, `▀` top only, `▄` bottom only, space both light).
-- Error correction is L. Version 2 is 25×25 and gives 13 text rows. A longer
+- The link becomes a QR code with a one-module light quiet zone. Two module
+  rows are one text row: light modules are visible blocks (`█` both light,
+  `▀` top light, `▄` bottom light) and two dark modules are
+  `<color=#00000000>█</color>`. Every cell has the same width, and the chat
+  shows a light code on the dark game background.
+- Error correction is L. Version 1 is 21×21 and gives 12 text rows of 23
+  columns; version 2 is 25×25 and gives 14 text rows of 27 columns. A longer
   link grows to the smallest version that fits.
-- The rows go out as one `say` command, joined with the two characters `\` and
-  `n`. A live test sent 584 characters and the console answered.
-- `promo` words sit to the right of the middle row. `tags` wraps each row in
-  `<size=10>` and puts `<line-height=70%>` on the first row.
+- The rows go out as one `global.say "…"` command inside
+  `<line-height=55%><mspace=0.52em>` … `</mspace></line-height>`, joined with
+  the two characters `\` and `n`. This matches the command a rival tool sent
+  to the live server.
+- `promo` holds up to 4 lines split by `|`, to the right of the middle rows.
+  The first two lines are gold and bold, the third is `<size=80%>`, and the
+  fourth is `<size=80%>` and bold. Each promo row closes and reopens `<mspace>`.
+- `tags:false` drops the wrapper tags and uses spaces for dark modules.
 - A custom zone message is **not** used: the console cuts `entermessage` at 100
-  characters, and a QR code needs about 585. Tested live on 15 December 2026.
+  characters, and a QR code needs more than that. Tested live on 15 December
+  2026. `zones.customzoneinfo` does keep block characters in a stored message.
+- Live test on Astro 3X (15 December 2026): a version 1 code with 4 promo lines
+  (1,983 characters) ran and came back as one `SERVER` chat message. In the
+  WebRCON chat frame, block, box-drawing and braille characters came back as
+  spaces, the quotes around `global.say "…"` came back inside the message, and
+  a real newline stayed a newline while the two characters `\` + `n` stayed
+  text. No player was online to check the in-game look.
 
 ## Protect box
 

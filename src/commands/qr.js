@@ -20,14 +20,14 @@ export default {
     .addStringOption((option) =>
       option
         .setName('promo')
-        .setDescription('Words to show to the right of the middle rows.')
+        .setDescription('Words to the right of the QR. Use | between up to 4 lines.')
         .setRequired(false)
-        .setMaxLength(60),
+        .setMaxLength(120),
     )
     .addIntegerOption((option) =>
       option
         .setName('version')
-        .setDescription('QR size. Default 2 (25×25). A longer link grows to the smallest code that fits.')
+        .setDescription('QR size. Leave empty to pick the smallest code that fits (21×21 or 25×25).')
         .setRequired(false)
         .addChoices({ name: '21×21 (version 1)', value: 1 }, { name: '25×25 (version 2)', value: 2 }),
     )
@@ -35,7 +35,7 @@ export default {
       option.setName('send').setDescription('Send it now. Default yes.').setRequired(false),
     )
     .addBooleanOption((option) =>
-      option.setName('tags').setDescription('Wrap the rows in <size> and <line-height> tags. Default yes.').setRequired(false),
+      option.setName('tags').setDescription('Use the <line-height> and <mspace> tags and transparent blocks. Default yes.').setRequired(false),
     ),
   access: 'restricted',
   cooldownMs: 10_000,
@@ -64,11 +64,11 @@ export default {
         buildEmbed({
           title: `QR code: ${qr.modules}×${qr.modules} (version ${qr.version})`,
           description: [
-            `\`\`\`\n${qr.plain.join('\n')}\n\`\`\``,
-            `${qr.rows} text rows · error correction L · ${url}`,
+            `\`\`\`\n${qr.preview.join('\n')}\n\`\`\``,
+            `${qr.rows} text rows · ${qr.width} columns · error correction L · ${url}`,
             note,
             'A custom zone message holds only 100 characters, so the code goes to game chat.',
-            tags ? 'Tags are on. If the game prints `<size=…>` as text, run it again with `tags:false`.' : null,
+            tags ? 'Tags are on. If the game prints `<line-height=…>` as text, run it again with `tags:false`.' : null,
           ]
             .filter(Boolean)
             .join('\n'),

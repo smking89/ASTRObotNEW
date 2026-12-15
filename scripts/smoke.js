@@ -88,7 +88,7 @@ import { liveTotals, recordLiveStats } from '../src/services/server-live-service
 import { gradientColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
 import { textToPixels } from '../src/services/zones/font-5x7.js';
 import { buildSignCommands } from '../src/services/zones/neon-signs.js';
-import { buildQrLines, buildQrSayText, matrixToBlockRows } from '../src/services/qr-code.js';
+import { buildQrLines, buildQrSayCommand, buildQrSayText, matrixToBlockRows } from '../src/services/qr-code.js';
 import {
   boothGeometry,
   buildBoothCommands,
@@ -5729,23 +5729,38 @@ async function main() {
   );
   const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });
   ok(
-    'qr code is 25x25 and becomes 13 block rows',
-    qr.modules === 25 && qr.rows === 13 && qr.plain.every((line) => line.length >= 25),
+    'qr code is 25x25 with a quiet zone and becomes 14 block rows',
+    qr.modules === 25 && qr.width === 27 && qr.rows === 14 && qr.plain.every((line) => line.length === 27),
   );
   ok(
-    'qr rows use block characters, carry the promo and the tags',
+    'qr rows use light blocks, transparent dark blocks, the wrapper and the gold promo',
     qr.plain.some((line) => /[█▀▄]/.test(line)) &&
-      qr.plain[6].includes('JOIN') &&
-      qr.lines[0].includes('<line-height=70%>') &&
-      qr.lines[0].includes('<size=10>'),
+      qr.lines[0].startsWith('<line-height=55%><mspace=0.52em>') &&
+      qr.lines.at(-1).endsWith('</mspace></line-height>') &&
+      qr.lines.some((line) => line.includes('<color=#00000000>█</color>')) &&
+      qr.lines[3].includes('</mspace><color=#FFD700><b>JOIN</b></color><mspace=0.52em>'),
   );
   ok(
-    'qr pairs two module rows into one block row',
-    matrixToBlockRows([[true, true, true, false], [true, false, false, false]]).join('') === '█▀▀ ',
+    'qr promo splits into 4 styled lines with the link line small and bold',
+    (() => {
+      const full = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'FREE VIP+|CODE FREE|Scan or visit|yourserver.com' });
+      return (
+        full.lines[3].includes('<color=#FFD700><b>FREE VIP+</b></color>') &&
+        full.lines[4].includes('<color=#FFD700><b>CODE FREE</b></color>') &&
+        full.lines[5].includes('<size=80%>Scan or visit</size>') &&
+        full.lines[6].includes('<size=80%><b>yourserver.com</b></size>')
+      );
+    })(),
+  );
+  ok(
+    'qr pairs two module rows into one block row with light modules visible',
+    matrixToBlockRows([[true, true, false, false], [true, false, false, true]]).join('') === ' ▄█▀',
   );
   ok(
     'qr say text joins rows with the two characters backslash and n',
-    buildQrSayText(['ab', 'cd']) === 'ab\\ncd' && !buildQrSayText(['ab', 'cd']).includes('\n'),
+    buildQrSayText(['ab', 'cd']) === 'ab\\ncd' &&
+      !buildQrSayText(['ab', 'cd']).includes('\n') &&
+      buildQrSayCommand(['ab', 'cd']) === 'global.say "ab\\ncd"',
   );
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);

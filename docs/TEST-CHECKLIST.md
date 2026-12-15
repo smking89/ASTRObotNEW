@@ -120,6 +120,7 @@ The request expires after 5 minutes.
 | [ ] | Cancel an auction | Auction panel → pick a live auction → **Cancel**, type CANCEL | Coins returned to the high bidder, status `cancelled`, second cancel refused | `cancelAuction` |
 | [ ] | Custom zone syntax | `npm run rcon:listen -- --send 'zones.createcustomzone "probe" (500,100,500) 0 Sphere 2 0 0 0 0 0'` | `Successfully created zone`; delete it afterwards | Console docs |
 | [ ] | Neon zone sign | `/sign text:NUKE colors:cyan,magenta` | Dots form the word, colours mix where dots overlap, the reply gives the zone count and size | `src/services/zones/neon-signs.js` |
+| [ ] | QR code in chat | `/qr url:https://discord.gg/… promo:FREE VIP+ \| CODE FREE \| Scan or visit \| yoursite.com` | A QR with the promo lines to the right shows in game chat and a phone scans it | `src/services/qr-code.js` |
 | [ ] | Entity sign preview | `/sign preview:true text:Astro` | The dots show `ASTRO`, the count and the width, and nothing spawns | `src/services/entity-signs.js` |
 | [ ] | Entity sign build | `/sign text:KOBA name:koba` | Four letters go up in front of you, the reply gives the size, and `koba` is saved | `src/commands/sign.js` |
 | [ ] | Sign edit | `/sign edit:true name:koba text:Astro` | New dots go up, old dots go down, the name and Box zone stay | `swapSignDots` |
