@@ -144,12 +144,41 @@ function colorHex(word) {
   return rgbToHex(parseColorList(word, { max: 1, fallback: 'white' })[0]);
 }
 
+/** Values a staff popup text may use, so the count stays current by itself. */
+export function arenaPopupTokens({ arena, players = null } = {}) {
+  const count = (players ?? arena?.queue ?? []).length;
+  return {
+    title: String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase(),
+    state: arena?.status === 'live' ? 'Live' : 'Open',
+    count: String(count),
+    max: String(Number(arena?.maxPlayers) || ARENA_LIMITS.minPlayers),
+    mode: arena?.mode === 'private' ? 'Private' : 'Public',
+    start: arenaPhrases(arena?.phrases).start,
+    toggle: arenaPhrases(arena?.phrases).toggle,
+    leave: arenaPhrases(arena?.phrases).leave,
+  };
+}
+
+/** Staff text with `{title}`, `{count}`, `{state}` and the rest filled in. */
+export function fillArenaPopup({ arena, players = null, text = null }) {
+  const template = String(text ?? arena?.popup ?? '').trim();
+  if (!template) return '';
+  const values = arenaPopupTokens({ arena, players });
+  return template
+    .replace(/\{(title|state|count|max|mode|start|toggle|leave)\}/gi, (match, key) => values[String(key).toLowerCase()] ?? match)
+    .slice(0, 250);
+}
+
 /**
  * The popup with a coloured title, as the live test zone showed. The console
  * keeps the tags in the enter message; `colorPopup: false` sends plain words
  * for a build that prints them as text.
  */
 export function arenaPopupLine({ arena, players = null } = {}) {
+  // A staff text keeps its own words and colours, and its own line breaks.
+  const custom = fillArenaPopup({ arena, players });
+  if (custom) return arena?.colorPopup === false ? custom.replace(/<#[0-9a-fA-F]{6}>/g, '') : custom;
+
   const text = arenaPopupText({ arena, players });
   if (arena?.colorPopup === false) return text;
   const head = String(arena?.name ?? 'ARENA').replace(/_/g, ' ').toUpperCase();
@@ -182,6 +211,17 @@ export function buildArenaStateCommands({ arena }) {
     `zones.editcustomzone "${zoneName}" color ${rgbTuple(rgb)}`,
     `zones.editcustomzone "${zoneName}" entermessage "${escapeQuotes(arenaPopupLine({ arena }))}"`,
   ];
+}
+
+/** Saves a staff popup text (tokens filled later) and writes it now. */
+export async function setArenaPopup({ guildId, connection, name, text }) {
+  const clean = String(text ?? '').replace(/\s+$/g, '').slice(0, 250);
+  const arena = await writeArena(guildId, name, (row) => {
+    row.popup = clean || null;
+  });
+  if (!arena) throw new ValidationError(`There is no arena named **${name}**.`);
+  await refreshArenaPopup({ guildId, connection, arena });
+  return arena;
 }
 
 /** Rewrites the popup with or without colour tags, and keeps the choice. */

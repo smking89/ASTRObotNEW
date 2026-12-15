@@ -131,6 +131,7 @@ import {
   arenaChatAction,
   arenaPopupLine,
   arenaPopupText,
+  fillArenaPopup,
   arenaZoneName,
   buildArenaStateCommands,
   buildArenaZoneCommands,
@@ -5481,6 +5482,28 @@ async function main() {
         commands.some((command) => command.includes('color (255,255,255)')) &&
         state.some((command) => command.includes('color (255,0,0)')) &&
         state.some((command) => command.includes('<#ff0000>TARGETS<#ffffff> | LIVE 0/4'))
+      );
+    })(),
+  );
+
+  ok(
+    'a staff popup text fills its tokens and keeps its lines',
+    (() => {
+      const arena = {
+        name: 'how_arenas_work',
+        status: 'live',
+        mode: 'private',
+        maxPlayers: 4,
+        queue: ['A'],
+        phrases: { start: 'move out', toggle: 'be careful', leave: 'retreat' },
+        popup: 'HOW ARENAS WORK\\nZone: {count}/{max} {state} {mode}\\n{start} = start',
+      };
+      const text = arenaPopupLine({ arena });
+      return (
+        text === 'HOW ARENAS WORK\\nZone: 1/4 Live Private\\nmove out = start' &&
+        fillArenaPopup({ arena, text: '{title}' }) === 'HOW ARENAS WORK' &&
+        arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>' } }) === '<#ff3366>HOW ARENAS WORK<#ffffff>' &&
+        arenaPopupLine({ arena: { ...arena, popup: '<#ff3366>HOW ARENAS WORK<#ffffff>', colorPopup: false } }) === 'HOW ARENAS WORK'
       );
     })(),
   );
