@@ -88,6 +88,7 @@ import { liveTotals, recordLiveStats } from '../src/services/server-live-service
 import { gradientColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
 import { textToPixels } from '../src/services/zones/font-5x7.js';
 import { buildSignCommands } from '../src/services/zones/neon-signs.js';
+import { buildQrLines, buildQrSayText, matrixToBlockRows } from '../src/services/qr-code.js';
 import {
   boothGeometry,
   buildBoothCommands,
@@ -5480,7 +5481,7 @@ async function main() {
         commands.some((command) => command.includes('entermessage "TARGETS | OPEN 0/4')) &&
         commands.some((command) => command.includes('leavemessage "You left targets."')) &&
         commands.some((command) => command.includes('color (255,255,255)')) &&
-        state.some((command) => command.includes('color (255,0,0)')) &&
+        state.some((command) => command.includes('color (255,0,100)')) &&
         state.some((command) => command.includes('<#ff0000>TARGETS<#ffffff> | LIVE 0/4'))
       );
     })(),
@@ -5725,6 +5726,26 @@ async function main() {
     'neon sign needs 2 to 5 colours',
     (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'cyan' }); return false; } catch { return true; } })() &&
       (() => { try { buildSignCommands({ signName: 'x', text: 'A', anchor: { x: 0, y: 0, z: 0 }, colors: 'red,green,blue,cyan,magenta,white' }); return false; } catch { return true; } })(),
+  );
+  const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });
+  ok(
+    'qr code is 25x25 and becomes 13 block rows',
+    qr.modules === 25 && qr.rows === 13 && qr.plain.every((line) => line.length >= 25),
+  );
+  ok(
+    'qr rows use block characters, carry the promo and the tags',
+    qr.plain.some((line) => /[█▀▄]/.test(line)) &&
+      qr.plain[6].includes('JOIN') &&
+      qr.lines[0].includes('<line-height=70%>') &&
+      qr.lines[0].includes('<size=10>'),
+  );
+  ok(
+    'qr pairs two module rows into one block row',
+    matrixToBlockRows([[true, true, true, false], [true, false, false, false]]).join('') === '█▀▀ ',
+  );
+  ok(
+    'qr say text joins rows with the two characters backslash and n',
+    buildQrSayText(['ab', 'cd']) === 'ab\\ncd' && !buildQrSayText(['ab', 'cd']).includes('\n'),
   );
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);

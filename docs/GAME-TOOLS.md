@@ -72,6 +72,21 @@ The **Kit Builder** panel sets a kit up without a command string:
   Manager can show an old or masked tile until it is reopened, so check
   `kit list` on the console after a rename.
 
+## QR codes in game chat
+
+`/qr url:<link> [promo:<words>] [version:1|2] [send:true] [tags:true]`
+
+- The link becomes a QR code of block characters: two module rows are one text
+  row (`█` both dark, `▀` top only, `▄` bottom only, space both light).
+- Error correction is L. Version 2 is 25×25 and gives 13 text rows. A longer
+  link grows to the smallest version that fits.
+- The rows go out as one `say` command, joined with the two characters `\` and
+  `n`. A live test sent 584 characters and the console answered.
+- `promo` words sit to the right of the middle row. `tags` wraps each row in
+  `<size=10>` and puts `<line-height=70%>` on the first row.
+- A custom zone message is **not** used: the console cuts `entermessage` at 100
+  characters, and a QR code needs about 585. Tested live on 15 December 2026.
+
 ## Protect box
 
 `/protect name:<name> [width:3-200] [depth:3-200] [height:3-200]`

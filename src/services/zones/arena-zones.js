@@ -38,7 +38,7 @@ const store = createJsonStore({
 });
 
 export const ARENA_STATUS = Object.freeze(['open', 'live']);
-export const ARENA_COLORS = Object.freeze({ open: 'white', live: 'red' });
+export const ARENA_COLORS = Object.freeze({ open: 'white', live: '#ff0064' });
 /** Title colour in the popup line: the chat line takes `<#rrggbb>` tags. */
 export const ARENA_HEADER_COLORS = Object.freeze({ open: 'white', live: 'red' });
 export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16 });
@@ -497,6 +497,9 @@ export async function toggleArenaMode({ guildId, connection, arena }) {
 export async function leaveArena({ guildId, connection, arena, gamertag }) {
   const next = await writeArena(guildId, arena.name, (row) => {
     row.queue = (row.queue ?? []).filter((nameIn) => !same(nameIn, gamertag));
+    // Retreat resets the arena: the dome goes back to joinable and the popup
+    // shows OPEN again.
+    row.status = 'open';
   });
   if (connection?.connected) {
     const command = buildTeleportCommand({ gamertag, x: arena.x, y: arena.y + 1, z: arena.z });
