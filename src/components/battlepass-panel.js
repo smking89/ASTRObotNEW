@@ -28,9 +28,10 @@ export default {
       const productId = String(premium.tip4servProductId ?? '').trim();
 
       if (!checkoutUrl && !productId) {
-        throw new ValidationError(
-          'Premium purchases are not configured yet. Staff can set a checkout URL or Tip4Serv product in /config → Battle Pass.',
-        );
+        return ctx.reply({
+          embeds: [buildEmbed({ description: 'Premium is not available on this server yet.', color: COLORS.warning })],
+          flags: MessageFlags.Ephemeral,
+        });
       }
 
       const description = [

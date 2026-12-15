@@ -244,7 +244,8 @@ const CHAT_PATTERNS = [
 // These are announcements, not player chat, so they are tagged separately.
 const ANNOUNCEMENT_PATTERN = /^(?:SERVER|BROADCAST|SYSTEM|ADMIN)\s*:\s*(?<message>.+)$/i;
 
-const PVE_PATTERN = /\b(cargo ship|supply drop|patrol helicopter|chinook|bradley|apc|airstrike|meteor|easter egg)\b/i;
+const PVE_PATTERN = /\b(cargo ship|supply drop|patrol helicopter|bradley apc|chinook|bradley|apc|airstrike|meteor|easter egg)\b/i;
+const PVE_VERB_PATTERN = /\b(?:spawn(?:s|ed|ing)?|inbound|approaching|incoming|landed|destroyed)\b/i;
 // Player notes can arrive as `[NOTE] Name: text`, `Name wrote a note: text`
 // or a similar console shape. Keep the player and the text for the note feed.
 const NOTE_PATTERNS = [
@@ -378,7 +379,9 @@ export function parseLine(rawLine, context = {}) {
     }
   }
 
-  if (PVE_PATTERN.test(line) && /\b(spawn|inbound|approaching|incoming|landed|destroyed)\b/i.test(line)) {
+  // Event spawns use the past tense (`Cargo Ship spawned`). Admin and moderator
+  // console lines can also contain `spawned`, so the prefix stays an admin line.
+  if (PVE_PATTERN.test(line) && PVE_VERB_PATTERN.test(line) && !/^(?:ADMIN|OWNER|MOD)\b/i.test(line)) {
     return { kind: 'pve', subject: PVE_PATTERN.exec(line)[0], raw: line, at: Date.now(), ...context };
   }
 

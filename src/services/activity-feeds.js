@@ -8,6 +8,14 @@ const log = createLogger('activity-feeds');
 
 const normalizeName = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** Keeps player text from turning into Discord headings, lists or formatting. */
+function escapeDiscordMarkdown(value) {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/([*_~`|[\]])/g, '\\$1')
+    .replace(/^(\s*)(#{1,6}|[-+]|>)(\s)/gm, '$1\\$2$3');
+}
+
 function listChannels(collection) {
   if (!collection) return [];
   if (Array.isArray(collection)) return collection;
@@ -177,11 +185,12 @@ export async function postPlayerNote({ client, guildId, playerName = null, messa
     names: ['note-feed'],
   });
   if (!channel) return false;
-  const player = String(playerName ?? '').trim() || 'A player';
+  const player = escapeDiscordMarkdown(String(playerName ?? '').replace(/\s+/g, ' ').trim() || 'A player');
+  const body = escapeDiscordMarkdown(text);
   const embed = buildEmbed({
     title: 'Player note',
     color: COLORS.info,
-    description: truncate(`**${player}** wrote in a note:\n\n${text}`, 3900),
+    description: truncate(`**${player}** wrote in a note:\n\n${body}`, 3900),
     fields: serverLabel ? [{ name: 'Server', value: truncate(serverLabel, 1024), inline: true }] : [],
     footer: 'Note feed',
   });

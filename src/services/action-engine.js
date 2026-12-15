@@ -897,6 +897,7 @@ export async function executeDialARide({
   startCooldown({ guildId, userId: targetUserId, key: cooldownKey, ms: cooldownMs, now });
 
   const grantText = grants.length > 0 ? ` + ${grants.map((grant) => `${grant.shortname} ×${grant.quantity}`).join(', ')}` : '';
+  const failureText = grantFailures.length > 0 ? ` Some extras failed: ${grantFailures.join('; ')}.` : '';
   return {
     ok: true,
     vehicle: vehicle.id,
@@ -906,7 +907,7 @@ export async function executeDialARide({
     spawnCommand,
     grantCommands,
     grantFailures,
-    message: `🚗 **${vehicle.name}** spawned south of you (${round(spawnPosition.x)}, ${round(spawnPosition.y)}, ${round(spawnPosition.z)})${grantText}.`,
+    message: `🚗 **${vehicle.name}** spawned south of you (${round(spawnPosition.x)}, ${round(spawnPosition.y)}, ${round(spawnPosition.z)})${grantText}.${failureText}`,
   };
 }
 

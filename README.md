@@ -131,7 +131,8 @@ at a fixed ~20px, so a tightly cropped square logo reads much better than a wide
 
 The same builder normalises text everywhere: slash commands such as `/link` become inline code and
 known `#channel-name` references become clickable channel mentions. The channel lookup is installed
-on client ready from the channel cache; unknown names are left exactly as typed.
+on client ready from the channel cache and only searches the active guild, so a duplicate name never
+links to another server's channel. Unknown names are left exactly as typed.
 
 Discord only accepts http(s) URLs for footer icons, so a local file path cannot be used. To brand
 the bot, either upload the logo as the application icon in the Developer Portal, or host it and set
@@ -328,7 +329,8 @@ through the same component permission pass.
   the webhook should treat as premium. `/battle-pass` then links buyers straight to checkout; they
   enter their Discord ID and the signed webhook sets `battle_pass.premium` automatically. Premium
   costs no coins by default — the legacy coin path only appears when **Allow coin purchase** is
-  explicitly enabled with a coin price.
+  explicitly enabled with a coin price. Until a checkout URL or Tip4Serv product is set,
+  `/battle-pass` marks premium as unavailable and hides the buy button.
 
 `/rules` (staff) posts the configured rules embed: bold rules text, `{support}` resolved to the
 configured **Rules support channel** (falling back to the ticket channel), the embed timestamp, and

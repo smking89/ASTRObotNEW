@@ -187,6 +187,7 @@ import {
 } from '../src/services/zones/arena-zones.js';
 import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
 import { buildEmbed, setEmbedChannelLookup } from '../src/ui/embeds.js';
+import { runWithIcons } from '../src/ui/icons.js';
 import {
   blackjackView,
   defuseView,
@@ -1918,6 +1919,28 @@ async function main() {
   const join = parseLine('Bob joined the server', { guildId: GUILD });
   ok('parser detects joins', join?.kind === 'join' && join.player.name === 'Bob');
   ok(
+    'parser classifies event spawns as PvE and keeps admin spawns admin',
+    (() => {
+      const spawns = [
+        ['Cargo Ship spawned', 'Cargo Ship'],
+        ['Patrol Helicopter spawned', 'Patrol Helicopter'],
+        ['Bradley APC spawned', 'Bradley APC'],
+        ['Supply Drop spawned at (120, 35, -440)', 'Supply Drop'],
+        ['Meteor spawned', 'Meteor'],
+        ['Chinook inbound', 'Chinook'],
+        ['Cargo Ship spawning', 'Cargo Ship'],
+      ];
+      return (
+        spawns.every(([line, subject]) => {
+          const event = parseLine(line, { guildId: GUILD });
+          return event?.kind === 'pve' && event.subject === subject;
+        }) &&
+        parseLine('ADMIN spawned cargo ship', { guildId: GUILD })?.kind === 'admin' &&
+        parseLine('server spawned bear[2480363] at (1,2,3)', { guildId: GUILD })?.kind === 'admin'
+      );
+    })(),
+  );
+  ok(
     'parser keeps player names and note text from console note lines',
     (() => {
       const wrote = parseLine('Alice wrote a note: Meet at Outpost', { guildId: GUILD });
@@ -1956,25 +1979,78 @@ async function main() {
       spawned: 2,
       amount: 2,
       position: { x: 1, y: 2, z: 3 },
-      source: 'Spawn command',
+      source: 'Repeating spawn',
+      repeatName: 'bear-loop',
+      repeatMinutes: 30,
       serverLabel: 'Astro 3X',
     });
     await postAdminAction({ client, guildId: GUILD, raw: 'ADMIN spawned helicopter', serverLabel: 'Astro 3X' });
     await postPlayerNote({ client, guildId: GUILD, playerName: 'Alice', message: 'Meet at Outpost', serverLabel: 'Astro 3X' });
+    await postPlayerNote({
+      client,
+      guildId: GUILD,
+      playerName: '**Alice**\n@everyone',
+      message: '**bold** <@123>\n# Heading',
+      serverLabel: 'Astro 3X',
+    });
     const adminJson = JSON.stringify(adminSent);
     const noteJson = JSON.stringify(noteSent);
+    const safeNote = noteSent[1]?.embeds?.[0]?.data?.description ?? '';
     if (
       adminSent.length !== 2 ||
       !adminJson.includes('Admin spawn') ||
       !adminJson.includes('Admin Bob') ||
       !adminJson.includes('2 × Bear') ||
+      !adminJson.includes('Repeating spawn') ||
+      !adminJson.includes('bear-loop') ||
+      !adminJson.includes('every 30 min') ||
       !adminJson.includes('Admin action') ||
-      noteSent.length !== 1 ||
+      noteSent.length !== 2 ||
       !noteJson.includes('Player note') ||
       !noteJson.includes('Alice') ||
-      !noteJson.includes('Meet at Outpost')
+      !noteJson.includes('Meet at Outpost') ||
+      !safeNote.includes('**\\*\\*Alice\\*\\* @everyone** wrote in a note:') ||
+      !safeNote.includes('\\*\\*bold\\*\\* <@123>') ||
+      !safeNote.includes('\\# Heading') ||
+      noteSent[1]?.allowedMentions?.parse?.length !== 0
     ) {
-      throw new Error(`admin=${adminJson.slice(0, 300)} note=${noteJson.slice(0, 300)}`);
+      throw new Error(`admin=${adminJson.slice(0, 300)} note=${noteJson.slice(0, 500)}`);
+    }
+  });
+  await okAsync('event spawns reach the configured PvE telemetry feed', async () => {
+    const guildId = `${GUILD}pve`;
+    ensureGuild({ id: guildId, name: 'PvE Feed Smoke' });
+    patchGuildSetting(guildId, 'telemetry.pveEvents', true);
+    patchGuildSetting(guildId, 'channels.telemetry', 'pve-telemetry-smoke');
+    const sent = [];
+    const channel = {
+      id: 'pve-telemetry-smoke',
+      name: 'telemetry',
+      isTextBased: () => true,
+      send: async (payload) => {
+        sent.push(payload);
+        return { id: 'pve-message' };
+      },
+    };
+    const guild = {
+      id: guildId,
+      channels: { cache: new Map([[channel.id, channel]]), fetch: async () => channel },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      channels: { fetch: async () => channel },
+    };
+    const router = new TelemetryRouter({ client, rconManager: {} });
+    const event = parseLine('Cargo Ship spawned', { guildId, serverId: 'pve-smoke' });
+    await router.handle({ guildId, serverId: 'pve-smoke', label: 'Astro 3X' }, event);
+    const embed = sent[0]?.embeds?.[0]?.data;
+    if (
+      event?.kind !== 'pve' ||
+      sent.length !== 1 ||
+      embed?.title !== 'PvE event' ||
+      !String(embed?.description ?? '').includes('Cargo Ship')
+    ) {
+      throw new Error(JSON.stringify({ event, sent: sent.map((item) => item.embeds?.[0]?.data) }));
     }
   });
 
@@ -4775,20 +4851,35 @@ async function main() {
   patchGuildSetting(GUILD, 'battlePass.premium.enableCoinPurchase', false, { actorId: ALICE });
 
   const bpHandler = registry.components.get('bp');
+  const unconfiguredPayload = await registry.panels.get('battle-pass').render({ ctx: makeCtx(), params: {} });
+  const unconfiguredButtons = unconfiguredPayload.components.flatMap((actionRow) => actionRow.components);
+  const unconfiguredData = unconfiguredPayload.embeds[0]?.data;
+  const unconfiguredPremiumField = unconfiguredData?.fields?.find((field) => field.name === 'Premium');
+  ok(
+    'battle pass hides the premium buy button until checkout is configured',
+    !JSON.stringify(unconfiguredData).includes('$4.99') &&
+      unconfiguredPremiumField?.value === 'Unavailable' &&
+      String(unconfiguredData?.description ?? '').includes('Premium track is not available on this server yet.') &&
+      !unconfiguredButtons.some(
+        (component) =>
+          /premium/i.test(String(component.data?.label ?? '')) ||
+          /premium/i.test(String(component.data?.url ?? '')) ||
+          /premium/i.test(String(component.data?.custom_id ?? '')),
+      ),
+    JSON.stringify({ embed: unconfiguredPayload.embeds[0]?.data, buttons: unconfiguredButtons.map((component) => component.data) }),
+  );
   const premiumBlockedCtx = makeCtx();
   premiumBlockedCtx.userId = BOB;
   premiumBlockedCtx.isComponent = true;
   premiumBlockedCtx.args = ['premium'];
-  let premiumBlocked = null;
-  try {
-    await bpHandler.execute(premiumBlockedCtx);
-  } catch (error) {
-    premiumBlocked = error.message;
-  }
+  const premiumBlockedReplies = [];
+  premiumBlockedCtx.reply = async (payload) => premiumBlockedReplies.push(payload);
+  await bpHandler.execute(premiumBlockedCtx);
+  const premiumBlocked = String(premiumBlockedReplies[0]?.embeds?.[0]?.data?.description ?? '');
   ok(
     'premium needs a real-money store link and cannot be unlocked with coins',
-    Boolean(premiumBlocked?.includes('not configured')) && !(getProgress(GUILD, BOB)?.premium ?? 0),
-    premiumBlocked,
+    premiumBlocked.includes('not available') && !(getProgress(GUILD, BOB)?.premium ?? 0),
+    JSON.stringify(premiumBlockedReplies),
   );
 
   patchGuildSetting(GUILD, 'battlePass.premium.checkoutUrl', 'https://example.com/store/premium', { actorId: ALICE });
@@ -4899,6 +4990,17 @@ async function main() {
       formatted.data.fields[0].name === 'Next `/shop`' &&
       formatted.data.fields[0].value === 'Open <#900000000000000002> or `/battle-pass`.',
     JSON.stringify({ description: formatted.data.description, fields: formatted.data.fields }),
+  );
+  setEmbedChannelLookup(({ guildId } = {}) =>
+    guildId === 'guild-b' ? new Map([['bot-updates', '900000000000000010']]) : new Map(),
+  );
+  const unknownInGuild = runWithIcons('guild-a', () => buildEmbed({ description: 'Post in #bot-updates.' }));
+  const knownInGuild = runWithIcons('guild-b', () => buildEmbed({ description: 'Post in #bot-updates.' }));
+  ok(
+    'channel links stay in the active guild and unresolved names stay plain',
+    unknownInGuild.data.description === 'Post in #bot-updates.' &&
+      knownInGuild.data.description === 'Post in <#900000000000000010>.',
+    JSON.stringify({ unknown: unknownInGuild.data.description, known: knownInGuild.data.description }),
   );
   setEmbedChannelLookup(null);
 
@@ -7063,6 +7165,10 @@ async function main() {
 
   const rconBatch = splitRconCommands('say hello; server.save\n/quit\n\n');
     ok(
+    'event spawns are listed in the test checklist',
+    fs.readFileSync(pathJoin(process.cwd(), 'docs/TEST-CHECKLIST.md'), 'utf8').includes('Event spawns'),
+  );
+  ok(
     'a dead PvE channel falls back to the main killfeed',
     (() => {
       const channels = { killfeed: 'main', pveFeed: 'pve' };
@@ -7574,6 +7680,67 @@ async function main() {
       COMMAND_HIGHLIGHTS.some((entry) => entry.name === name),
     ),
     JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),
+  );
+
+  const commandsMember = {
+    id: ALICE,
+    displayName: 'Alice',
+    user: { id: ALICE, username: 'alice' },
+    roles: { cache: new Map() },
+    permissions: { has: () => true },
+  };
+  const allTierGrants = new Set(['player', 'team', 'staff', 'admin', 'restricted', 'developer', 'official']);
+  const commandsReplies = [];
+  const commandsCtx = makeCtx();
+  commandsCtx.member = commandsMember;
+  commandsCtx.grants = allTierGrants;
+  commandsCtx.reply = async (payload) => commandsReplies.push(payload);
+  await registry.commands.get('commands').execute(commandsCtx);
+  const commandsMenu = commandsReplies[0]?.components
+    ?.flatMap((actionRow) => actionRow.toJSON?.().components ?? actionRow.components ?? [])
+    .find((component) => component.custom_id?.startsWith('ab:commands:'));
+  ok(
+    'commands panel has All, Player, Staff, Admin and Restricted filter options',
+    JSON.stringify((commandsMenu?.options ?? []).map((option) => option.value)) ===
+      JSON.stringify(['all', 'player', 'staff', 'admin', 'restricted']),
+    JSON.stringify(commandsMenu),
+  );
+  const compactFields = commandsReplies[0]?.embeds?.[0]?.data?.fields ?? [];
+  const developerText = compactFields
+    .filter((field) => /^Developer(?: \(\d+\/\d+\))?$/.test(field.name))
+    .map((field) => field.value)
+    .join('\n');
+  const wordCount = (text, word) => (text.match(new RegExp(`\\b${word}\\b`, 'g')) ?? []).length;
+  ok(
+    '/dev lists repeated subcommands only once',
+    wordCount(developerText, 'list') === 1 &&
+      wordCount(developerText, 'revoke') === 1 &&
+      wordCount(developerText, 'grant') === 1,
+    developerText,
+  );
+
+  const filteredCommands = [];
+  const commandsSelectCtx = makeCtx();
+  commandsSelectCtx.member = commandsMember;
+  commandsSelectCtx.grants = allTierGrants;
+  commandsSelectCtx.isComponent = true;
+  commandsSelectCtx.args = ['filter', ALICE];
+  commandsSelectCtx.values = ['admin'];
+  commandsSelectCtx.update = async (payload) => filteredCommands.push(payload);
+  await registry.components.get('commands').execute(commandsSelectCtx);
+  const adminPayload = filteredCommands[0];
+  const adminFields = adminPayload?.embeds?.[0]?.data?.fields ?? [];
+  const adminText = adminFields.map((field) => field.value).join('\n');
+  const expectedAdminCommands = [...registry.commands.values()]
+    .filter((command) => command.access === 'admin')
+    .map((command) => `/${command.name}`);
+  ok(
+    'Admin filter shows every admin command without truncation',
+    adminFields.some((field) => field.name.startsWith('Admin')) &&
+      expectedAdminCommands.every((name) => adminText.includes(name)) &&
+      adminFields.every((field) => field.value.length <= 1024) &&
+      payloadLimitIssues(adminPayload).length === 0,
+    JSON.stringify({ fields: adminPayload?.embeds?.[0]?.data?.fields?.length, issues: payloadLimitIssues(adminPayload) }),
   );
 
   // --- analytics --------------------------------------------------------

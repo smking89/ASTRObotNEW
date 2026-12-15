@@ -54,6 +54,11 @@ export function runWithIcons(guildId, work) {
   return guildScope.run(String(guildId), work);
 }
 
+/** Guild id for the current render or interaction, when one is in scope. */
+export function currentGuildId() {
+  return guildScope.getStore() ?? null;
+}
+
 /** Emoji ids uploaded for a guild, or null when the guild has none. */
 export function iconIds(guildId = guildScope.getStore()) {
   if (!guildId) return null;

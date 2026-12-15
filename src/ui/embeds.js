@@ -2,7 +2,7 @@ import { EmbedBuilder } from 'discord.js';
 import { COLORS, DISCORD_LIMITS } from '../config/constants.js';
 import { brandFooter, getBrandColor, getBrandFooterIconUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
-import { applyIcons } from './icons.js';
+import { applyIcons, currentGuildId } from './icons.js';
 import { encodeFooterNote } from './embed-markers.js';
 import { embedCharacterCount } from './limits.js';
 
@@ -40,7 +40,9 @@ export function formatEmbedText(text) {
   // A broken or unavailable channel cache must never stop an embed being sent.
   let channels = null;
   try {
-    channels = channelLookup?.() ?? null;
+    // Pass the active guild so a duplicate channel name never links to another
+    // server's channel. Unknown names stay as typed instead of becoming #unknown.
+    channels = channelLookup?.({ guildId: currentGuildId() }) ?? null;
   } catch {
     channels = null;
   }

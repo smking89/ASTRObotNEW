@@ -27,17 +27,31 @@ export default {
     const coinPurchase = Boolean(premium.enableCoinPurchase) && coinPrice > 0;
     const currency = settings.economy.currency;
 
+    const description =
+      params.notice ??
+      `Earn XP in game and through casino play to unlock tiers. ${settings.battlePass.tiers} tiers per season.${
+        !pass.premium && !purchaseConfigured && !coinPurchase
+          ? '\n\nPremium track is not available on this server yet.'
+          : ''
+      }`;
+
     const embed = buildEmbed({
       title: '🎖️ Battle Pass',
       color: pass.premium ? COLORS.gold : COLORS.brand,
-      description: params.notice ?? `Earn XP in game and through casino play to unlock tiers. ${settings.battlePass.tiers} tiers per season.`,
+      description,
       fields: [
         { name: 'Tier', value: `${formatNumber(tier)} / ${formatNumber(settings.battlePass.tiers)}`, inline: true },
         { name: 'Track', value: pass.premium ? '⭐ Premium' : 'Free', inline: true },
         { name: 'XP', value: `${formatNumber(pass.xp % xpPerTier)} / ${formatNumber(xpPerTier)}`, inline: true },
         {
           name: 'Premium',
-          value: pass.premium ? '⭐ Active' : priceLabel ? `${priceLabel} · real money` : 'Not configured',
+          value: pass.premium
+            ? '⭐ Active'
+            : purchaseConfigured
+              ? priceLabel
+                ? `${priceLabel} · real money`
+                : 'Available'
+              : 'Unavailable',
           inline: true,
         },
         { name: 'Progress', value: progressBar(pass.xp % xpPerTier, xpPerTier) },
@@ -53,11 +67,11 @@ export default {
         ? 'Premium track active — every tier pays its premium reward.'
         : purchaseConfigured
           ? `Premium ${priceLabel || 'sold for real money'} · your wallet ${formatNumber(account.wallet)} ${currency}`
-          : 'Premium purchase is not configured yet — staff can add a checkout URL in /config → Battle Pass.',
+          : 'Premium track is not available on this server yet.',
     });
 
-    // Premium is a real-money product: the panel links straight to the owner's
-    // store page (or explains the Tip4Serv product when no link is set).
+    // Premium is a real-money product. Show no buy button until the owner sets a
+    // checkout URL or Tip4Serv product, so the panel never leads to a dead end.
     const premiumControls = [];
     if (pass.premium) {
       premiumControls.push(button({ id: customId('bp', 'premium'), label: 'Premium active', emoji: '⭐', disabled: true }));
@@ -65,7 +79,7 @@ export default {
       premiumControls.push(
         linkButton({ label: priceLabel ? `Buy premium · ${priceLabel}` : 'Buy premium', url: checkoutUrl, emoji: '⭐' }),
       );
-    } else {
+    } else if (premiumProductId) {
       premiumControls.push(button({ id: customId('bp', 'premium'), label: 'How to buy premium', emoji: '⭐' }));
     }
     if (!pass.premium && coinPurchase) {

@@ -36,10 +36,29 @@ export function createClient() {
     // 256px keeps the footer mark crisp on high-DPI clients and gives any
     // larger brand surface (portal, docs) a usable avatar URL too.
     setBrandLogoUrl(ready.user.displayAvatarURL({ extension: 'png', size: 256 }));
-    setEmbedChannelLookup(() => {
+    setEmbedChannelLookup(({ guildId } = {}) => {
       const channels = new Map();
-      for (const channel of ready.channels.cache.values()) {
-        if (channel?.name) channels.set(channel.name.toLowerCase(), channel.id);
+      if (guildId) {
+        const guild = ready.guilds.cache.get(String(guildId));
+        for (const channel of guild?.channels?.cache?.values() ?? []) {
+          if (channel?.name) channels.set(channel.name.toLowerCase(), channel.id);
+        }
+        return channels;
+      }
+      // Outside a guild scope, only link names that are unique across every
+      // guild. A repeated name could point at a channel the server cannot see.
+      const seen = new Map();
+      for (const guild of ready.guilds.cache.values()) {
+        for (const channel of guild.channels?.cache?.values() ?? []) {
+          if (!channel?.name) continue;
+          const key = channel.name.toLowerCase();
+          const current = seen.get(key);
+          if (!current) seen.set(key, { id: channel.id, unique: true });
+          else if (String(current.id) !== String(channel.id)) current.unique = false;
+        }
+      }
+      for (const [key, value] of seen) {
+        if (value.unique) channels.set(key, value.id);
       }
       return channels;
     });
