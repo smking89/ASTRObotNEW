@@ -30,6 +30,7 @@ import { relayNoteToGameChat } from '../note-chat-service.js';
 import { flagCombatFromDamage, flagCombatFromKill } from '../combat-service.js';
 import { handleUnifiedChat } from '../action-engine.js';
 import { handleEventChat, handleEventKill } from '../custom-event-service.js';
+import { handleRaidAlertChat } from '../raid-alert-service.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -556,6 +557,20 @@ export class TelemetryRouter {
         if (result?.action && !result.error) log.debug(`Event ${result.action} from chat for ${event.player?.name}.`);
       })
       .catch((error) => log.warn('Event chat trigger failed', error));
+
+    // Panic Button: a linked player's Quick Chat phrase pings their team role
+    // with grid coordinates. Other chat returns null.
+    await handleRaidAlertChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      client: this.client,
+      connection: this.rconManager.connectionFor(event.guildId),
+    })
+      .then((result) => {
+        if (result?.alerted) log.info(`Panic Button from ${event.player?.name}: grid ${result.grid}.`);
+      })
+      .catch((error) => log.warn('Panic Button chat trigger failed', error));
 
     // Unified in-game triggers: TP Home, team teleport, team summon and the
     // two-step Dial-A-Ride Quick Chat flow. Ordinary chat returns null.

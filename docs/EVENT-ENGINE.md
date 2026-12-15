@@ -93,20 +93,70 @@ Equivalent JSON:
 }
 ```
 
-Nested aliases `messages`, `triggers`, `schedule` and `emotes` are accepted too.
+Nested aliases `messages`, `triggers`, `schedule` and `emotes` are accepted too. Both camelCase and snake_case keys work, for example `interval_minutes` or `min_server_players`. A nested edit only changes the fields it names.
+
+Use `/event-config event:<event> config:<text>` to import YAML or JSON text live. The text can be one event block like the examples above, a direct map of settings, or several event blocks at once. No restart is needed.
 
 ### Trigger modes
 
-- `repeatMinutes > 0`: recurring event; auto-starts again after that many minutes.
-- `minPlayers > 0`: auto-starts only when at least that many players are online; re-arms after `playerCooldownMinutes` (or once the event ends).
-- Both: the interval and the player threshold must both be met.
-- Both `0`: manual start from `/events` only.
+The old `repeatMinutes`, `minPlayers` and `maxPlayers` keys still work and stay in sync with these scheduler keys:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `interval_minutes` (`intervalMinutes`) | `0` | Cooldown between completed runs, in minutes. `0` = off. |
+| `min_server_players` (`minServerPlayers`) | `0` | Minimum online players to trigger. `0` = off. |
+| `trigger_mode` (`triggerMode`) | `AND` | `AND`: interval elapsed AND enough players. `OR`: interval elapsed OR enough players. |
+| `surge_cooldown_minutes` (`surgeCooldownMinutes`) | `15` | Guard for `OR` player-surge starts. |
+| `allow_concurrent` (`allowConcurrent`) | `false` | Allows a non-major event beside another non-major event. Major arena events never overlap. |
+| `requires_lobby` (`requiresLobby`) | `true` for Gun Game and Bridge Building | Opens Stage 1 `LOBBY_OPEN` before the match. `false` starts at once. |
+| `lobby_duration_seconds` (`lobbyDurationSeconds`) | `120` | Lobby sign-up window, 5–3600 seconds. |
+| `min_participants` (`minParticipants`) | `2` | Minimum lobby sign-ups to start the match. |
+| `max_participants` (`maxParticipants`) | `0` | Maximum sign-ups, `0` = unlimited. A full lobby starts early. |
+| `cancel_retry_minutes` (`cancelRetryMinutes`) | `15` | Short retry cooldown after a low-player lobby cancels. |
+
+Both `interval_minutes` and `min_server_players` set to `0` means manual start only.
+
+## 4. 60-second Event Scheduler and condition gate
+
+`src/services/event-scheduler.js` runs `EventScheduler` every 60 seconds from `src/services/jobs.js`.
+
+Each tick:
+
+1. Runs active event maintenance and lobby timers.
+2. Reads each enabled event config.
+3. Checks the event lock and `allow_concurrent` rule. `isMajorEventActive` covers `lobby_open`, `requires_lobby` events and major event types. A major arena event cannot overlap another event.
+4. Queries the live player count through RCON `playerlist` (with the cached online set as fallback).
+5. Evaluates `evaluateTriggerGate()`:
+   - `AND`: `minutes_since_last_run >= interval_minutes` AND `online_player_count >= min_server_players`.
+   - `OR`: interval elapsed OR player count reached. Player-surge starts wait for `surge_cooldown_minutes`.
+6. Starts a lobby (`requires_lobby: true`) or starts at once (`requires_lobby: false`).
+
+The scheduler writes `lastAutoRunAt` (last run timestamp) and `lastRunCooldownMinutes` only when the event starts, opens a lobby, activates, or cancels. A skipped tick never changes the timestamp, so an overdue event with too few players starts as soon as enough players log on.
+
+## 5. Two-stage Lobby Manager
+
+`src/services/event-lobby-service.js` owns `LobbyManager`: `IDLE -> LOBBY_OPEN -> ACTIVE -> COOLDOWN`.
+
+- **Stage 1 `LOBBY_OPEN`**: `openLobby()` stores a `custom_events` row with status `lobby_open`. It moves existing sign-ups into the lobby roster, broadcasts join instructions with RCON `global.say`, and posts a Discord card with a **Join Event** button and a live counter, for example `2/16 Joined — Min 4 Required`.
+- **Joins**: Quick Chat phrase (`Let's go!` by default) parsed from RCON chat logs, the Discord **Join Event** button, reactions, or `/events`. A join needs a linked account and cannot add the same player twice. All RCON messages go through the 200ms queue.
+- **Early start**: if `max_participants > 0` and the roster reaches max, the lobby closes early and the match starts.
+- **Timer expiry with enough players**: status changes to `running`, the roster locks, the old lobby card closes, `is_major_event_active` is active, and the normal event start callback runs kits, teleports, arenas and timers.
+- **Timer expiry with too few players**: status changes to `cancelled`, the lobby broadcasts `[Event Name] cancelled — not enough players joined (X/Y)` in global chat and Discord, clears participants, releases locks and sets `lastAutoRunAt` with `lastRunCooldownMinutes = cancel_retry_minutes`.
+- **Admin stop**: the Events panel Stop button cancels an open lobby instead of ending it.
+
+## 6. Live admin `/event-config` command
+
+`src/commands/event-config.js` (admin access) changes one event live without a restart. Options: `event` (required), `interval_minutes`, `min_server_players`, `trigger_mode` (`AND`/`OR`), `lobby_duration_seconds`, `min_participants`, `max_participants`, `surge_cooldown_minutes`, `cancel_retry_minutes`, `requires_lobby`, `allow_concurrent`, `enabled`. Every change is saved in `custom_event_configs.options`; the next 60-second tick reads it.
+
+## 7. Role gate denial message
+
+`role-gate-service.js` now passes the real role-gate text as the `PermissionError.userMessage` too. A denied player sees the required role mentions and an action: `Ask an admin to give you one of these roles, or update Feature roles in /config.` Staff and admin tiers still bypass the gate. The `/link` Steam and Quick Chat flows also tell staff to run `/link-roles` if the bot cannot add the Linked or platform role.
 
 ### Allowed spawn shortnames
 
 `testridablehorse`, `bear`, `boar`, `chicken`, `simpleshark`, `stag`, `wolf`, `minicopter.entity`, `scraptransporthelicopter`, `rhib`, `rowboat`, `bradleyapc`, `patrolhelicopter`, `cargoshiptest` (and `cargoshipdynamic2` for the verified cargo ship), `codelockedhackablecrate`, `supply_drop`, `stone-ore`, `metal-ore`, `sulfur-ore`.
 
-## 4. Event types
+## 8. Event types
 
 | Type | What it does |
 | --- | --- |
@@ -122,6 +172,6 @@ Nested aliases `messages`, `triggers`, `schedule` and `emotes` are accepted too.
 | `fallout_nuke` | Countdown alerts and crates/supply drops for a timed fallout event. |
 | `booth` | Existing colour booth game. |
 
-## 5. Zones
+## 9. Zones
 
 `/events-config` → **Create Rust zone** saves the event area as a real `kill_zones` record (Sphere per Node House or event center) with mode `pvp`, so it appears in `/zone list`. It also sends native Rust `zones.createcustomzone` Sphere commands (gold color, area and chat message on) through the 200ms RCON queue when the server is connected. Failed in-game zone commands are counted in the panel notice.

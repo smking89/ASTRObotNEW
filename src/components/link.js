@@ -65,7 +65,8 @@ export default {
         roleLine = 'The **Linked** and **Steam** roles are applied on this server.';
       }
     } catch {
-      roleLine = 'The account is linked. Ask staff to fix my role permissions for the Steam role.';
+      roleLine =
+        'The account is linked. Staff can run `/link-roles` to fix the bot role permissions for the Steam role. Put the bot role above the Linked and Steam roles.';
     }
 
     return ctx.edit({

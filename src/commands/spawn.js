@@ -6,6 +6,15 @@ import { runtime } from '../core/runtime.js';
 import { findSpawnEntity, searchSpawnEntities, SPAWN_CATEGORIES } from '../config/entities.js';
 import { button, customId, row } from '../ui/components.js';
 import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint, spawnEntityAtStaff } from '../services/spawn-points.js';
+import { positionForUser } from '../services/player-pose.js';
+import {
+  NODE_SHAPES,
+  createPendingNodeOneOff,
+  getNodeZone,
+  listNodeZones,
+  spawnNodeZone,
+} from '../services/node-spawner-service.js';
+import { nodeTypeSelect } from '../components/nodezone.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -30,12 +39,54 @@ export default {
         .setMaxValue(1440),
     )
     .addBooleanOption((option) => option.setName('remove').setDescription('Remove a saved spawn point by name.').setRequired(false))
-    .addBooleanOption((option) => option.setName('list').setDescription('List saved spawn points.').setRequired(false)),
+    .addBooleanOption((option) => option.setName('list').setDescription('List saved spawn points.').setRequired(false))
+    .addStringOption((option) =>
+      option.setName('node_zone').setDescription('Force-spawn a saved node zone now. Start typing to search.').setRequired(false).setAutocomplete(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('shape')
+        .setDescription('One-off node spawn shape at your position')
+        .setRequired(false)
+        .addChoices(
+          { name: 'SINGLE', value: 'SINGLE' },
+          { name: 'RADIUS', value: 'RADIUS' },
+          { name: 'RING', value: 'RING' },
+          { name: 'GRID', value: 'GRID' },
+          { name: 'LINE', value: 'LINE' },
+          { name: 'WALL', value: 'WALL' },
+          { name: 'CYLINDER', value: 'CYLINDER' },
+          { name: 'DOME', value: 'DOME' },
+        ),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('size')
+        .setDescription('One-off node spawn size preset')
+        .setRequired(false)
+        .addChoices(
+          { name: 'SMALL', value: 'SMALL' },
+          { name: 'MEDIUM', value: 'MEDIUM' },
+          { name: 'LARGE', value: 'LARGE' },
+        ),
+    ),
   access: 'restricted',
   cooldownMs: 3000,
   /** Shows the entity list while the admin types. */
   async autocomplete(ctx) {
     const focused = ctx.interaction.options.getFocused(true);
+    if (focused.name === 'node_zone') {
+      const needle = String(focused.value ?? '').trim().toLowerCase();
+      const rows = listNodeZones(ctx.guildId)
+        .filter((zone) => !needle || zone.name.toLowerCase().includes(needle))
+        .slice(0, 25)
+        .map((zone) => ({
+          name: `${zone.name} · ${zone.shape}/${zone.size}`.slice(0, 100),
+          value: zone.name.slice(0, 100),
+        }));
+      await ctx.interaction.respond(rows);
+      return;
+    }
     if (focused.name !== 'entity') {
       await ctx.interaction.respond([]);
       return;
@@ -54,6 +105,57 @@ export default {
     const every = ctx.option('every');
     const wantsRemove = Boolean(ctx.option('remove'));
     const wantsList = Boolean(ctx.option('list'));
+    const nodeZoneName = String(ctx.option('node_zone') ?? '').trim();
+    const nodeShapeRaw = String(ctx.option('shape') ?? '').toUpperCase();
+    const nodeSizeRaw = String(ctx.option('size') ?? '').toUpperCase();
+
+    if (nodeZoneName) {
+      const zone = getNodeZone(ctx.guildId, nodeZoneName);
+      if (!zone) throw new ValidationError('That node zone does not exist.');
+      const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      const result = await spawnNodeZone({ guildId: ctx.guildId, zone, connection });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: 'Node zone spawned',
+            color: result.spawned === result.total ? COLORS.success : COLORS.warning,
+            description: `**${zone.name}** · ${zone.shape} / ${zone.size} · **${result.spawned}/${result.total}** node(s) spawned at (${Math.round(zone.anchor.x)}, ${Math.round(zone.anchor.y)}, ${Math.round(zone.anchor.z)}).\nNext scheduled spawn: <t:${Math.floor(Number(result.nextSpawnAt) / 1000)}:R>.`,
+            footer: 'Commands sent through the 200ms RCON queue',
+          }),
+        ],
+      });
+      return;
+    }
+
+    if (nodeShapeRaw || nodeSizeRaw) {
+      if (!nodeShapeRaw || !nodeSizeRaw) {
+        throw new ValidationError('Give both `shape` and `size` for a one-off node spawn.');
+      }
+      if (!NODE_SHAPES.includes(nodeShapeRaw)) throw new ValidationError('Pick a valid node shape.');
+      const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection });
+      const token = createPendingNodeOneOff({
+        guildId: ctx.guildId,
+        shape: nodeShapeRaw,
+        size: nodeSizeRaw,
+        anchor: pose.position,
+        userId: ctx.userId,
+      });
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: 'One-off node spawn',
+            color: COLORS.brand,
+            description: `**${nodeShapeRaw}** / **${nodeSizeRaw}** at (${Math.round(pose.position.x)}, ${Math.round(pose.position.y)}, ${Math.round(pose.position.z)}).\nPick 1 to 3 node types below to spawn now.`,
+            footer: 'Commands sent through the 200ms RCON queue',
+          }),
+        ],
+        components: [row(nodeTypeSelect(customId('nodezone', 'oneshot', token), [], 'Pick 1 to 3 node types'))],
+      });
+      return;
+    }
 
     // Bare `/spawn` opens a picker, so staff never have to type an entity id.
     if (!entity && !wantsList && !wantsRemove && !name && !every) {

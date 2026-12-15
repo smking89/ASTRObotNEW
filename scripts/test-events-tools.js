@@ -14,10 +14,13 @@ import {
   eventDef,
   finishBridgeEvent,
   finishCustomEvent,
+  getCustomEvent,
   getCustomEventConfig,
+  customEventParticipants,
   handleEventChat,
   handleEventKill,
   joinCustomEvent,
+  joinEventPlayer,
   leaveCustomEvent,
   listEventSignups,
   saveCustomEventConfig,
@@ -25,6 +28,17 @@ import {
   startCustomEvent,
   tickCustomEvents,
 } from '../src/services/custom-event-service.js';
+import { EventScheduler, evaluateTriggerGate } from '../src/services/event-scheduler.js';
+import { importEventConfigText } from '../src/services/event-config-import.js';
+import {
+  LobbyManager,
+  cancelEventLobby,
+  lobbyStateFor,
+  openEventLobby,
+  startConfiguredEvent,
+} from '../src/services/event-lobby-service.js';
+import { assertFeatureRole, roleGateError } from '../src/services/role-gate-service.js';
+import { PermissionError, userMessageFor } from '../src/core/errors.js';
 import { CommandScheduler, RCON_COMMAND_DELAY_MS } from '../src/services/rcon/client.js';
 import { parseLine, parseQuickChatTrigger, weaponMatchesTier } from '../src/services/rcon/parser.js';
 import { balances } from '../src/services/economy-service.js';
@@ -385,18 +399,107 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     const again = createEventZone({ guildId: ENGINE_GUILD, type: 'node_houses', createdBy: ALICE });
     if (again.zones.length !== 0 || again.commands.length !== 0) throw new Error('event zones were duplicated');
 
-    // Nested YAML/JSON aliases normalize to flat fields, and a later flat edit wins.
+    // Nested YAML/JSON aliases normalize to flat fields, preserve unrelated
+    // settings, and a later flat edit wins.
     const YAML_GUILD = '920000000000000107';
     ensureGuild({ id: YAML_GUILD, name: 'Event YAML Smoke' });
-    saveCustomEventConfig(YAML_GUILD, 'node_houses', { options: { messages: { join: 'NestedJoin {player}' }, triggers: { minPlayers: 3 } } });
+    saveCustomEventConfig(YAML_GUILD, 'node_houses', {
+      options: { leaveMessage: 'KeepLeave {player}', messages: { join: 'NestedJoin {player}' }, triggers: { minPlayers: 3 } },
+    });
     const nested = getCustomEventConfig(YAML_GUILD, 'node_houses');
     if (nested.options.joinMessage !== 'NestedJoin {player}' || nested.options.minPlayers !== 3) {
       throw new Error('nested event option aliases did not normalize');
+    }
+    if (nested.options.leaveMessage !== 'KeepLeave {player}') {
+      throw new Error('nested alias erased an unrelated saved message');
+    }
+    saveCustomEventConfig(YAML_GUILD, 'node_houses', { options: { messages: { start: 'NestedStart {event}' } } });
+    const partialNested = getCustomEventConfig(YAML_GUILD, 'node_houses');
+    if (partialNested.options.startMessage !== 'NestedStart {event}' || partialNested.options.joinMessage !== 'NestedJoin {player}') {
+      throw new Error('partial nested alias replaced unrelated nested fields');
     }
     saveCustomEventConfig(YAML_GUILD, 'node_houses', { options: { joinMessage: 'FlatJoin {player}' } });
     const flattened = getCustomEventConfig(YAML_GUILD, 'node_houses');
     if (flattened.options.joinMessage !== 'FlatJoin {player}' || flattened.options.messages !== undefined) {
       throw new Error('flat event edit was overridden by a stale nested alias');
+    }
+
+    // Documented snake_case keys must override inherited defaults and save all fields.
+    saveCustomEventConfig(YAML_GUILD, 'node_houses', {
+      options: {
+        interval_minutes: 25,
+        min_server_players: 2,
+        trigger_mode: 'OR',
+        surge_cooldown_minutes: 9,
+        allow_concurrent: true,
+        requires_lobby: true,
+        lobby_duration_seconds: 90,
+        min_participants: 3,
+        max_participants: 6,
+        cancel_retry_minutes: 12,
+        player_cooldown_minutes: 30,
+        open_rf_frequency: 4321,
+        node_count: 7,
+        ore_ratio: { stone: 60, metal: 30, sulfur: 10 },
+        messages: { join: 'SnakeJoin {player}' },
+      },
+    });
+    const snake = getCustomEventConfig(YAML_GUILD, 'node_houses').options;
+    if (
+      snake.intervalMinutes !== 25 ||
+      snake.minServerPlayers !== 2 ||
+      snake.triggerMode !== 'OR' ||
+      snake.surgeCooldownMinutes !== 9 ||
+      snake.allowConcurrent !== true ||
+      snake.requiresLobby !== true ||
+      snake.lobbyDurationSeconds !== 90 ||
+      snake.minParticipants !== 3 ||
+      snake.maxParticipants !== 6 ||
+      snake.cancelRetryMinutes !== 12 ||
+      snake.playerCooldownMinutes !== 30 ||
+      snake.openRfFrequency !== 4321 ||
+      snake.nodeCount !== 7 ||
+      snake.oreRatio.stone !== 60 ||
+      snake.joinMessage !== 'SnakeJoin {player}' ||
+      snake.repeatMinutes !== 25 ||
+      snake.minPlayers !== 2 ||
+      snake.maxPlayers !== 6
+    ) {
+      throw new Error(`snake_case event options were not normalized: ${JSON.stringify(snake)}`);
+    }
+
+    // Real YAML import: event block with document-style top-level option keys.
+    const yamlText = [
+      'node_houses:',
+      '  enabled: true',
+      '  prize: 75',
+      '  duration_minutes: 12',
+      '  repeat_minutes: 45',
+      '  quick_chat_join: "Let\'s go!"',
+      '  houses:',
+      '    - { x: 100.0, y: 20.0, z: -200.0 }',
+      '    - { x: 140.0, y: 20.0, z: -200.0 }',
+      '  ore_ratio: { stone: 60, metal: 30, sulfur: 10 }',
+      '  node_count: 5',
+      '  open_rf_frequency: 1234',
+    ].join('\n');
+    const yamlImport = importEventConfigText({ guildId: YAML_GUILD, type: 'node_houses', text: yamlText });
+    const yamlConfig = getCustomEventConfig(YAML_GUILD, 'node_houses');
+    if (
+      yamlImport.count !== 1 ||
+      !yamlConfig.enabled ||
+      yamlConfig.prize !== 75 ||
+      yamlConfig.durationMinutes !== 12 ||
+      yamlConfig.options.intervalMinutes !== 45 ||
+      yamlConfig.options.quickChatJoin !== "Let's go!" ||
+      yamlConfig.options.houses.length !== 2 ||
+      yamlConfig.options.houses[0].x !== 100 ||
+      yamlConfig.options.oreRatio.metal !== 30 ||
+      yamlConfig.options.nodeCount !== 5 ||
+      yamlConfig.options.openRfFrequency !== 1234 ||
+      yamlConfig.options.joinMessage !== 'SnakeJoin {player}'
+    ) {
+      throw new Error(`YAML import did not save correctly: ${JSON.stringify(yamlConfig)}`);
     }
 
     // Gun Game: starter loadout, kill-log ladder advance and final kill payout.
@@ -489,18 +592,434 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     if (activeCustomEvent(ENGINE_GUILD)?.participants.length !== 0) throw new Error('Quick Chat leave did not remove participant');
     await finishCustomEvent({ guildId: ENGINE_GUILD, actorId: ALICE, connection: fake });
 
-    // Auto-start by player threshold and interval.
+    // Auto-start by player threshold and interval through the 60-second scheduler.
+    const engineScheduler = new EventScheduler({ client: null, rconManager: manager });
     saveCustomEventConfig(ENGINE_GUILD, 'node_pyramid', {
-      options: { repeatMinutes: 5, minPlayers: 2, lastAutoRunAt: 0 },
+      options: { intervalMinutes: 5, minServerPlayers: 2, triggerMode: 'AND', lastAutoRunAt: 0 },
     });
-    await tickCustomEvents({ now: Date.now(), rconManager: manager, onlineCount: 1, client: null });
+    await engineScheduler.tick({ now: Date.now(), rconManager: manager, onlineCount: 1, client: null, tickMaintenance: async () => 0 });
     if (activeCustomEvent(ENGINE_GUILD)) throw new Error('event started below the player threshold');
-    await tickCustomEvents({ now: Date.now(), rconManager: manager, onlineCount: 2, client: null });
+    await engineScheduler.tick({ now: Date.now(), rconManager: manager, onlineCount: 2, client: null, tickMaintenance: async () => 0 });
     if (activeCustomEvent(ENGINE_GUILD)?.event_type !== 'node_pyramid') throw new Error('auto event did not start at the threshold');
     await finishCustomEvent({ guildId: ENGINE_GUILD, actorId: ALICE, connection: fake });
   });
 
-  ok('custom event panel and commands are registered', Boolean(registry.commands.get('events')) && Boolean(registry.panels.get('events')) && !registry.commands.get('the-booth'));
+  await okAsync('60-second scheduler gate, two-stage lobby, /event-config command and role gate denial work', async () => {
+    const SCHED_GUILD = '920000000000000108';
+    ensureGuild({ id: SCHED_GUILD, name: 'Scheduler Lobby Smoke' });
+    upsertLink({ guildId: SCHED_GUILD, userId: ALICE, platform: 'xbox', gamertag: 'EventGunAlice' });
+    upsertLink({ guildId: SCHED_GUILD, userId: BOB, platform: 'xbox', gamertag: 'EventGunBob' });
+    upsertLink({ guildId: SCHED_GUILD, userId: CAROL, platform: 'xbox', gamertag: 'EventChatCarol' });
+
+    const said = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        said.push(command);
+        if (command === 'playerlist') return JSON.stringify([{ displayname: 'EventGunAlice' }, { displayname: 'EventGunBob' }]);
+        return 'Command executed';
+      },
+    };
+    const manager = {
+      connectionFor: () => fake,
+      onlinePlayers: () => ['EventGunAlice', 'EventGunBob'],
+    };
+    const sent = [];
+    const channel = {
+      isTextBased: () => true,
+      send: async (payload) => {
+        sent.push(payload);
+        return { id: `eventmsg_${sent.length}`, react: async () => null };
+      },
+      messages: {
+        fetch: async () => ({ edit: async (payload) => sent.push({ ...payload, edited: true }) }),
+      },
+    };
+    const client = { channels: { fetch: async () => channel } };
+    const embedText = (payload) => {
+      const embed = payload?.embeds?.[0];
+      return embed?.data?.description ?? embed?.description ?? '';
+    };
+    const componentsJson = (payload) =>
+      JSON.stringify(payload?.components ?? [], (key, value) => (typeof value?.toJSON === 'function' ? value.toJSON() : value));
+
+    const base = 1_800_000_000_000;
+    saveCustomEventConfig(SCHED_GUILD, 'gun_game', {
+      enabled: true,
+      prize: 100,
+      durationMinutes: 10,
+      channelId: '1582454259285237760',
+      center: { x: 50, y: 10, z: 50 },
+      options: {
+        requiresLobby: true,
+        lobbyDurationSeconds: 120,
+        minParticipants: 2,
+        maxParticipants: 3,
+        cancelRetryMinutes: 15,
+        intervalMinutes: 60,
+        minServerPlayers: 2,
+        triggerMode: 'AND',
+        surgeCooldownMinutes: 15,
+        lastAutoRunAt: 0,
+        quickChatJoin: "Let's go!",
+        gunLadder: ['rock', 'rifle.ak'],
+      },
+    });
+    saveCustomEventConfig(SCHED_GUILD, 'node_pyramid', {
+      enabled: true,
+      prize: 50,
+      durationMinutes: 10,
+      channelId: '1582454259285237760',
+      center: { x: 10, y: 20, z: 30 },
+      options: { requiresLobby: false, intervalMinutes: 0, minServerPlayers: 0, triggerMode: 'AND', lastAutoRunAt: 0 },
+    });
+
+    // Interval-only AND events still fire with zero players online.
+    const intervalOnly = evaluateTriggerGate({
+      options: { intervalMinutes: 60, minServerPlayers: 0, triggerMode: 'AND', lastAutoRunAt: base - 61 * 60_000 },
+      onlineCount: 0,
+      now: base,
+    });
+    if (!intervalOnly.due || intervalOnly.reason !== 'interval') {
+      throw new Error(`interval-only AND gate did not fire: ${JSON.stringify(intervalOnly)}`);
+    }
+
+    // AND: needs both interval and player count; skip leaves last_run_timestamp untouched.
+    let gunConfig = getCustomEventConfig(SCHED_GUILD, 'gun_game');
+    const skippedAt = base - 10 * 60_000;
+    saveCustomEventConfig(SCHED_GUILD, 'gun_game', { options: { lastAutoRunAt: skippedAt } });
+    const scheduler = new EventScheduler({ client, rconManager: manager, now: () => base });
+    await scheduler.tick({ client, rconManager: manager, now: base, onlineCount: 3, tickMaintenance: async () => 0 });
+    if (activeCustomEvent(SCHED_GUILD)) throw new Error('AND fired before the interval elapsed');
+    if (getCustomEventConfig(SCHED_GUILD, 'gun_game').options.lastAutoRunAt !== skippedAt) {
+      throw new Error('last_run_timestamp changed while the trigger was skipped');
+    }
+    saveCustomEventConfig(SCHED_GUILD, 'gun_game', { options: { lastAutoRunAt: base - 61 * 60_000 } });
+    await scheduler.tick({ client, rconManager: manager, now: base, onlineCount: 1, tickMaintenance: async () => 0 });
+    if (activeCustomEvent(SCHED_GUILD)) throw new Error('AND fired below min_server_players');
+    if (getCustomEventConfig(SCHED_GUILD, 'gun_game').options.lastAutoRunAt !== base - 61 * 60_000) {
+      throw new Error('last_run_timestamp changed while waiting for players');
+    }
+    await scheduler.tick({ client, rconManager: manager, now: base, onlineCount: 3, tickMaintenance: async () => 0 });
+    const lobby = activeCustomEvent(SCHED_GUILD);
+    if (lobby?.status !== 'lobby_open' || lobby.event_type !== 'gun_game') {
+      throw new Error(`AND did not open a lobby: ${JSON.stringify(lobby?.status)}`);
+    }
+    if (getCustomEventConfig(SCHED_GUILD, 'gun_game').options.lastAutoRunAt !== base) {
+      throw new Error('last_run_timestamp did not update when the lobby opened');
+    }
+    if (!said.some((command) => command.startsWith('global.say ') && command.includes('Gun Game lobby is open'))) {
+      throw new Error('lobby open message was not sent to global chat');
+    }
+    if (!sent.some((payload) => embedText(payload).includes('0/3 Joined — Min 2 Required'))) {
+      throw new Error('lobby Discord card missing live counter');
+    }
+    if (!sent.some((payload) => componentsJson(payload).includes('Join Event'))) {
+      throw new Error('lobby Discord card missing Join Event button');
+    }
+    if (lobbyStateFor(SCHED_GUILD, base) !== 'LOBBY_OPEN') throw new Error('lobby state is not LOBBY_OPEN');
+
+    // Quick Chat join, duplicate guard and unlinked guard.
+    const quickJoin = await handleEventChat({
+      guildId: SCHED_GUILD,
+      gamertag: 'EventGunAlice',
+      message: "Let's go!",
+      client,
+      connection: fake,
+    });
+    if (!quickJoin?.joined || !quickJoin.lobby) throw new Error(`Quick Chat lobby join failed: ${JSON.stringify(quickJoin)}`);
+    const duplicate = await handleEventChat({
+      guildId: SCHED_GUILD,
+      gamertag: 'EventGunAlice',
+      message: "Let's go!",
+      client,
+      connection: fake,
+    });
+    if (!duplicate?.alreadyJoined || activeCustomEvent(SCHED_GUILD)?.participants.length !== 1) {
+      throw new Error('duplicate Quick Chat join was not blocked');
+    }
+    const unlinked = await handleEventChat({
+      guildId: SCHED_GUILD,
+      gamertag: 'StrangerNotLinked',
+      message: "Let's go!",
+      client,
+      connection: fake,
+    });
+    if (unlinked?.ignored !== 'no-link' || activeCustomEvent(SCHED_GUILD)?.participants.length !== 1) {
+      throw new Error('unlinked Quick Chat join was not ignored');
+    }
+
+    // Discord button join from the card path.
+    const bobJoin = await joinEventPlayer({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      userId: BOB,
+      client,
+      connection: fake,
+      source: 'discord',
+      now: base + 1000,
+    });
+    if (!bobJoin.lobby || bobJoin.started || activeCustomEvent(SCHED_GUILD)?.participants.length !== 2) {
+      throw new Error(`Discord lobby join failed: ${JSON.stringify(bobJoin)}`);
+    }
+    if (!sent.some((payload) => embedText(payload).includes('2/3 Joined — Min 2 Required'))) {
+      throw new Error('lobby card counter did not update after joins');
+    }
+
+    // Timer expiry with enough players -> ACTIVE.
+    const lobbyManager = new LobbyManager({ client, rconManager: manager, now: () => base + 121_000 });
+    const timerTransitions = await lobbyManager.tick({ now: base + 121_000, client, connection: fake, rconManager: manager });
+    if (timerTransitions[0]?.outcome !== 'started') throw new Error('lobby timer did not start the event');
+    const active = activeCustomEvent(SCHED_GUILD);
+    if (active?.status !== 'running' || active.event_type !== 'gun_game' || active.participants.length !== 2) {
+      throw new Error(`lobby activation did not lock the roster: ${JSON.stringify(active?.status)}`);
+    }
+    const closedLobby = getCustomEvent(lobby.id);
+    if (closedLobby.status !== 'ended' || closedLobby.state?.lobbyOutcome !== 'started') {
+      throw new Error('lobby row did not record the started outcome');
+    }
+    if (lobbyStateFor(SCHED_GUILD, base + 121_000) !== 'ACTIVE') throw new Error('lobby state is not ACTIVE');
+    if (getCustomEventConfig(SCHED_GUILD, 'gun_game').options.lastAutoRunAt !== base + 121_000) {
+      throw new Error('last_run_timestamp did not update on activation');
+    }
+    await finishCustomEvent({ guildId: SCHED_GUILD, actorId: ALICE, connection: fake, client, now: base + 122_000 });
+
+    // Timer expiry below min_participants -> CANCELLED + cancel_retry_minutes.
+    saveCustomEventConfig(SCHED_GUILD, 'gun_game', {
+      options: { minParticipants: 3, maxParticipants: 4, lobbyDurationSeconds: 30, cancelRetryMinutes: 15, lastAutoRunAt: 0 },
+    });
+    const cancelledOpen = await openEventLobby({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      actorId: ALICE,
+      client,
+      connection: fake,
+      now: base + 200_000,
+    });
+    await joinEventPlayer({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      userId: ALICE,
+      client,
+      connection: fake,
+      source: 'discord',
+      now: base + 200_500,
+    });
+    const cancelTransitions = await lobbyManager.tick({ now: base + 230_001, client, connection: fake, rconManager: manager });
+    const cancelled = cancelTransitions.find((entry) => entry.outcome === 'cancelled');
+    if (!cancelled || cancelled.count !== 1 || cancelled.min !== 3) {
+      throw new Error(`low-player lobby did not cancel: ${JSON.stringify(cancelTransitions)}`);
+    }
+    if (activeCustomEvent(SCHED_GUILD)) throw new Error('cancelled lobby left an active event');
+    if (customEventParticipants(cancelledOpen.event.id).length !== 0) throw new Error('cancelled lobby did not clear participants');
+    if (!said.some((command) => command.includes('Gun Game cancelled — not enough players joined (1/3)'))) {
+      throw new Error('cancellation message was not broadcast to global chat');
+    }
+    if (!sent.some((payload) => embedText(payload).includes('cancelled — not enough players joined (1/3)'))) {
+      throw new Error('cancellation message was not sent to Discord');
+    }
+    const cancelledConfig = getCustomEventConfig(SCHED_GUILD, 'gun_game');
+    if (cancelledConfig.options.lastAutoRunAt !== base + 230_001 || cancelledConfig.options.lastRunCooldownMinutes !== 15) {
+      throw new Error(`cancel retry timestamp is wrong: ${JSON.stringify(cancelledConfig.options)}`);
+    }
+    if (getCustomEvent(cancelledOpen.event.id).status !== 'cancelled') throw new Error('lobby row is not cancelled');
+    if (lobbyStateFor(SCHED_GUILD, base + 230_001) === 'IDLE') throw new Error('lobby state skipped COOLDOWN');
+
+    // The cancelled lobby retries after cancel_retry_minutes (15), not interval_minutes (60).
+    const retryNow = base + 230_001;
+    const retryScheduler = new EventScheduler({ client, rconManager: manager, now: () => retryNow });
+    await retryScheduler.tick({
+      client,
+      rconManager: manager,
+      now: retryNow + 10 * 60_000,
+      onlineCount: 3,
+      tickMaintenance: async () => 0,
+    });
+    if (activeCustomEvent(SCHED_GUILD)) throw new Error('cancelled lobby retried before cancel_retry_minutes');
+    await retryScheduler.tick({
+      client,
+      rconManager: manager,
+      now: retryNow + 16 * 60_000,
+      onlineCount: 3,
+      tickMaintenance: async () => 0,
+    });
+    if (activeCustomEvent(SCHED_GUILD)?.status !== 'lobby_open') {
+      throw new Error('cancelled lobby did not retry after cancel_retry_minutes');
+    }
+    await cancelEventLobby({
+      guildId: SCHED_GUILD,
+      actorId: ALICE,
+      client,
+      connection: fake,
+      now: retryNow + 17 * 60_000,
+      reason: 'test_cleanup',
+    });
+
+    // Early start when max_participants is reached.
+    saveCustomEventConfig(SCHED_GUILD, 'gun_game', {
+      options: { minParticipants: 2, maxParticipants: 2, lobbyDurationSeconds: 60, lastAutoRunAt: 0 },
+    });
+    const earlyOpen = await openEventLobby({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      actorId: ALICE,
+      client,
+      connection: fake,
+      now: base + 300_000,
+    });
+    await joinEventPlayer({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      userId: ALICE,
+      client,
+      connection: fake,
+      source: 'discord',
+      now: base + 300_100,
+    });
+    const earlyJoin = await joinEventPlayer({
+      guildId: SCHED_GUILD,
+      type: 'gun_game',
+      userId: BOB,
+      client,
+      connection: fake,
+      source: 'discord',
+      now: base + 300_200,
+    });
+    if (!earlyJoin.started || activeCustomEvent(SCHED_GUILD)?.status !== 'running') {
+      throw new Error(`max_participants did not start the lobby early: ${JSON.stringify(earlyJoin)}`);
+    }
+    if (getCustomEvent(earlyOpen.event.id).state?.lobbyActivationReason !== 'max_participants') {
+      throw new Error('early start reason was not recorded');
+    }
+    await finishCustomEvent({ guildId: SCHED_GUILD, actorId: ALICE, connection: fake, client, now: base + 300_500 });
+
+    // OR mode: player surge fires after surge_cooldown, then interval fires with 0 players.
+    const orTime = base + 400_000;
+    saveCustomEventConfig(SCHED_GUILD, 'node_pyramid', {
+      options: {
+        requiresLobby: false,
+        intervalMinutes: 60,
+        minServerPlayers: 2,
+        triggerMode: 'OR',
+        surgeCooldownMinutes: 15,
+        lastAutoRunAt: orTime - 20 * 60_000,
+      },
+    });
+    const orScheduler = new EventScheduler({ client, rconManager: manager, now: () => orTime });
+    await orScheduler.tick({ client, rconManager: manager, now: orTime, onlineCount: 3, tickMaintenance: async () => 0 });
+    if (activeCustomEvent(SCHED_GUILD)?.event_type !== 'node_pyramid') {
+      throw new Error('OR mode did not fire on the player surge');
+    }
+    await finishCustomEvent({ guildId: SCHED_GUILD, actorId: ALICE, connection: fake, client, now: orTime + 1000 });
+    saveCustomEventConfig(SCHED_GUILD, 'node_pyramid', {
+      options: { lastAutoRunAt: orTime - 5 * 60_000 },
+    });
+    await orScheduler.tick({ client, rconManager: manager, now: orTime, onlineCount: 5, tickMaintenance: async () => 0 });
+    if (activeCustomEvent(SCHED_GUILD)) throw new Error('OR mode ignored the surge cooldown guard');
+    saveCustomEventConfig(SCHED_GUILD, 'node_pyramid', {
+      options: { lastAutoRunAt: orTime - 61 * 60_000 },
+    });
+    await orScheduler.tick({ client, rconManager: manager, now: orTime, onlineCount: 0, tickMaintenance: async () => 0 });
+    if (activeCustomEvent(SCHED_GUILD)?.event_type !== 'node_pyramid') {
+      throw new Error('OR mode did not fire when the interval elapsed');
+    }
+    await finishCustomEvent({ guildId: SCHED_GUILD, actorId: ALICE, connection: fake, client, now: orTime + 2000 });
+
+    // Admin /event-config live update command.
+    const eventConfigCommand = registry.commands.get('event-config');
+    if (!eventConfigCommand) throw new Error('/event-config command is not registered');
+    saveCustomEventConfig(SCHED_GUILD, 'node_pyramid', { enabled: false });
+    const values = {
+      event: 'node_pyramid',
+      enabled: true,
+      interval_minutes: 15,
+      min_server_players: 4,
+      trigger_mode: 'OR',
+      lobby_duration_seconds: 90,
+      min_participants: 3,
+      max_participants: 8,
+      surge_cooldown_minutes: 10,
+      cancel_retry_minutes: 20,
+    };
+    let replyPayload = null;
+    await eventConfigCommand.execute({
+      guildId: SCHED_GUILD,
+      userId: ALICE,
+      option: (name) => values[name],
+      reply: async (payload) => {
+        replyPayload = payload;
+      },
+    });
+    const liveConfig = getCustomEventConfig(SCHED_GUILD, 'node_pyramid');
+    const live = liveConfig.options;
+    if (
+      liveConfig.enabled !== true ||
+      live.intervalMinutes !== 15 ||
+      live.minServerPlayers !== 4 ||
+      live.triggerMode !== 'OR' ||
+      live.lobbyDurationSeconds !== 90 ||
+      live.minParticipants !== 3 ||
+      live.maxParticipants !== 8 ||
+      live.surgeCooldownMinutes !== 10 ||
+      live.cancelRetryMinutes !== 20
+    ) {
+      throw new Error(`/event-config did not save live settings: ${JSON.stringify(live)}`);
+    }
+    if (!replyPayload || !JSON.stringify(replyPayload.embeds?.[0]?.data ?? replyPayload.embeds?.[0]).includes('No restart is needed')) {
+      throw new Error('/event-config reply missing saved summary');
+    }
+    let importReply = null;
+    await eventConfigCommand.execute({
+      guildId: SCHED_GUILD,
+      userId: ALICE,
+      option: (name) =>
+        name === 'event'
+          ? 'node_pyramid'
+          : name === 'config'
+            ? 'node_pyramid:\n  enabled: true\n  prize: 90\n  interval_minutes: 33\n  min_server_players: 2\n'
+            : null,
+      reply: async (payload) => {
+        importReply = payload;
+      },
+    });
+    const importedConfig = getCustomEventConfig(SCHED_GUILD, 'node_pyramid');
+    if (
+      importedConfig.prize !== 90 ||
+      importedConfig.options.intervalMinutes !== 33 ||
+      importedConfig.options.minServerPlayers !== 2 ||
+      !JSON.stringify(importReply?.embeds?.[0]?.data ?? importReply?.embeds?.[0]).includes('Event config imported')
+    ) {
+      throw new Error(`/event-config YAML import failed: ${JSON.stringify(importedConfig)}`);
+    }
+
+    // Role gate denial shows the real required roles and a fix hint; staff bypass works.
+    const ROLE_ID = '333333333333333333';
+    const gateSettings = { access: { featureRoles: { events: [ROLE_ID] } } };
+    const failMember = { roles: { cache: new Map() } };
+    let denied = null;
+    try {
+      assertFeatureRole({ settings: gateSettings, key: 'events', member: failMember, grants: new Set(['player']) });
+    } catch (error) {
+      denied = error;
+    }
+    if (!(denied instanceof PermissionError)) throw new Error('role gate did not throw PermissionError');
+    const text = userMessageFor(denied);
+    if (!text.includes(`<@&${ROLE_ID}>`) || !text.includes('Ask an admin') || text.includes('Required access: **role gate**')) {
+      throw new Error(`role gate denial message is wrong: ${text}`);
+    }
+    if (denied.message !== text || !roleGateError('events', [ROLE_ID]).message.includes('Server events')) {
+      throw new Error('role gate error message fields are out of sync');
+    }
+    assertFeatureRole({ settings: gateSettings, key: 'events', member: failMember, grants: new Set(['admin']) });
+    assertFeatureRole({
+      settings: gateSettings,
+      key: 'events',
+      member: { roles: { cache: new Map([[ROLE_ID, {}]]) } },
+      grants: new Set(['player']),
+    });
+  });
+
+  ok('custom event panel and commands are registered', Boolean(registry.commands.get('events')) && Boolean(registry.commands.get('event-config')) && Boolean(registry.panels.get('events')) && !registry.commands.get('the-booth'));
 }
 
 function maximizeEventConfig(guildId, type, patch) {

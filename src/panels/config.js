@@ -1,5 +1,7 @@
 import { CONFIG_SECTIONS, sectionById } from '../config/settings-schema.js';
 import { settingsPanelPayload, sectionListPayload } from '../ui/settings-view.js';
+import { icon } from '../ui/icons.js';
+import nodeSpawnersPanel from './node-spawners.js';
 
 /**
  * /config fallback panel. Also the target of `/config panel` and the nav
@@ -10,6 +12,9 @@ const PAGE_SIZE = 24;
 export default {
   id: 'config',
   async render({ ctx, params }) {
+    if (params.section === 'node-spawners') {
+      return nodeSpawnersPanel.render({ ctx, params });
+    }
     if (params.section) {
       const section = sectionById(params.section);
       if (!section) return sectionListPayload(rootPayload(ctx, params.page));
@@ -28,6 +33,13 @@ export default {
 
 function rootPayload(ctx, rawPage = 1) {
   const all = Object.entries(CONFIG_SECTIONS).map(([id, section]) => ({ id, ...section }));
+  all.unshift({
+    id: 'node-spawners',
+    label: 'Node Spawners',
+    emoji: icon('item'),
+    description: 'Manage recurring node spawn zones: toggle, size, interval and node types.',
+    fields: [],
+  });
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(rawPage) || 1), pages);
   const sections = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);

@@ -6,6 +6,7 @@ import {
   DEFAULT_ORE_RATIO,
   EVENT_OPTION_DEFAULTS,
   EVENT_TYPE_DEFAULTS,
+  canonicalizeEventOptionInput,
   normalizeEventOptions,
 } from '../config/event-schema.js';
 import { ValidationError } from '../core/errors.js';
@@ -217,21 +218,11 @@ export function saveCustomEventConfig(guildId, type, patch = {}) {
   if (!eventDef(type)) throw new ValidationError('Unknown event type.');
   const current = getCustomEventConfig(guildId, type);
   const patchOptions = typeof patch.options === 'object' && patch.options ? patch.options : {};
-  const mergedOptions = patch.options === undefined ? current.options : { ...current.options, ...patchOptions };
-  // Nested YAML/JSON aliases must win over inherited flat defaults, unless the
-  // same save also sends that flat field explicitly.
-  const nestedFlats = {
-    messages: ['joinMessage', 'leaveMessage', 'startMessage', 'endMessage', 'discordJoinMessage', 'discordLeaveMessage'],
-    triggers: ['quickChatJoin', 'quickChatLeave', 'globalChatJoin', 'repeatMinutes', 'minPlayers', 'maxPlayers', 'playerCooldownMinutes'],
-    schedule: ['reactionsEnabled', 'repeatMinutes', 'minPlayers', 'maxPlayers'],
-    emotes: ['reactionsEnabled', 'joinEmoji', 'leaveEmoji'],
-  };
-  for (const [nestedKey, flatKeys] of Object.entries(nestedFlats)) {
-    if (!patchOptions[nestedKey] || typeof patchOptions[nestedKey] !== 'object') continue;
-    for (const flatKey of flatKeys) {
-      if (!Object.prototype.hasOwnProperty.call(patchOptions, flatKey)) delete mergedOptions[flatKey];
-    }
-  }
+  // Canonicalize YAML/JSON aliases and snake_case keys into explicit flat edits.
+  // An explicit patch field only replaces the fields it names, so unrelated
+  // saved settings stay intact.
+  const explicitOptions = canonicalizeEventOptionInput(patchOptions);
+  const mergedOptions = patch.options === undefined ? current.options : { ...current.options, ...explicitOptions };
   const next = normalizeEventConfig(
     {
       guild_id: guildId,
@@ -366,9 +357,17 @@ export function eventConfigSummary(config, type) {
     `Length: **${config.durationMinutes} min**`,
     `Reach radius: **${config.radius} m**`,
   ];
-  if (options.repeatMinutes > 0) lines.push(`Repeats: **every ${options.repeatMinutes} min**`);
-  if (options.minPlayers > 0) lines.push(`Needs: **${options.minPlayers}+ players online**`);
-  if (options.repeatMinutes <= 0 && options.minPlayers <= 0) lines.push('Trigger: **manual**');
+  const interval = Number(options.intervalMinutes ?? options.repeatMinutes) || 0;
+  const minPlayers = Number(options.minServerPlayers ?? options.minPlayers) || 0;
+  if (interval > 0) lines.push(`Repeats: **every ${interval} min**`);
+  if (minPlayers > 0) lines.push(`Needs: **${minPlayers}+ players online**`);
+  if (interval > 0 || minPlayers > 0) lines.push(`Trigger mode: **${options.triggerMode ?? 'AND'}**`);
+  if (interval <= 0 && minPlayers <= 0) lines.push('Trigger: **manual**');
+  if (options.requiresLobby) {
+    lines.push(
+      `Lobby: **${options.lobbyDurationSeconds}s** · **${options.minParticipants}–${Number(options.maxParticipants) > 0 ? options.maxParticipants : '∞'}** players · retry **${options.cancelRetryMinutes} min** after cancel`,
+    );
+  }
   lines.push(`Quick Chat: join **${options.quickChatJoin}** · leave **${options.quickChatLeave}**`);
   if (options.reactionsEnabled !== false) {
     lines.push(`Emotes: join ${options.joinEmoji} · leave ${options.leaveEmoji}`);
@@ -449,10 +448,25 @@ export function getParticipant(eventId, userId) {
   );
 }
 
-export function activeCustomEvent(guildId) {
-  const row = getDb()
-    .prepare("SELECT * FROM custom_events WHERE guild_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1")
-    .get(String(guildId));
+const MAJOR_EVENT_TYPES = new Set(['gun_game', 'bridge_building', 'node_pyramid', 'boss_madness', 'fallout_nuke']);
+
+/** True for arena/major events that must not overlap another event. */
+export function isMajorEvent(type, config = null) {
+  return MAJOR_EVENT_TYPES.has(String(type ?? '')) || Boolean(config?.options?.requiresLobby);
+}
+
+export function activeCustomEvent(guildId, type = null) {
+  const row = type
+    ? getDb()
+        .prepare(
+          "SELECT * FROM custom_events WHERE guild_id = ? AND event_type = ? AND status IN ('running', 'lobby_open') ORDER BY CASE status WHEN 'lobby_open' THEN 0 ELSE 1 END, started_at DESC LIMIT 1",
+        )
+        .get(String(guildId), String(type))
+    : getDb()
+        .prepare(
+          "SELECT * FROM custom_events WHERE guild_id = ? AND status IN ('running', 'lobby_open') ORDER BY CASE status WHEN 'lobby_open' THEN 0 ELSE 1 END, started_at DESC LIMIT 1",
+        )
+        .get(String(guildId));
   if (!row) return null;
   return {
     ...row,
@@ -467,7 +481,7 @@ function withParticipants(event) {
   return { ...event, prize: Number(event.prize) || 0, participants: customEventParticipants(event.id) };
 }
 
-function saveEventState(eventId, patch) {
+export function saveEventState(eventId, patch) {
   const event = getCustomEvent(eventId);
   if (!event) return {};
   const next = { ...event.state, ...patch };
@@ -498,9 +512,18 @@ export function joinCustomEvent({ guildId, type, userId, now = Date.now() }) {
     const config = getCustomEventConfig(guildId, type);
     if (!config.enabled) throw new ValidationError(`${def.label} is turned off on this server.`);
   }
-  const running = def.booth ? null : activeCustomEvent(guildId);
-  const active = running?.event_type === type ? running : null;
   const config = def.booth ? null : getCustomEventConfig(guildId, type);
+  const running = def.booth ? null : activeCustomEvent(guildId);
+  if (running && running.event_type !== type) {
+    const runningConfig = getCustomEventConfig(guildId, running.event_type);
+    const blocked = !config?.options?.allowConcurrent || isMajorEvent(running.event_type, runningConfig) || running.status === 'lobby_open';
+    if (blocked) {
+      const runningLabel = eventDef(running.event_type)?.label ?? 'Another event';
+      const status = running.status === 'lobby_open' ? 'has an open lobby' : 'is already running';
+      throw new ValidationError(`**${runningLabel}** ${status}. End it before you start another event.`);
+    }
+  }
+  const active = running?.event_type === type ? running : activeCustomEvent(guildId, type);
   const maxPlayers = Number(config?.options?.maxPlayers) || 0;
   if (active) {
     if (maxPlayers > 0 && active.participants.length >= maxPlayers && !isParticipant(active.id, userId)) {
@@ -521,7 +544,7 @@ export function joinCustomEvent({ guildId, type, userId, now = Date.now() }) {
 }
 
 export function leaveCustomEvent({ guildId, type, userId }) {
-  const active = activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
   let removed = 0;
   if (active?.event_type === type) {
     removed += Number(
@@ -796,7 +819,7 @@ export function eventStartPoint(type, config) {
 
 /* ── Discord/event messages ───────────────────────────────────────────────── */
 
-function preferredChannelId(guildId, config) {
+export function preferredChannelId(guildId, config) {
   const settings = getGuildSettings(guildId);
   return (
     config?.channelId ||
@@ -814,14 +837,14 @@ async function fetchChannel(client, channelId) {
   return channel?.isTextBased?.() ? channel : null;
 }
 
-async function sendChannel(client, channelId, payload) {
+export async function sendChannel(client, channelId, payload) {
   const channel = await fetchChannel(client, channelId);
   if (!channel) return false;
   await channel.send({ ...payload, allowedMentions: { parse: [] } }).catch(() => null);
   return true;
 }
 
-function renderEventText(template, values = {}) {
+export function renderEventText(template, values = {}) {
   let text = String(template ?? '');
   for (const [key, value] of Object.entries(values)) {
     text = text.replaceAll(`{${key}}`, String(value ?? ''));
@@ -829,7 +852,7 @@ function renderEventText(template, values = {}) {
   return text.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-function eventMessageValues({ def, config, event, player = '', count = 0, extra = {} }) {
+export function eventMessageValues({ def, config, event, player = '', count = 0, extra = {} }) {
   const options = config?.options ?? {};
   return {
     event: def?.label ?? 'Event',
@@ -892,14 +915,29 @@ async function teleportParticipants({ guildId, connection, participants, point }
 function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0, notice = null }) {
   const participants = event.participants ?? customEventParticipants(event.id);
   const options = config?.options ?? eventDef(event.event_type)?.options ?? {};
-  const running = event.status === 'running';
+  const lobby = event.status === 'lobby_open';
+  const cancelled = event.status === 'cancelled';
+  const running = event.status === 'running' || lobby;
+  const max = Number(options.maxParticipants ?? options.maxPlayers) || 0;
+  const min = Math.max(1, Number(options.minParticipants) || 1);
   const lines = [def.description];
   if (notice) lines.push(notice);
-  lines.push(
-    running
-      ? `Ends ${relativeTimestamp(event.ends_at, 'R')} · Prize: **${formatCoins(event.prize)}**`
-      : `**Ended**${event.winner_id ? ` · Winner: <@${event.winner_id}>` : ''}`,
-  );
+  if (lobby) {
+    lines.push(`Lobby closes ${relativeTimestamp(event.ends_at, 'R')} · Prize: **${formatCoins(event.prize)}**`);
+    lines.push(`**${participants.length}/${max > 0 ? max : '∞'} Joined — Min ${min} Required**`);
+  } else if (cancelled) {
+    const finalCount = Number(event.state?.finalCount ?? participants.length) || 0;
+    lines.push(
+      `**Cancelled — not enough players joined (${finalCount}/${min})** · Retry in **${Number(options.cancelRetryMinutes) || 0} min**`,
+    );
+  } else {
+    lines.push(
+      running
+        ? `Ends ${relativeTimestamp(event.ends_at, 'R')} · Prize: **${formatCoins(event.prize)}**`
+        : `**Ended**${event.winner_id ? ` · Winner: <@${event.winner_id}>` : ''}`,
+    );
+    if (event.state?.lobbyOutcome === 'started') lines.push('Lobby closed — the match started.');
+  }
   if (running) {
     lines.push(
       `Join: Quick Chat **${options.quickChatJoin ?? "Let's go!"}**, global chat **join**, or the button below. Leave: **${options.quickChatLeave ?? 'No'}** / **leave**.`,
@@ -918,15 +956,17 @@ function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0
   if (event.event_type === 'most_wanted' && event.state?.targetGamertag) {
     lines.push(`Target: **${event.state.targetGamertag}** · grid broadcast every **${options.broadcastMinutes ?? 2} min**`);
   }
-  lines.push(
-    `Players (${participants.length}${Number(options.maxPlayers) > 0 ? `/${options.maxPlayers}` : ''}): ${
-      participants.length ? participants.map((p) => `<@${p.user_id}>`).join(', ') : 'none yet'
-    }`,
-  );
+  if (!cancelled) {
+    lines.push(
+      `Players (${participants.length}${max > 0 ? `/${max}` : ''}): ${
+        participants.length ? participants.map((p) => `<@${p.user_id}>`).join(', ') : 'none yet'
+      }`,
+    );
+  }
 
   const embed = buildEmbed({
-    title: `${def.emoji} ${def.label} ${running ? 'started' : 'ended'}`,
-    color: running ? COLORS.success : COLORS.neutral,
+    title: `${def.emoji} ${def.label} ${lobby ? 'lobby open' : running ? 'started' : cancelled ? 'cancelled' : 'ended'}`,
+    color: lobby ? COLORS.warning ?? COLORS.info : running ? COLORS.success : cancelled ? COLORS.danger ?? COLORS.neutral : COLORS.neutral,
     description: lines.join('\n').slice(0, 4000),
     footer: 'AstroBot · custom event',
   });
@@ -936,13 +976,13 @@ function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0
         row(
           button({
             id: customId('eventpost', 'join', event.id),
-            label: 'Join event',
+            label: 'Join Event',
             emoji: '✅',
             style: ButtonStyle.Success,
           }),
           button({
             id: customId('eventpost', 'leave', event.id),
-            label: 'Leave event',
+            label: 'Leave Event',
             emoji: '❌',
             style: ButtonStyle.Secondary,
           }),
@@ -952,14 +992,17 @@ function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0
   return { embeds: [embed], components };
 }
 
-async function postEventCard({ client = null, guildId, eventId, def = null, event = null, config = null, notice = null }) {
+export async function postEventCard({ client = null, guildId, eventId, def = null, event = null, config = null, notice = null }) {
   const row = event?.id ? event : getCustomEvent(eventId);
   if (!row) return null;
   const type = row.event_type;
   const defValue = def ?? eventDef(type);
   if (!defValue) return null;
   const configValue = config ?? getCustomEventConfig(guildId ?? row.guild_id, type);
-  const active = row.status === 'running' ? withParticipants(row) : { ...row, participants: customEventParticipants(row.id) };
+  const active =
+    row.status === 'running' || row.status === 'lobby_open'
+      ? { ...row, prize: Number(row.prize) || 0, participants: customEventParticipants(row.id) }
+      : { ...row, participants: customEventParticipants(row.id) };
   const channelId = active.channel_id ?? preferredChannelId(guildId ?? row.guild_id, configValue);
   const channel = await fetchChannel(client, channelId);
   if (!channel) return null;
@@ -981,7 +1024,7 @@ async function postEventCard({ client = null, guildId, eventId, def = null, even
     });
   if (!message) return null;
   getDb().prepare('UPDATE custom_events SET message_id = ? WHERE id = ?').run(String(message.id), String(active.id));
-  if (active.status === 'running' && configValue.options?.reactionsEnabled !== false) {
+  if ((active.status === 'running' || active.status === 'lobby_open') && configValue.options?.reactionsEnabled !== false) {
     const joinEmoji = configValue.options?.joinEmoji || EVENT_OPTION_DEFAULTS.joinEmoji;
     const leaveEmoji = configValue.options?.leaveEmoji || EVENT_OPTION_DEFAULTS.leaveEmoji;
     if (joinEmoji) await message.react(joinEmoji).catch(() => null);
@@ -1132,13 +1175,23 @@ export async function startCustomEvent({
 
   if (def.booth) return startBoothEvent({ guildId, connection: conn, now });
 
+  const config = getCustomEventConfig(guildId, type);
   const running = activeCustomEvent(guildId);
   if (running) {
-    const runningDef = eventDef(running.event_type);
-    throw new ValidationError(`**${runningDef?.label ?? 'An event'}** is already running. End it before you start another event.`);
+    const runningConfig = getCustomEventConfig(guildId, running.event_type);
+    const blocked =
+      running.event_type !== type &&
+      (!config.options?.allowConcurrent || isMajorEvent(running.event_type, runningConfig) || running.status === 'lobby_open');
+    if (blocked) {
+      const runningDef = eventDef(running.event_type);
+      throw new ValidationError(`**${runningDef?.label ?? 'An event'}** is already running. End it before you start another event.`);
+    }
+    if (running.event_type === type) {
+      const runningDef = eventDef(running.event_type);
+      throw new ValidationError(`**${runningDef?.label ?? 'An event'}** is already running. End it before you start another event.`);
+    }
   }
 
-  const config = getCustomEventConfig(guildId, type);
   const problems = customEventProblems(type, config);
   if (problems.length > 0) throw new ValidationError(problems[0]);
 
@@ -1270,7 +1323,7 @@ export async function joinEventPlayer({
 }) {
   const def = eventDef(type);
   if (!def) throw new ValidationError('Unknown event type.');
-  const activeBefore = activeCustomEvent(guildId);
+  const activeBefore = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
   if (activeBefore?.event_type === type && isParticipant(activeBefore.id, userId)) {
     return { joined: false, alreadyJoined: true, active: true, event: activeBefore, moved: false };
   }
@@ -1297,7 +1350,44 @@ export async function joinEventPlayer({
     return { ...result, moved: false, gamertag: name || null, values };
   }
 
-  const active = activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
+  if (active?.event_type === type && active.status === 'lobby_open') {
+    const count = active.participants.length;
+    const max = Number(config.options.maxParticipants ?? config.options.maxPlayers) || 0;
+    const min = Math.max(1, Number(config.options.minParticipants) || 1);
+    const values = eventMessageValues({ def, config, event: active, count, extra: { max: max > 0 ? max : '∞', min } });
+    const gameName = name || 'A player';
+    if (conn) sendGameSay(conn, renderEventText(config.options.joinMessage, { ...values, player: gameName }));
+    const channelId = active.channel_id ?? preferredChannelId(guildId, config);
+    const discordLine = renderEventText(config.options.discordJoinMessage, {
+      ...values,
+      player: `<@${userId}>`,
+    });
+    if (channelId && discordLine) {
+      await sendChannel(client, channelId, {
+        embeds: [buildEmbed({ description: discordLine, color: COLORS.success, footer: def.label })],
+      });
+    }
+    await postEventCard({ client, guildId, eventId: active.id, def, event: active, config });
+    let transition = null;
+    try {
+      const { maybeStartLobbyEarly } = await import('./event-lobby-service.js');
+      transition = await maybeStartLobbyEarly({ guildId, eventId: active.id, client, connection: conn, now });
+    } catch (error) {
+      log.warn(`Lobby early start check failed for ${def.label}: ${error.message}`);
+    }
+    return {
+      joined: true,
+      active: true,
+      lobby: true,
+      event: withParticipants(getCustomEvent(active.id)) ?? active,
+      moved: false,
+      gamertag: name || null,
+      source,
+      transition,
+      started: transition?.outcome === 'started',
+    };
+  }
   let moved = false;
   if (active && name && conn?.connected) {
     if (type === 'gun_game') {
@@ -1369,7 +1459,7 @@ export async function leaveEventPlayer({
   if (!resolvedType && eventId) resolvedType = getCustomEvent(eventId)?.event_type ?? null;
   const def = eventDef(resolvedType);
   if (!def) throw new ValidationError('Unknown event type.');
-  const active = activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, resolvedType) ?? activeCustomEvent(guildId);
   const link = getLink(guildId, userId);
   const name = sanitizeGamertag(gamertag ?? link?.gamertag ?? '');
   const wasParticipant = active?.event_type === resolvedType && isParticipant(active.id, userId);
@@ -1447,11 +1537,14 @@ export async function finishCustomEvent({
   connection = null,
   type = null,
 } = {}) {
-  const active = activeCustomEvent(guildId);
+  const active = (type ? activeCustomEvent(guildId, type) : null) ?? activeCustomEvent(guildId);
   if (!active) throw new ValidationError('No custom event is running.');
   if (type && active.event_type !== type) {
     const def = eventDef(active.event_type);
     throw new ValidationError(`The running event is **${def?.label ?? active.event_type}**. Stop that event from its own card.`);
+  }
+  if (active.status === 'lobby_open') {
+    throw new ValidationError('A lobby is open. Cancel the lobby before you end the event.');
   }
   if (winnerId && active.event_type !== 'most_wanted' && !isParticipant(active.id, winnerId)) {
     throw new ValidationError('Pick a player who joined this event.');
@@ -1509,9 +1602,20 @@ export async function finishCustomEvent({
 
   // Reset the auto trigger cooldown after completion when this event repeats by
   // interval or player threshold.
-  if (options.repeatMinutes > 0 || options.minPlayers > 0) {
+  if (
+    options.intervalMinutes > 0 ||
+    options.minServerPlayers > 0 ||
+    options.repeatMinutes > 0 ||
+    options.minPlayers > 0
+  ) {
     try {
-      saveCustomEventConfig(guildId, active.event_type, { options: { lastAutoRunAt: now } });
+      saveCustomEventConfig(guildId, active.event_type, {
+        options: {
+          lastAutoRunAt: now,
+          lastRunCooldownMinutes: Number(options.intervalMinutes ?? options.repeatMinutes) || 0,
+          lastRunWasCancelled: false,
+        },
+      });
     } catch (error) {
       log.warn(`Event cooldown reset failed: ${error.message}`);
     }
@@ -1586,7 +1690,7 @@ export async function handleEventKill({
 }) {
   if (!guildId || !event) return null;
   const active = activeCustomEvent(guildId);
-  if (!active) return null;
+  if (!active || active.status !== 'running') return null;
   const config = getCustomEventConfig(guildId, active.event_type);
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
 
@@ -1767,7 +1871,7 @@ export async function handleEventReaction({
 }) {
   if (!guildId || !messageId || !userId) return null;
   const row = getCustomEventByMessageId(messageId);
-  if (!row || row.status !== 'running' || String(row.guild_id) !== String(guildId)) return null;
+  if (!row || (row.status !== 'running' && row.status !== 'lobby_open') || String(row.guild_id) !== String(guildId)) return null;
   const config = getCustomEventConfig(guildId, row.event_type);
   const options = config.options ?? {};
   if (options.reactionsEnabled === false) return null;
@@ -1808,7 +1912,7 @@ export async function handleEventReaction({
 /* ── Bridge, Booth, status and tick ───────────────────────────────────────── */
 
 export async function finishBridgeEvent({ guildId, userId, connection = null, client = null, now = Date.now() }) {
-  const active = activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, 'bridge_building') ?? activeCustomEvent(guildId);
   if (!active || active.event_type !== 'bridge_building') throw new ValidationError('No Bridge Building event is running.');
   if (!isParticipant(active.id, userId)) throw new ValidationError('Join the Bridge Building event first.');
   const config = getCustomEventConfig(guildId, 'bridge_building');
@@ -1861,7 +1965,17 @@ export function activeEventSummary(guildId) {
   const active = activeCustomEvent(guildId);
   if (active) {
     const def = eventDef(active.event_type);
+    const config = getCustomEventConfig(guildId, active.event_type);
     const left = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 60_000));
+    if (active.status === 'lobby_open') {
+      const max = Number(config.options?.maxParticipants ?? config.options?.maxPlayers) || 0;
+      const min = Math.max(1, Number(config.options?.minParticipants) || 1);
+      const seconds = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 1000));
+      return {
+        active: true,
+        line: `**${def?.label ?? active.event_type}** lobby is open · **${active.participants.length}/${max > 0 ? max : '∞'}** joined (min **${min}**) · closes in **${seconds}s**.`,
+      };
+    }
     return {
       active: true,
       line: `**${def?.label ?? active.event_type}** is running · **${active.participants.length}** joined · about **${left} min** left.`,
@@ -2024,53 +2138,7 @@ export async function tickCustomEvents({
     }
   }
 
-  // Auto-start enabled events whose interval or player threshold is due.
-  const configs = getDb().prepare('SELECT * FROM custom_event_configs WHERE enabled = 1').all();
-  for (const row of configs) {
-    const def = eventDef(row.event_type);
-    if (!def || def.booth) continue;
-    const config = normalizeEventConfig(row, row.event_type);
-    const options = config.options ?? {};
-    const hasInterval = Number(options.repeatMinutes) > 0;
-    const hasPlayerTrigger = Number(options.minPlayers) > 0;
-    if (!hasInterval && !hasPlayerTrigger) continue;
-
-    const open = getDb()
-      .prepare("SELECT 1 AS found FROM custom_events WHERE guild_id = ? AND status = 'running' LIMIT 1")
-      .get(row.guild_id);
-    if (open) continue;
-
-    if (customEventProblems(row.event_type, config).length > 0) continue;
-
-    if (hasPlayerTrigger) {
-      const count = guildOnlineCount(row.guild_id, manager, onlineCount);
-      if (count < Number(options.minPlayers)) continue;
-    }
-
-    const last = Number(options.lastAutoRunAt) || 0;
-    if (hasInterval) {
-      if (now - last < Number(options.repeatMinutes) * 60_000) continue;
-    } else if (hasPlayerTrigger) {
-      if (now - last < Number(options.playerCooldownMinutes || 60) * 60_000) continue;
-    }
-
-    try {
-      await startCustomEvent({
-        guildId: row.guild_id,
-        type: row.event_type,
-        actorId: null,
-        now,
-        client,
-        rconManager: manager,
-        source: hasInterval ? 'schedule' : 'players',
-      });
-      saveCustomEventConfig(row.guild_id, row.event_type, { options: { lastAutoRunAt: now } });
-      log.info(`Auto-started ${def.label} in ${row.guild_id} (${hasInterval ? 'interval' : 'player threshold'}).`);
-    } catch (error) {
-      log.debug(`Auto-start skipped for ${def.label} in ${row.guild_id}: ${error.message}`);
-    }
-  }
-
+  // Automatic starts now run in the 60-second EventScheduler (event-scheduler.js).
   return closed;
 }
 

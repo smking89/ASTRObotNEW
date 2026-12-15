@@ -11,6 +11,7 @@ export const STAFF_PANELS = new Set([
   'templates',
   'shop-admin',
   'config',
+  'node-spawners',
   'mod',
   'staff',
   'staff-hub',

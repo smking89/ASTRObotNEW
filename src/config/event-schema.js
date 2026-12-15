@@ -85,12 +85,28 @@ export const EVENT_OPTION_DEFAULTS = Object.freeze({
   reactionsEnabled: true,
   joinEmoji: '✅',
   leaveEmoji: '❌',
+  intervalMinutes: 0,
+  minServerPlayers: 0,
+  triggerMode: 'AND',
+  surgeCooldownMinutes: 15,
+  allowConcurrent: false,
+  requiresLobby: false,
+  lobbyDurationSeconds: 120,
+  minParticipants: 2,
+  maxParticipants: 0,
+  cancelRetryMinutes: 15,
+  lastRunCooldownMinutes: 0,
+  lastRunWasCancelled: false,
+  // Legacy aliases kept in sync by normalizeEventOptions().
   repeatMinutes: 0,
   minPlayers: 0,
   maxPlayers: 0,
   playerCooldownMinutes: 60,
   lastAutoRunAt: 0,
   joinWindowMinutes: 0,
+  lobbyOpenMessage: '{event} lobby is open! Join with Quick Chat: {joinTrigger} or Discord. {count}/{max} joined — min {min} needed. {seconds}s left.',
+  lobbyCancelMessage: '{event} cancelled — not enough players joined ({count}/{min}).',
+  lobbyStartedMessage: '{event} lobby is full — starting now!',
 });
 
 export const EVENT_TYPE_DEFAULTS = Object.freeze({
@@ -185,6 +201,25 @@ export const EVENT_ENGINE_SCHEMA = Object.freeze({
         reactionsEnabled: { type: 'boolean', default: true },
         joinEmoji: { type: 'string', default: '✅' },
         leaveEmoji: { type: 'string', default: '❌' },
+        intervalMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
+        interval_minutes: { type: 'integer', minimum: 0, maximum: 10080 },
+        minServerPlayers: { type: 'integer', minimum: 0, maximum: 100 },
+        min_server_players: { type: 'integer', minimum: 0, maximum: 100 },
+        triggerMode: { enum: ['AND', 'OR'] },
+        trigger_mode: { enum: ['AND', 'OR'] },
+        surgeCooldownMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
+        allowConcurrent: { type: 'boolean' },
+        allow_concurrent: { type: 'boolean' },
+        requiresLobby: { type: 'boolean' },
+        requires_lobby: { type: 'boolean' },
+        lobbyDurationSeconds: { type: 'integer', minimum: 5, maximum: 3600 },
+        lobby_duration_seconds: { type: 'integer', minimum: 5, maximum: 3600 },
+        minParticipants: { type: 'integer', minimum: 1, maximum: 100 },
+        min_participants: { type: 'integer', minimum: 1, maximum: 100 },
+        maxParticipants: { type: 'integer', minimum: 0, maximum: 100 },
+        max_participants: { type: 'integer', minimum: 0, maximum: 100 },
+        cancelRetryMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
+        cancel_retry_minutes: { type: 'integer', minimum: 0, maximum: 10080 },
         repeatMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
         minPlayers: { type: 'integer', minimum: 0, maximum: 100 },
         maxPlayers: { type: 'integer', minimum: 0, maximum: 100 },
@@ -314,10 +349,267 @@ export function normalizeMostWantedItems(raw) {
   return result.length > 0 ? result : DEFAULT_MOST_WANTED_ITEMS.map((entry) => ({ ...entry }));
 }
 
+const CANONICAL_OPTION_KEYS = new Set([
+  'joinMessage',
+  'leaveMessage',
+  'startMessage',
+  'endMessage',
+  'discordJoinMessage',
+  'discordLeaveMessage',
+  'quickChatJoin',
+  'quickChatLeave',
+  'globalChatJoin',
+  'reactionsEnabled',
+  'joinEmoji',
+  'leaveEmoji',
+  'intervalMinutes',
+  'minServerPlayers',
+  'triggerMode',
+  'surgeCooldownMinutes',
+  'allowConcurrent',
+  'requiresLobby',
+  'lobbyDurationSeconds',
+  'minParticipants',
+  'maxParticipants',
+  'cancelRetryMinutes',
+  'lastRunCooldownMinutes',
+  'lastRunWasCancelled',
+  'lastAutoRunAt',
+  'playerCooldownMinutes',
+  'joinWindowMinutes',
+  'lobbyOpenMessage',
+  'lobbyCancelMessage',
+  'lobbyStartedMessage',
+  'openRfFrequency',
+  'closeRfFrequency',
+  'warningMinutes',
+  'layers',
+  'spacing',
+  'shortnames',
+  'houses',
+  'oreRatio',
+  'nodeCount',
+  'gunLadder',
+  'clearCommand',
+  'giveCommand',
+  'giveAmmoCommand',
+  'advanceMessage',
+  'winnerMessage',
+  'cargoShortname',
+  'crateShortname',
+  'bears',
+  'wolves',
+  'spawnRadius',
+  'sharks',
+  'bossCount',
+  'bossType',
+  'includeHelicopter',
+  'bossRewardPerKill',
+  'broadcastMinutes',
+  'kitName',
+  'items',
+  'broadcastMessage',
+  'survivorMessage',
+  'supplyDrops',
+  'alertMessage',
+  'impactMessage',
+]);
+
+const OPTION_ALIASES = Object.freeze({
+  repeatMinutes: 'intervalMinutes',
+  repeat_minutes: 'intervalMinutes',
+  interval_minutes: 'intervalMinutes',
+  minPlayers: 'minServerPlayers',
+  min_players: 'minServerPlayers',
+  min_server_players: 'minServerPlayers',
+  maxPlayers: 'maxParticipants',
+  max_players: 'maxParticipants',
+  max_participants: 'maxParticipants',
+  trigger_mode: 'triggerMode',
+  surge_cooldown_minutes: 'surgeCooldownMinutes',
+  allow_concurrent: 'allowConcurrent',
+  requires_lobby: 'requiresLobby',
+  lobby_duration_seconds: 'lobbyDurationSeconds',
+  min_participants: 'minParticipants',
+  cancel_retry_minutes: 'cancelRetryMinutes',
+  player_cooldown_minutes: 'playerCooldownMinutes',
+  last_run_cooldown_minutes: 'lastRunCooldownMinutes',
+  last_run_was_cancelled: 'lastRunWasCancelled',
+  last_auto_run_at: 'lastAutoRunAt',
+  join_window_minutes: 'joinWindowMinutes',
+  join_message: 'joinMessage',
+  leave_message: 'leaveMessage',
+  start_message: 'startMessage',
+  end_message: 'endMessage',
+  discord_join_message: 'discordJoinMessage',
+  discord_leave_message: 'discordLeaveMessage',
+  quick_chat_join: 'quickChatJoin',
+  quick_chat_leave: 'quickChatLeave',
+  global_chat_join: 'globalChatJoin',
+  reactions_enabled: 'reactionsEnabled',
+  join_emoji: 'joinEmoji',
+  leave_emoji: 'leaveEmoji',
+  lobby_open_message: 'lobbyOpenMessage',
+  lobby_cancel_message: 'lobbyCancelMessage',
+  lobby_started_message: 'lobbyStartedMessage',
+  open_rf_frequency: 'openRfFrequency',
+  rf_open_frequency: 'openRfFrequency',
+  rfOpenFrequency: 'openRfFrequency',
+  close_rf_frequency: 'closeRfFrequency',
+  rf_close_frequency: 'closeRfFrequency',
+  rfCloseFrequency: 'closeRfFrequency',
+  warning_minutes: 'warningMinutes',
+  ore_ratio: 'oreRatio',
+  node_count: 'nodeCount',
+  gun_ladder: 'gunLadder',
+  weapons: 'gunLadder',
+  clear_command: 'clearCommand',
+  give_command: 'giveCommand',
+  give_ammo_command: 'giveAmmoCommand',
+  advance_message: 'advanceMessage',
+  winner_message: 'winnerMessage',
+  cargo_shortname: 'cargoShortname',
+  crate_shortname: 'crateShortname',
+  spawn_radius: 'spawnRadius',
+  boss_count: 'bossCount',
+  boss_type: 'bossType',
+  include_helicopter: 'includeHelicopter',
+  boss_reward_per_kill: 'bossRewardPerKill',
+  broadcast_minutes: 'broadcastMinutes',
+  kit_name: 'kitName',
+  broadcast_message: 'broadcastMessage',
+  survivor_message: 'survivorMessage',
+  supply_drops: 'supplyDrops',
+  alert_message: 'alertMessage',
+  impact_message: 'impactMessage',
+});
+
+const NESTED_GROUP_ALIASES = Object.freeze({
+  messages: {
+    join: 'joinMessage',
+    joinGame: 'joinMessage',
+    join_game: 'joinMessage',
+    leave: 'leaveMessage',
+    leaveGame: 'leaveMessage',
+    leave_game: 'leaveMessage',
+    start: 'startMessage',
+    end: 'endMessage',
+    discordJoin: 'discordJoinMessage',
+    discord_join: 'discordJoinMessage',
+    discordLeave: 'discordLeaveMessage',
+    discord_leave: 'discordLeaveMessage',
+  },
+  triggers: {
+    quickChatJoin: 'quickChatJoin',
+    quick_chat_join: 'quickChatJoin',
+    quickChatLeave: 'quickChatLeave',
+    quick_chat_leave: 'quickChatLeave',
+    globalChat: 'globalChatJoin',
+    global_chat: 'globalChatJoin',
+    globalChatJoin: 'globalChatJoin',
+    global_chat_join: 'globalChatJoin',
+    intervalMinutes: 'intervalMinutes',
+    interval_minutes: 'intervalMinutes',
+    repeatMinutes: 'intervalMinutes',
+    repeat_minutes: 'intervalMinutes',
+    minPlayers: 'minServerPlayers',
+    min_players: 'minServerPlayers',
+    minServerPlayers: 'minServerPlayers',
+    min_server_players: 'minServerPlayers',
+    maxPlayers: 'maxParticipants',
+    max_players: 'maxParticipants',
+    maxParticipants: 'maxParticipants',
+    max_participants: 'maxParticipants',
+    triggerMode: 'triggerMode',
+    trigger_mode: 'triggerMode',
+    surgeCooldownMinutes: 'surgeCooldownMinutes',
+    surge_cooldown_minutes: 'surgeCooldownMinutes',
+    allowConcurrent: 'allowConcurrent',
+    allow_concurrent: 'allowConcurrent',
+    playerCooldownMinutes: 'playerCooldownMinutes',
+    player_cooldown_minutes: 'playerCooldownMinutes',
+    requiresLobby: 'requiresLobby',
+    requires_lobby: 'requiresLobby',
+    lobbyDurationSeconds: 'lobbyDurationSeconds',
+    lobby_duration_seconds: 'lobbyDurationSeconds',
+    minParticipants: 'minParticipants',
+    min_participants: 'minParticipants',
+    cancelRetryMinutes: 'cancelRetryMinutes',
+    cancel_retry_minutes: 'cancelRetryMinutes',
+  },
+  schedule: {
+    reactionsEnabled: 'reactionsEnabled',
+    reactions_enabled: 'reactionsEnabled',
+    intervalMinutes: 'intervalMinutes',
+    interval_minutes: 'intervalMinutes',
+    repeatMinutes: 'intervalMinutes',
+    repeat_minutes: 'intervalMinutes',
+    minPlayers: 'minServerPlayers',
+    min_players: 'minServerPlayers',
+    minServerPlayers: 'minServerPlayers',
+    min_server_players: 'minServerPlayers',
+    maxPlayers: 'maxParticipants',
+    max_players: 'maxParticipants',
+    maxParticipants: 'maxParticipants',
+    max_participants: 'maxParticipants',
+    triggerMode: 'triggerMode',
+    trigger_mode: 'triggerMode',
+    surgeCooldownMinutes: 'surgeCooldownMinutes',
+    surge_cooldown_minutes: 'surgeCooldownMinutes',
+    allowConcurrent: 'allowConcurrent',
+    allow_concurrent: 'allowConcurrent',
+  },
+  emotes: {
+    enabled: 'reactionsEnabled',
+    reactionsEnabled: 'reactionsEnabled',
+    join: 'joinEmoji',
+    joinEmoji: 'joinEmoji',
+    leave: 'leaveEmoji',
+    leaveEmoji: 'leaveEmoji',
+  },
+});
+
+/**
+ * Turns nested YAML/JSON aliases and snake_case keys into the canonical flat
+ * option shape. Priority: explicit camelCase > snake_case/legacy alias >
+ * nested group alias > other fields. Only explicitly given fields are returned,
+ * so a nested edit never erases unrelated saved settings.
+ */
+export function canonicalizeEventOptionInput(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result = {};
+  const set = (key, value) => {
+    if (value !== undefined && value !== null) result[key] = value;
+  };
+  for (const [key, value] of Object.entries(raw)) {
+    if (key in NESTED_GROUP_ALIASES) continue;
+    if (Object.prototype.hasOwnProperty.call(OPTION_ALIASES, key)) continue;
+    set(key, value);
+  }
+  for (const [groupKey, mapping] of Object.entries(NESTED_GROUP_ALIASES)) {
+    const group = raw[groupKey];
+    if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+    for (const [key, value] of Object.entries(group)) {
+      const mapped = mapping[key];
+      if (mapped) set(mapped, value);
+    }
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (key in NESTED_GROUP_ALIASES) continue;
+    const mapped = OPTION_ALIASES[key];
+    if (mapped) set(mapped, value);
+  }
+  for (const key of CANONICAL_OPTION_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) set(key, raw[key]);
+  }
+  return result;
+}
+
 export function normalizeEventOptions(type, raw, previous = {}) {
-  const input = raw && typeof raw === 'object' ? raw : {};
+  const input = canonicalizeEventOptionInput(raw);
+  const prev = canonicalizeEventOptionInput(previous);
   const base = { ...EVENT_TYPE_DEFAULTS[type] ?? {} };
-  const source = { ...previous, ...base, ...input };
+  const source = { ...prev, ...base, ...input };
 
   // Accept nested YAML/JSON shapes as aliases for the flat fields.
   const messages = input.messages && typeof input.messages === 'object' ? input.messages : {};
@@ -353,28 +645,135 @@ export function normalizeEventOptions(type, raw, previous = {}) {
     ),
     joinEmoji: String(pick('joinEmoji', emotes.join) ?? EVENT_OPTION_DEFAULTS.joinEmoji).slice(0, 32),
     leaveEmoji: String(pick('leaveEmoji', emotes.leave) ?? EVENT_OPTION_DEFAULTS.leaveEmoji).slice(0, 32),
-    repeatMinutes: Math.trunc(
+    intervalMinutes: Math.trunc(
       clamp(
-        pick('repeatMinutes', triggers.repeatMinutes, schedule.repeatMinutes) ?? EVENT_OPTION_DEFAULTS.repeatMinutes,
+        pick(
+          'intervalMinutes',
+          input.interval_minutes,
+          triggers.intervalMinutes,
+          triggers.interval_minutes,
+          schedule.intervalMinutes,
+          schedule.interval_minutes,
+          input.repeatMinutes,
+          triggers.repeatMinutes,
+          schedule.repeatMinutes,
+          source.intervalMinutes,
+          source.interval_minutes,
+          source.repeatMinutes,
+        ) ?? EVENT_OPTION_DEFAULTS.intervalMinutes,
         0,
         10080,
-        EVENT_OPTION_DEFAULTS.repeatMinutes,
+        EVENT_OPTION_DEFAULTS.intervalMinutes,
       ),
     ),
-    minPlayers: Math.trunc(
+    minServerPlayers: Math.trunc(
       clamp(
-        pick('minPlayers', triggers.minPlayers, schedule.minPlayers) ?? EVENT_OPTION_DEFAULTS.minPlayers,
+        pick(
+          'minServerPlayers',
+          input.min_server_players,
+          triggers.minServerPlayers,
+          triggers.min_server_players,
+          schedule.minServerPlayers,
+          schedule.min_server_players,
+          input.minPlayers,
+          triggers.minPlayers,
+          schedule.minPlayers,
+          source.minServerPlayers,
+          source.min_server_players,
+          source.minPlayers,
+        ) ?? EVENT_OPTION_DEFAULTS.minServerPlayers,
         0,
         100,
-        EVENT_OPTION_DEFAULTS.minPlayers,
+        EVENT_OPTION_DEFAULTS.minServerPlayers,
       ),
     ),
-    maxPlayers: Math.trunc(
+    triggerMode:
+      String(
+        pick(
+          'triggerMode',
+          input.trigger_mode,
+          triggers.triggerMode,
+          triggers.trigger_mode,
+          schedule.triggerMode,
+          schedule.trigger_mode,
+          source.triggerMode,
+          source.trigger_mode,
+        ) ?? EVENT_OPTION_DEFAULTS.triggerMode,
+      ).toUpperCase() === 'OR'
+        ? 'OR'
+        : 'AND',
+    surgeCooldownMinutes: Math.trunc(
       clamp(
-        pick('maxPlayers', triggers.maxPlayers, schedule.maxPlayers) ?? EVENT_OPTION_DEFAULTS.maxPlayers,
+        pick('surgeCooldownMinutes', input.surge_cooldown_minutes, triggers.surgeCooldownMinutes, triggers.surge_cooldown_minutes, source.surgeCooldownMinutes, source.surge_cooldown_minutes) ?? EVENT_OPTION_DEFAULTS.surgeCooldownMinutes,
+        0,
+        10080,
+        EVENT_OPTION_DEFAULTS.surgeCooldownMinutes,
+      ),
+    ),
+    allowConcurrent: Boolean(
+      pick('allowConcurrent', input.allow_concurrent, triggers.allowConcurrent, triggers.allow_concurrent, source.allowConcurrent, source.allow_concurrent) ?? EVENT_OPTION_DEFAULTS.allowConcurrent,
+    ),
+    requiresLobby: Boolean(
+      pick(
+        'requiresLobby',
+        input.requires_lobby,
+        triggers.requiresLobby,
+        triggers.requires_lobby,
+        source.requiresLobby,
+        source.requires_lobby,
+      ) ?? (type === 'gun_game' || type === 'bridge_building'),
+    ),
+    lobbyDurationSeconds: Math.trunc(
+      clamp(
+        pick('lobbyDurationSeconds', input.lobby_duration_seconds, triggers.lobbyDurationSeconds, triggers.lobby_duration_seconds, source.lobbyDurationSeconds, source.lobby_duration_seconds) ?? EVENT_OPTION_DEFAULTS.lobbyDurationSeconds,
+        5,
+        3600,
+        EVENT_OPTION_DEFAULTS.lobbyDurationSeconds,
+      ),
+    ),
+    minParticipants: Math.trunc(
+      clamp(
+        pick('minParticipants', input.min_participants, triggers.minParticipants, triggers.min_participants, source.minParticipants, source.min_participants) ?? EVENT_OPTION_DEFAULTS.minParticipants,
+        1,
+        100,
+        EVENT_OPTION_DEFAULTS.minParticipants,
+      ),
+    ),
+    maxParticipants: Math.trunc(
+      clamp(
+        pick(
+          'maxParticipants',
+          input.max_participants,
+          triggers.maxParticipants,
+          triggers.max_participants,
+          schedule.maxParticipants,
+          schedule.max_participants,
+          input.maxPlayers,
+          triggers.maxPlayers,
+          schedule.maxPlayers,
+          source.maxParticipants,
+          source.max_participants,
+          source.maxPlayers,
+        ) ?? EVENT_OPTION_DEFAULTS.maxParticipants,
         0,
         100,
-        EVENT_OPTION_DEFAULTS.maxPlayers,
+        EVENT_OPTION_DEFAULTS.maxParticipants,
+      ),
+    ),
+    cancelRetryMinutes: Math.trunc(
+      clamp(
+        pick('cancelRetryMinutes', input.cancel_retry_minutes, triggers.cancelRetryMinutes, triggers.cancel_retry_minutes, source.cancelRetryMinutes, source.cancel_retry_minutes) ?? EVENT_OPTION_DEFAULTS.cancelRetryMinutes,
+        0,
+        10080,
+        EVENT_OPTION_DEFAULTS.cancelRetryMinutes,
+      ),
+    ),
+    lastRunCooldownMinutes: Math.trunc(
+      clamp(
+        pick('lastRunCooldownMinutes', source.lastRunCooldownMinutes) ?? EVENT_OPTION_DEFAULTS.lastRunCooldownMinutes,
+        0,
+        10080,
+        EVENT_OPTION_DEFAULTS.lastRunCooldownMinutes,
       ),
     ),
     playerCooldownMinutes: Math.trunc(
@@ -385,11 +784,19 @@ export function normalizeEventOptions(type, raw, previous = {}) {
         EVENT_OPTION_DEFAULTS.playerCooldownMinutes,
       ),
     ),
+    lastRunWasCancelled: Boolean(source.lastRunWasCancelled),
     lastAutoRunAt: Number(source.lastAutoRunAt) || 0,
     joinWindowMinutes: Math.trunc(
       clamp(pick('joinWindowMinutes') ?? EVENT_OPTION_DEFAULTS.joinWindowMinutes, 0, 120, 0),
     ),
+    lobbyOpenMessage: String(pick('lobbyOpenMessage', source.lobbyOpenMessage) ?? EVENT_OPTION_DEFAULTS.lobbyOpenMessage).slice(0, 220),
+    lobbyCancelMessage: String(pick('lobbyCancelMessage', source.lobbyCancelMessage) ?? EVENT_OPTION_DEFAULTS.lobbyCancelMessage).slice(0, 400),
+    lobbyStartedMessage: String(pick('lobbyStartedMessage', source.lobbyStartedMessage) ?? EVENT_OPTION_DEFAULTS.lobbyStartedMessage).slice(0, 220),
   };
+  // Keep legacy option keys in sync for existing panels and tests.
+  result.repeatMinutes = result.intervalMinutes;
+  result.minPlayers = result.minServerPlayers;
+  result.maxPlayers = result.maxParticipants;
 
   if (type === 'node_pyramid') {
     result.layers = Math.trunc(clamp(source.layers, 1, 5, 3));

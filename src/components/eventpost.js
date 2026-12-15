@@ -15,8 +15,11 @@ export default {
     const row = getCustomEvent(eventId);
     if (!row) throw new ValidationError('That event no longer exists.');
     if (action === 'join') {
-      if (row.status !== 'running') {
-        return ctx.reply({ content: 'That event has ended.', flags: MessageFlags.Ephemeral });
+      if (row.status !== 'running' && row.status !== 'lobby_open') {
+        return ctx.reply({
+          content: row.status === 'cancelled' ? 'That event was cancelled.' : 'That event has ended.',
+          flags: MessageFlags.Ephemeral,
+        });
       }
       const result = await joinEventPlayer({
         guildId: ctx.guildId,
@@ -25,14 +28,22 @@ export default {
         client: ctx.client,
         source: 'discord',
       });
-      return ctx.reply({
-        content: result.alreadyJoined
-          ? 'You are already in this event.'
-          : `You joined this event.${result.moved ? ' You were teleported to the event point.' : ''}`,
-        flags: MessageFlags.Ephemeral,
-      });
+      let content = result.alreadyJoined
+        ? 'You are already in this event.'
+        : result.lobby
+          ? result.started
+            ? 'You joined the lobby and the match is starting now.'
+            : 'You joined the lobby.'
+          : `You joined this event.${result.moved ? ' You were teleported to the event point.' : ''}`;
+      if (result.lobby && !result.started && result.event?.ends_at) {
+        content += ` Closes <t:${Math.floor(Number(result.event.ends_at) / 1000)}:R>.`;
+      }
+      return ctx.reply({ content, flags: MessageFlags.Ephemeral });
     }
     if (action === 'leave') {
+      if (row.status !== 'running' && row.status !== 'lobby_open') {
+        return ctx.reply({ content: 'That event is no longer open.', flags: MessageFlags.Ephemeral });
+      }
       const result = await leaveEventPlayer({
         guildId: ctx.guildId,
         type: row.event_type,

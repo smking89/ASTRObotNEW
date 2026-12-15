@@ -2,6 +2,7 @@ import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { clearServerZones, filterZoneNames, listServerZones, matchZoneName } from '../services/zones/zone-cleanup.js';
+import { clearNodeZones, resetNodeZoneTimers } from '../services/node-spawner-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 
@@ -27,11 +28,45 @@ export default {
     .addBooleanOption((option) => option.setName('list').setDescription('Show every zone name. Nothing is deleted.').setRequired(false))
     .addBooleanOption((option) =>
       option.setName('confirm').setDescription('Needed to delete every zone when no name or prefix is given.').setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option.setName('reset_node_timers').setDescription('Reset every node spawner timer to wait one full interval.').setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option.setName('node_zones').setDescription('Remove every configured node spawner zone.').setRequired(false),
     ),
   access: 'restricted',
   cooldownMs: 10_000,
   async execute(ctx) {
     await ctx.defer({ ephemeral: true });
+
+    if (ctx.option('reset_node_timers') === true) {
+      const count = resetNodeZoneTimers(ctx.guildId);
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: 'Node spawner timers reset',
+            description: count > 0 ? `Reset ${count} node zone timer(s). Each zone now waits one full interval.` : 'No node spawner zones are configured.',
+            color: COLORS.success,
+          }),
+        ],
+      });
+      return;
+    }
+
+    if (ctx.option('node_zones') === true) {
+      const count = clearNodeZones(ctx.guildId);
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: 'Node spawner zones removed',
+            description: count > 0 ? `Removed ${count} configured node zone(s).` : 'No node spawner zones are configured.',
+            color: COLORS.neutral,
+          }),
+        ],
+      });
+      return;
+    }
 
     const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
     if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');

@@ -140,13 +140,16 @@ export async function completeLinkFromChat({ guildId, gamertag, message, client 
 
   // Linked + the console role. A missing role or a low bot role must not
   // undo a link that already worked.
-  await applyLinkRolesFromClient({
+  const rolesApplied = await applyLinkRolesFromClient({
     client,
     guildId,
     userId: challenge.user_id,
     platform: challenge.platform,
     linked: true,
   });
+  const roleFixLine = rolesApplied
+    ? ''
+    : '\nStaff can run `/link-roles` to fix the bot role permissions for the Linked and platform roles.';
 
   // In-game confirmation, so the player sees the link worked without Discord.
   if (connection?.connected) {
@@ -158,7 +161,7 @@ export async function completeLinkFromChat({ guildId, gamertag, message, client 
   await notify(
     client,
     challenge,
-    `Account linked: **${challenge.gamertag}** (${challenge.platform}). Playtime coins, killfeed credit and shop delivery now work on every AstroBot server.`,
+    `Account linked: **${challenge.gamertag}** (${challenge.platform}). Playtime coins, killfeed credit and shop delivery now work on every AstroBot server.${roleFixLine}`,
   );
   return true;
 }

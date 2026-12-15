@@ -6,9 +6,9 @@ import {
   finishCustomEvent,
   joinEventPlayer,
   leaveEventPlayer,
-  startCustomEvent,
   stopBoothEvent,
 } from '../services/custom-event-service.js';
+import { cancelEventLobby, startConfiguredEvent } from '../services/event-lobby-service.js';
 
 function requireAdmin(ctx) {
   if (!ctx.grants?.has?.('admin') && !ctx.grants?.has?.('restricted')) {
@@ -99,7 +99,7 @@ export default {
       const type = eventDef(arg)?.id;
       if (!type) throw new ValidationError('Unknown event type.');
       await acknowledge(ctx);
-      const result = await startCustomEvent({
+      const result = await startConfiguredEvent({
         guildId: ctx.guildId,
         type,
         actorId: ctx.userId,
@@ -108,7 +108,9 @@ export default {
       const label = eventDef(type).label;
       const notice = type === 'booth'
         ? `🎲 **${label}** round started.`
-        : `▶️ **${label}** started · **${result.event.participants.length}** joined · **${result.spawned}** entity spawn(s) · **${result.teleported}** teleport(s).`;
+        : result.lobby
+          ? `🟡 **${label}** lobby is open · **${result.event.participants.length}** joined · closes <t:${Math.floor(Number(result.event.ends_at) / 1000)}:R>.`
+          : `▶️ **${label}** started · **${result.event.participants.length}** joined · **${result.spawned}** entity spawn(s) · **${result.teleported}** teleport(s).`;
       return ctx.panel('events', { event: type, notice });
     }
 
@@ -124,7 +126,22 @@ export default {
           notice: `⏹️ Booth round stopped: **${round.outcomes.length}** roll(s).`,
         });
       }
-      const result = await finishCustomEvent({
+      const active = activeCustomEvent(ctx.guildId, type) ?? activeCustomEvent(ctx.guildId);
+      if (active?.event_type === type && active.status === 'lobby_open') {
+        const cancelled = await cancelEventLobby({
+          guildId: ctx.guildId,
+          actorId: ctx.userId,
+          client: ctx.client,
+          reason: 'admin',
+        });
+        return ctx.panel('events', {
+          event: type,
+          notice: cancelled
+            ? `⏹️ **${eventDef(type).label}** lobby cancelled (${cancelled.count}/${cancelled.min} joined).`
+            : `**${eventDef(type).label}** lobby is already closed.`,
+        });
+      }
+      await finishCustomEvent({
         guildId: ctx.guildId,
         actorId: ctx.userId,
         client: ctx.client,

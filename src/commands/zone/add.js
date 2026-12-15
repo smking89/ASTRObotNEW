@@ -2,30 +2,69 @@ import { MessageFlags } from 'discord.js';
 import { addZone } from '../../services/zone-service.js';
 import { planHasFeature } from '../../services/plan-service.js';
 import { ValidationError } from '../../core/errors.js';
+import { runtime } from '../../core/runtime.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
+import { customId, row } from '../../ui/components.js';
+import { positionForUser } from '../../services/player-pose.js';
+import {
+  NODE_SHAPES,
+  createNodeZone,
+} from '../../services/node-spawner-service.js';
+import { nodeTypeSelect } from '../../components/nodezone.js';
 
 export default {
   name: 'add',
-  description: 'Add a staff zone by Sphere or Box.',
+  description: 'Add a staff zone, or create a recurring node spawner zone.',
   configure(sub) {
-    sub.addStringOption((option) => option.setName('name').setDescription('Zone name').setRequired(true).setMaxLength(60));
     sub.addStringOption((option) =>
-      option
-        .setName('mode')
-        .setDescription('safe stops war and event credit, pvp and nobuild are markers')
-        .setRequired(true)
-        .addChoices({ name: 'safe', value: 'safe' }, { name: 'pvp', value: 'pvp' }, { name: 'nobuild', value: 'nobuild' }),
+      option.setName('zone_name').setDescription('Unique node zone name, for example Sulfur_Cylinder').setRequired(false).setMaxLength(60),
     );
     sub.addStringOption((option) =>
       option
         .setName('shape')
-        .setDescription('Zone shape: Sphere or Box')
+        .setDescription('Node shape, or the legacy staff zone shape (Sphere/Box)')
         .setRequired(false)
-        .addChoices({ name: 'Sphere (circle)', value: 'sphere' }, { name: 'Box', value: 'box' }),
+        .addChoices(
+          { name: 'SINGLE', value: 'SINGLE' },
+          { name: 'RADIUS', value: 'RADIUS' },
+          { name: 'RING', value: 'RING' },
+          { name: 'GRID', value: 'GRID' },
+          { name: 'LINE', value: 'LINE' },
+          { name: 'WALL', value: 'WALL' },
+          { name: 'CYLINDER', value: 'CYLINDER' },
+          { name: 'DOME', value: 'DOME' },
+          { name: 'Sphere (staff zone)', value: 'sphere' },
+          { name: 'Box (staff zone)', value: 'box' },
+        ),
     );
-    sub.addNumberOption((option) => option.setName('x').setDescription('Zone centre X').setRequired(false));
-    sub.addNumberOption((option) => option.setName('z').setDescription('Zone centre Z').setRequired(false));
+    sub.addStringOption((option) =>
+      option
+        .setName('size')
+        .setDescription('Node zone size preset')
+        .setRequired(false)
+        .addChoices(
+          { name: 'SMALL', value: 'SMALL' },
+          { name: 'MEDIUM', value: 'MEDIUM' },
+          { name: 'LARGE', value: 'LARGE' },
+        ),
+    );
+    sub.addIntegerOption((option) =>
+      option.setName('interval_minutes').setDescription('Recurring node respawn timer in minutes').setRequired(false).setMinValue(1).setMaxValue(10080),
+    );
+    sub.addBooleanOption((option) =>
+      option.setName('announce_in_chat').setDescription('Announce the node zone spawn in game chat').setRequired(false),
+    );
+    sub.addStringOption((option) => option.setName('name').setDescription('Staff zone or node zone name').setRequired(false).setMaxLength(60));
+    sub.addStringOption((option) =>
+      option
+        .setName('mode')
+        .setDescription('Staff zone mode: safe stops war and event credit, pvp and nobuild are markers')
+        .setRequired(false)
+        .addChoices({ name: 'safe', value: 'safe' }, { name: 'pvp', value: 'pvp' }, { name: 'nobuild', value: 'nobuild' }),
+    );
+    sub.addNumberOption((option) => option.setName('x').setDescription('Staff zone centre X').setRequired(false));
+    sub.addNumberOption((option) => option.setName('z').setDescription('Staff zone centre Z').setRequired(false));
     sub.addIntegerOption((option) => option.setName('radius').setDescription('Sphere radius').setRequired(false).setMinValue(1).setMaxValue(5000));
     sub.addNumberOption((option) => option.setName('width').setDescription('Box width (X)').setRequired(false).setMinValue(1).setMaxValue(5000));
     sub.addNumberOption((option) => option.setName('depth').setDescription('Box depth (Z)').setRequired(false).setMinValue(1).setMaxValue(5000));
@@ -39,7 +78,54 @@ export default {
       throw new ValidationError('Custom zones are a Pro feature. Ask the server owner to upgrade.');
     }
 
-    const shapeChoice = String(ctx.option('shape') ?? '').toLowerCase();
+    const shapeRaw = String(ctx.option('shape') ?? '').trim();
+    const isNodeShape = NODE_SHAPES.includes(shapeRaw.toUpperCase());
+    const zoneName = String(ctx.option('zone_name') ?? '').trim();
+    const legacyName = String(ctx.option('name') ?? '').trim();
+    const sizeOption = ctx.option('size');
+    const intervalOption = ctx.option('interval_minutes');
+    const announceOption = ctx.option('announce_in_chat');
+    const isNodeRequest = Boolean(zoneName || isNodeShape || sizeOption || intervalOption !== null || announceOption !== null);
+
+    if (isNodeRequest) {
+      const name = zoneName || legacyName;
+      if (!name) throw new ValidationError('Give the node zone a name with `zone_name:`.');
+      if (!isNodeShape) {
+        throw new ValidationError('Pick a node shape: SINGLE, RADIUS, RING, GRID, LINE, WALL, CYLINDER or DOME.');
+      }
+      const connection = runtime.rconManager?.connectionFor?.(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      await ctx.defer({ ephemeral: true });
+      const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection });
+      const zone = createNodeZone({
+        guildId: ctx.guildId,
+        name,
+        shape: shapeRaw.toUpperCase(),
+        size: String(sizeOption ?? 'MEDIUM').toUpperCase(),
+        intervalMinutes: Number(intervalOption ?? 60),
+        announceInChat: announceOption !== false,
+        anchor: pose.position,
+        createdBy: ctx.userId,
+      });
+      // The multi-select comes right after /zone add and saves allowed_node_types.
+      await ctx.reply({
+        embeds: [
+          buildEmbed({
+            title: 'Node spawner saved',
+            color: COLORS.brand,
+            description: `**${zone.name}** · ${zone.shape} / ${zone.size} · every **${zone.intervalMinutes} min**\nAnchor: (${Math.round(zone.anchor.x)}, ${Math.round(zone.anchor.y)}, ${Math.round(zone.anchor.z)}) from ${pose.source}.\nPick 1 to 3 node types below to finish the zone.`,
+            footer: 'Node Spawners · /zone list',
+          }),
+        ],
+        components: [row(nodeTypeSelect(customId('nodezone', 'pick', zone.id), [], 'Pick 1 to 3 node types'))],
+      });
+      return;
+    }
+
+    const shapeChoice = shapeRaw.toLowerCase();
+    const mode = ctx.option('mode');
+    if (!legacyName) throw new ValidationError('Give the zone a name with `name:`.');
+    if (!mode) throw new ValidationError('Pick a zone mode: safe, pvp or nobuild.');
     const x = Number(ctx.option('x'));
     const z = Number(ctx.option('z'));
     const width = Number(ctx.option('width'));
@@ -74,8 +160,8 @@ export default {
 
     const zone = addZone({
       guildId: ctx.guildId,
-      name: ctx.option('name'),
-      mode: ctx.option('mode'),
+      name: legacyName,
+      mode,
       shape,
       createdBy: ctx.userId,
     });

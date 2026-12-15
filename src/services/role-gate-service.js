@@ -102,7 +102,9 @@ export function roleGateError(key, roleIds) {
   const list = normalizeRoleIds(roleIds)
     .map((id) => `<@&${id}>`)
     .join(', ');
-  return new ValidationError(`${label} needs one of these roles: ${list}.`);
+  return new ValidationError(
+    `${label} needs one of these roles: ${list}. Ask an admin to give you one of these roles, or update Feature roles in /config.`,
+  );
 }
 
 /** Throws when the member lacks a configured feature role. Staff bypass. */
@@ -110,7 +112,12 @@ export function assertFeatureRole({ settings, key, member, grants = null }) {
   if (!key) return;
   const gate = featureRoleGate(settings, key, member, { bypass: isGateBypass(grants) });
   if (gate.allowed) return;
-  throw new PermissionError('role gate', { message: roleGateError(key, gate.roleIds).message });
+  const denied = roleGateError(key, gate.roleIds);
+  throw new PermissionError('role gate', {
+    message: denied.message,
+    userMessage: denied.message,
+    meta: { roleGate: key, roleIds: gate.roleIds },
+  });
 }
 
 export function assertCommandRole({ settings, commandName, member, grants }) {

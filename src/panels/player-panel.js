@@ -6,10 +6,11 @@ import { listPendingSummonRequests } from '../db/repositories/unified-actions.js
 import { runtime } from '../core/runtime.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { button, customId, row, stringSelect } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { listLinkedOnlineTeammates } from '../services/action-engine.js';
 import { homeSlotLimit } from '../services/tp-service.js';
+import { getRaidAlertConfig, getRaidProfile, listTrustedIds } from '../services/raid-alert-service.js';
 import { truncate } from '../utils/format.js';
 
 const number = (value) => Math.round(Number(value) * 100) / 100;
@@ -52,6 +53,19 @@ export default {
       ...request,
       fromGamertag: getLink(ctx.guildId, request.from_user_id)?.gamertag ?? 'Teammate',
     }));
+
+    const raidProfile = getRaidProfile(ctx.guildId, ctx.userId);
+    const raidConfig = getRaidAlertConfig(ctx.guildId);
+    const trustedIds = listTrustedIds(ctx.guildId, ctx.userId);
+    const kitReadyAt = raidProfile?.kitLastClaim ? Number(raidProfile.kitLastClaim) + raidConfig.kitCooldownMinutes * 60_000 : 0;
+    const kitStatus = kitReadyAt > Date.now() ? `cooldown ends <t:${Math.floor(kitReadyAt / 1000)}:R>` : 'ready';
+    const raidStatus = [
+      `RF alert: **${raidProfile?.rfCode ? `${raidProfile.rfEnabled ? 'On' : 'Off'} · frequency ${raidProfile.rfCode}` : 'Not linked'}**`,
+      `Base radar: **${raidProfile?.base ? 'Set' : 'Not set'}**${raidProfile?.base ? ` at (${Math.round(raidProfile.base.x)}, ${Math.round(raidProfile.base.y)}, ${Math.round(raidProfile.base.z)})` : ''}`,
+      `Panic Button: **${raidProfile?.panicEnabled ? 'On' : 'Off'}** · phrase: **"I'm sorry!"**`,
+      `Trusted players: **${trustedIds.length}** · Raid kit: **${kitStatus}**`,
+      `RF cooldown: **${raidConfig.rfCooldownMinutes} min** · Linger radar: **${raidConfig.lingerChecks} checks of ${raidConfig.lingerRadiusM}m**`,
+    ].join('\n');
 
     const embed = buildEmbed({
       title: '📍 Teleports',
@@ -112,6 +126,10 @@ export default {
           value: selected ? `**${selected.gamertag}**` : 'Pick a teammate from the dropdown below.',
         },
         {
+          name: 'Raid alerts',
+          value: truncate(raidStatus, 1024),
+        },
+        {
           name: 'Kits & Dial-A-Ride',
           value: 'Use **Claim Kits & Rides** for the Discord fallback kit claim and vehicle summon.',
         },
@@ -120,6 +138,40 @@ export default {
     });
 
     const controls = [];
+    // Row 1: the five raid alert buttons. All labels use the SVG icon set.
+    controls.push(
+      row(
+        button({
+          id: customId('raid', 'rf'),
+          label: 'Link RF Raid Alert',
+          emoji: icon('rcon'),
+          style: ButtonStyle.Primary,
+        }),
+        button({
+          id: customId('raid', 'kit'),
+          label: 'Claim 2-Wire Raid Kit',
+          emoji: icon('kit'),
+          style: ButtonStyle.Success,
+        }),
+        button({
+          id: customId('raid', 'radar'),
+          label: 'Set Base Radar',
+          emoji: icon('map'),
+        }),
+        button({
+          id: customId('raid', 'trust'),
+          label: 'Manage Base Trust',
+          emoji: icon('team'),
+        }),
+        button({
+          id: customId('raid', 'panic'),
+          label: 'Toggle Panic Button',
+          emoji: icon('warning'),
+        }),
+      ),
+    );
+
+    // Row 2: home controls, kit claim and pending summons shortcut.
     controls.push(
       row(
         button({
@@ -139,6 +191,19 @@ export default {
           label: `Home Slot ${selectedSlot}/${slotLimit}`,
           emoji: icon('map'),
           disabled: slotLimit <= 1,
+        }),
+        button({
+          id: customId('ppanel', 'open-claim'),
+          label: 'Claim Kits & Rides',
+          emoji: icon('kit'),
+          style: ButtonStyle.Success,
+        }),
+        button({
+          id: customId('ppanel', 'summons'),
+          label: `Pending Summons (${pendingAll.length})`,
+          emoji: icon('mail'),
+          style: ButtonStyle.Primary,
+          disabled: pendingAll.length === 0,
         }),
       ),
     );
@@ -161,6 +226,7 @@ export default {
       );
     }
 
+    // Team controls and panel navigation share one row to stay inside 5 rows.
     controls.push(
       row(
         button({
@@ -175,6 +241,9 @@ export default {
           emoji: icon('mail'),
           disabled: !selected,
         }),
+        button({ id: customId('nav', 'back', 'player-panel'), label: 'Back', emoji: icon('back') }),
+        button({ id: customId('nav', 'refresh', 'player-panel'), label: 'Refresh', emoji: icon('refresh') }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
     );
 
@@ -195,27 +264,6 @@ export default {
       ]);
       controls.push(row(...pendingButtons));
     }
-
-    controls.push(
-      navRow({
-        backPanel: 'player-panel',
-        extra: [
-          button({
-            id: customId('ppanel', 'summons'),
-            label: `Pending Summons (${pendingAll.length})`,
-            emoji: icon('mail'),
-            style: ButtonStyle.Primary,
-            disabled: pendingAll.length === 0,
-          }),
-          button({
-            id: customId('ppanel', 'open-claim'),
-            label: 'Claim Kits & Rides',
-            emoji: icon('kit'),
-            style: ButtonStyle.Success,
-          }),
-        ],
-      }),
-    );
 
     return { embeds: [embed], components: controls };
   },
