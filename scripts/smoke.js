@@ -43,7 +43,15 @@ import {
   pickVerb,
   shownKillName,
 } from '../src/services/rcon/killfeed.js';
-import { buildPlaceholders, distanceLabel, usesPvePlaceholder } from '../src/services/rcon/placeholders.js';
+import {
+  buildPlaceholders,
+  distanceLabel,
+  GENERAL_PLACEHOLDERS,
+  LEGACY_PLACEHOLDERS,
+  PVE_PLACEHOLDERS,
+  PVP_PLACEHOLDERS,
+  usesPvePlaceholder,
+} from '../src/services/rcon/placeholders.js';
 import { buildGameBroadcastText, firstAdLastSent } from '../src/services/game-broadcast.js';
 import { buildEntitySpawnCommand, entitySpawnSucceeded, findSpawnEntity, searchSpawnEntities, SPAWN_ENTITIES } from '../src/config/entities.js';
 import { buildProtectCommands } from '../src/services/zones/protect-boxes.js';
@@ -1972,6 +1980,24 @@ async function main() {
     'unknown placeholders stay visible instead of vanishing',
     formatKillfeed(feedKill, { settings: getGuildSettings(GUILD), identity: feedIdentity, layout: '{NotAPlaceholder}' }) ===
       '{NotAPlaceholder}',
+  );
+
+  const { placeholdersPayload } = await import('../src/commands/placeholders.js');
+  const placeholderPayload = placeholdersPayload();
+  const placeholderEmbed = placeholderPayload.embeds[0].data ?? placeholderPayload.embeds[0];
+  const placeholderField = (name) => placeholderEmbed.fields.find((field) => field.name === name)?.value ?? '';
+  const placeholderText = JSON.stringify(placeholderPayload);
+  ok(
+    'placeholders command lists every killfeed token and the formatting notes',
+    placeholderEmbed.title === 'Killfeed Placeholders' &&
+      GENERAL_PLACEHOLDERS.every((token) => placeholderField('General Placeholders').includes(token)) &&
+      PVP_PLACEHOLDERS.every((token) => placeholderField('PvP Stat Placeholders').includes(token)) &&
+      PVE_PLACEHOLDERS.every((token) => placeholderField('PvE Stat Placeholders').includes(token)) &&
+      LEGACY_PLACEHOLDERS.every((token) => placeholderField('Legacy and Game Feed Tokens').includes(token)) &&
+      placeholderText.includes('rounded to 2 decimals') &&
+      placeholderText.includes('Mystery Box') &&
+      placeholderText.includes('{KillerPlayerName} killed {VictimPlayerName} from {Distance}'),
+    placeholderText.slice(0, 300),
   );
 
   getDb()
@@ -7157,7 +7183,7 @@ async function main() {
     JSON.stringify(pageCtx.panelCalls),
   );
 
-  const { featuresPayload } = await import('../src/services/panel-deploy.js');
+  const { featuresPayload, wikiPayload, PANEL_DEFINITIONS: panelDefinitions } = await import('../src/services/panel-deploy.js');
   const featureButtons = featuresPayload().components.flatMap((actionRow) => actionRow.components);
   ok(
     'features hub has a History & Timeline button',
@@ -7166,6 +7192,50 @@ async function main() {
         component.data?.label === 'History & Timeline' && String(component.data?.custom_id ?? '').includes('timeline'),
     ),
     JSON.stringify(featureButtons.map((component) => component.data?.label)),
+  );
+  const featureData = featuresPayload().embeds[0].data ?? featuresPayload().embeds[0];
+  const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
+  ok(
+    'features guide lists QR broadcasts, signs and placeholders',
+    footerHas(featureData.footer.text, 'v5') &&
+      /QR broadcast/i.test(featureText) &&
+      /entity and neon signs/i.test(featureText) &&
+      /\/placeholders/.test(featureText) &&
+      /PvP/i.test(featureText) &&
+      /PvE/i.test(featureText),
+    featureText.slice(0, 300),
+  );
+  const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
+  const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
+  ok(
+    'wiki guide lists features, QR broadcasts, signs and placeholders',
+    footerHas(wikiData.footer.text, 'v3') &&
+      /\/features/.test(wikiText) &&
+      /QR broadcast/i.test(wikiText) &&
+      /entity and neon signs/i.test(wikiText) &&
+      /\/placeholders/.test(wikiText) &&
+      /PvP/i.test(wikiText) &&
+      /PvE/i.test(wikiText) &&
+      /Mystery Box/.test(wikiText),
+    wikiText.slice(0, 300),
+  );
+  ok(
+    'features and wiki cards refresh posted panels',
+    panelDefinitions.features.revision === 5 && panelDefinitions.wiki.revision === 3,
+    `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
+  );
+  ok(
+    'new commands are registered for /commands and /features',
+    ['features', 'placeholders', 'qrbroadcast', 'sign'].every((name) => registry.commands.has(name)),
+    JSON.stringify(['features', 'placeholders', 'qrbroadcast', 'sign'].filter((name) => !registry.commands.has(name))),
+  );
+  const { COMMAND_HIGHLIGHTS } = await import('../src/commands/commands.js');
+  ok(
+    'commands guide highlights the new tools',
+    ['features', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
+      COMMAND_HIGHLIGHTS.some((entry) => entry.name === name),
+    ),
+    JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),
   );
 
   // --- analytics --------------------------------------------------------

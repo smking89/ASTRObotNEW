@@ -348,6 +348,10 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Player sign permissions | Player runs `/sign` with `colors:`, spacing 4, `protect:true`, a third saved sign, or `remove:true` on another player's sign, including while the Rust server is offline | Refused with the matching permission or ownership message before any connection error; own signs show in `/sign list:true`; player can remove only own sign | `src/commands/sign.js` |
 | [ ] | Empty clan brackets | Kill a player with no clan | No `[]` in the line | `formatKillfeed` |
 | [ ] | Game-feed placeholders | Use `{KillerPlayerName}`, `{KillerKD}` | Names, stats and ratios filled | `placeholders.js` |
+| [ ] | Placeholder list | Run `/placeholders` | Lists General, PvP, PvE and legacy tokens, formatting rules and the example | `src/commands/placeholders.js` |
+| [ ] | Command and feature guides | Run `/commands` and `/features` | `/commands` shows an **New and updated** field with `/features`, `/placeholders`, `/qrbroadcast` (staff only) and `/sign` links your roles unlock. `/features` lists QR broadcasts, signs and placeholders and links `/placeholders` | `src/commands/commands.js`, `src/services/panel-deploy.js` |
+| [ ] | Wiki card | Open `#astro-wiki` or deploy panels | Wiki lists `/features`, QR broadcasts, signs and a **Killfeed placeholders** section with `/placeholders`; the card refreshes at revision 3 | `src/services/panel-deploy.js`, `wikiPayload` |
+| [ ] | Features card | Open `#astro-features` or deploy panels | Features shows **QR broadcasts, signs and placeholders** and links `/placeholders`; the card refreshes at revision 5 | `src/services/panel-deploy.js`, `featuresPayload` |
 | [ ] | Embed mode | Enable `killfeed.embed` | Killer rank badge attached as thumbnail | `src/services/rcon/killfeed.js` |
 | [ ] | NPC filter | Kill a scientist | Hidden when `killfeed.showNpc` is off, coins still paid | `telemetry.js` → `handleKill` |
 | [ ] | Global feed | Enable `killfeed.globalEnabled`, set `channels.globalKillfeed` | Kill published within 5 seconds with the server label | `src/services/global-killfeed-service.js` |

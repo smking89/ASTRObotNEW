@@ -177,6 +177,20 @@ The **Kit Builder** panel sets a kit up without a command string:
   **Return box here** is a box at your feet that sends players back to the booth.
   No coordinates are typed.
 
+## Killfeed placeholders
+
+Run `/placeholders` to see every killfeed and game-feed token with its formatting rules. The reply is private and has five parts:
+
+- General Placeholders: names, kills, deaths, streaks, K/D, wallets, XP, levels, ranks, rival points, clan and team tags, badges, `{Currency}`, `{Stolen}` and `{Distance}`.
+- PvP Stat Placeholders: PvP kills, PvP deaths and PvP K/D for the killer and the victim.
+- PvE Stat Placeholders: PvE kills, PvE deaths and PvE K/D for the killer and the victim.
+- Legacy and Game Feed Tokens: `{killer}`, `{victim}`, `{weapon}`, `{distance}`, `{grid}`, `{server}` and the other old tokens.
+- Formatting notes: K/D rounds to 2 decimals. `{Distance}` shows `Mystery Box` when no position is tracked. A template with a PvE token replaces the stock message for PvE events. Unknown tokens stay visible.
+
+Example: `{KillerPlayerName} killed {VictimPlayerName} from {Distance}`.
+
+Use these tokens in `/config` → Killfeed, in the local killfeed layout and in the global killfeed layout.
+
 ## NPC names in the killfeed
 
 Console prefabs map to clean names: Tunnel Dweller, Underwater Dweller, Heavy

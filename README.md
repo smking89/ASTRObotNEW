@@ -210,7 +210,7 @@ attaches it to the parent's payload.
 
 ## Command dictionary
 
-### Parent commands (15)
+### Parent commands (16)
 
 | Command | Access | Subcommands |
 | --- | --- | --- |
@@ -224,6 +224,7 @@ attaches it to the parent's payload.
 | `/mod` | staff | panel only |
 | `/partner` | admin | `request`, `status` |
 | `/plan` | restricted | panel only |
+| `/qrbroadcast` | restricted | `create`, `delete`, `test`, `toggle` |
 | `/referral` | player | `create`, `redeem`, `leaderboard` |
 | `/server` | admin | `manage`, `backup`, `template`, `wipe`, `repair`, `status` |
 | `/set` | restricted | `pricing`, `channel`, `message`, `style`, `roles`, `lfg` |
@@ -236,14 +237,14 @@ Every parent also accepts the generated `panel` subcommand (or its own `panel` s
 ### Standalone commands
 
 Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/claim`, `/commands`,
-`/features`, `/freeroles`, `/invites`, `/link`, `/unlink`, `/market`, `/player-panel`, `/play`,
-`/progression`, `/shop`, `/support`.
+`/features`, `/freeroles`, `/invites`, `/link`, `/unlink`, `/market`, `/placeholders`, `/player-panel`, `/play`,
+`/progression`, `/shop`, `/sign`, `/support`.
 
 Staff: `/competition`, `/kill-race`, `/mod-panel`, `/role-backups`, `/shop-report`.
 
 Administrators and restricted roles: `/admin-panel`, `/announcements`, `/deploy-panels`,
 `/feature-switches`, `/game-asset`, `/give`, `/kit-panel`, `/market-panel`, `/nuke`, `/onboarding`,
-`/owner-panel`, `/poll`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`,
+`/owner-panel`, `/poll`, `/qr`, `/reaction-roles`, `/rules`, `/shop-mint`, `/shop-panel`, `/support-setup`,
 `/transfer`, `/link-roles`, `/server-name`, `/vip-store`, `/welcome-card`.
 
 `/support-setup` creates the AstroBot ticket layout: the **Bot Owner** and **Staff** roles, the
@@ -399,8 +400,8 @@ Events**.
   stored ballots. Open `/poll` with no question for the admin panel: basic analytics show totals,
   and advanced analytics show each voter's Xbox Gamertag / PSN ID, rival score, clan tag, team tag
   and clan rank.
-- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts and signs.
-- Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the new staff panels. The staff hub, admin hub and owner hub also list both panels.
+- The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs and killfeed placeholders. `/features` lists every system, and `/placeholders` lists every killfeed and game-feed token.
+- Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
 - Channel and role names carry no emoji. Discord cannot show custom emoji in names, so every template uses plain names.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
@@ -509,6 +510,7 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
   ratios round to two decimals and use their own kill/death groups. `{Distance}` is killer-to-victim
   metres when a position is tracked, otherwise `Mystery Box`. `{Stolen}` is the wallet amount taken
   from the victim by that kill. Unknown tokens are left untouched so template typos stay visible.
+  Run `/placeholders` in Discord to see every token, the legacy tokens and the formatting rules.
 - Telemetry routes joins, leaves, kills, suicides, chat, structure damage and server status to the
   configured channels, awards kill coins/XP, and pushes RaidLink alerts to a team's private channel.
 - ZORP reduces damage for offline teams inside their registered zone; SRP blocks raiding outside

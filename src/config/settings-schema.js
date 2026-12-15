@@ -375,7 +375,7 @@ export const CONFIG_SECTIONS = Object.freeze({
   killfeed: {
     label: 'Killfeed',
     emoji: '💀',
-    description: 'Display channel, layout placeholders and currency rewards.',
+    description: 'Display channel, layout placeholders and currency rewards. Run /placeholders to see every token.',
     command: 'killfeed',
     fields: [
       boolean('killfeed.enabled', 'Killfeed enabled'),
@@ -395,8 +395,8 @@ export const CONFIG_SECTIONS = Object.freeze({
       number('killfeed.rewardCoins', 'Kill reward'),
       number('economy.killRewardPlayer', 'Player kill reward'),
       number('economy.killRewardScientist', 'Scientist kill reward'),
-      text('killfeed.layout', 'Layout template'),
-      text('killfeed.globalLayout', 'Global layout template', 'Placeholders include {server} and the standard kill tokens.'),
+      text('killfeed.layout', 'Layout template', 'Run /placeholders to see every killfeed and game-feed token.'),
+      text('killfeed.globalLayout', 'Global layout template', 'Run /placeholders to see every token. Includes {server} and the standard kill tokens.'),
     ],
   },
   rules: {

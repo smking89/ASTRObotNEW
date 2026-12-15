@@ -69,6 +69,24 @@ export const PVE_PLACEHOLDERS = Object.freeze([
   '{VictimPvEKD}',
 ]);
 
+export const LEGACY_PLACEHOLDERS = Object.freeze([
+  '{killer}',
+  '{victim}',
+  '{weapon}',
+  '{Weapon}',
+  '{verb}',
+  '{distance}',
+  '{grid}',
+  '{Grid}',
+  '{killer_clan}',
+  '{victim_clan}',
+  '{killer_id}',
+  '{victim_id}',
+  '{server}',
+  '{Server}',
+  '{time}',
+]);
+
 /** True when a template asks for a PvE statistic, used to route PvE events. */
 export function usesPvePlaceholder(template) {
   return PVE_PLACEHOLDERS.some((token) => String(template ?? '').includes(token));

@@ -47,23 +47,24 @@ export function featuresPayload(ids = null) {
         title: '✨ AstroBot Features',
         color: COLORS.brand,
         description:
-          'Every AstroBot system in one place. Use `/commands` to see what your roles unlock, or open a panel with the button below.',
+          'Every AstroBot system in one place. Run `/features` to open this guide again. Use `/commands` to see what your roles unlock, or open a panel with the button below.',
         fields: [
           { name: '💰 Economy & marketplace', value: 'Wallets, banks, shops, kits, auctions, player trading, marketplace fees and Astro Pro pricing tiers.', inline: false },
           { name: '📊 Poll intelligence', value: 'Basic totals and advanced voter profiles: Xbox Gamertag / PSN ID, Astro Score rival rating, clan tag, team tag and clan rank.', inline: false },
           { name: '🎮 Games & progression', value: 'Solo casino games, 1v1 duels, jackpots, battle pass, daily streaks, badges, bounties, leaderboards and referrals.', inline: false },
           { name: '🛡️ Teams & wars', value: 'Clans, team tags, member ranks, rival wins, team wars, ORP zones and shared clan identity.', inline: false },
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
-          { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation, backups, QR broadcast presets and in-game entity and neon signs.', inline: false },
+          { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
+          { name: '📺 QR broadcasts, signs and placeholders', value: 'Repeating QR broadcast presets from `/qrbroadcast`, entity and neon signs from `/sign`, and the `/placeholders` guide for every killfeed and game feed token. It covers PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
           { name: '🎨 White-label branding', value: 'Backup-first brand controls from `/white-label`, with transparent favicon and wordmark uploads, a reusable asset library and reset-to-default.', inline: false },
           {
             name: '⌨️ Command list',
-            value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('claim', ids)}, ${commandLink('team', ids)} or ${commandLink('support', ids)}.`,
+            value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('claim', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v4',
+        footer: 'AstroBot panel · astro features · v5',
       }),
     ],
     components: [
@@ -88,17 +89,18 @@ export function wikiPayload() {
         description:
           'Guides for every AstroBot system. Pick the section you need. Staff tools need a staff role.',
         fields: [
-          { name: '🚀 Start here', value: 'Run `/link` to connect your Xbox or PSN name. Run `/commands` to see what your roles unlock. The player hub holds every panel.', inline: false },
+          { name: '🚀 Start here', value: 'Run `/link` to connect your Xbox or PSN name. Run `/commands` to see what your roles unlock. Run `/features` for the full feature guide. The player hub holds every panel.', inline: false },
           { name: '🎫 Support', value: 'Use the buttons in #player-support to open a private ticket. Only you and staff see it. Closed tickets move to a private archive that only bot owners and admins can see.', inline: false },
           { name: '💰 Coins, shop and market', value: 'Use `/shop` for kits and packs. Use `/claim` for your daily streak. Use `/market` to trade with players. Use `/leaderboards` to see the top players.', inline: false },
           { name: '🎮 Games', value: 'Use `/play` for solo casino games and 1v1 duels. Every wager uses coins from your wallet.', inline: false },
           { name: '🛡️ Teams, wars and events', value: 'Use `/team` to create a clan and set an ORP zone. Use `/challenge` for a 1v1 wager. Use `/bounty` to place a bounty. Use `/battle-pass` and `/progression` to see your rewards.', inline: false },
           { name: '👋 Community', value: 'Use `/freeroles` to pick roles. Use `/poll` to start a vote. Use `/lfg` to find teammates. Use `/referral` to invite friends.', inline: false },
           { name: '📺 QR broadcasts and signs', value: 'Use `/qrbroadcast panel` to create, test, pause or delete repeating QR broadcast presets by name. Use `/sign` or `/sign panel:true` for entity and neon signs; staff manage saved signs by name in the Signs panel.', inline: false },
+          { name: '📋 Killfeed placeholders', value: 'Run `/placeholders` to see every token and formatting rule. General tokens cover names, kills, deaths, streaks, K/D, wallets, XP, levels, ranks, rival points, clan and team tags, badges, currency, stolen coins and distance. PvP and PvE tokens use their own kills and deaths. K/D rounds to 2 decimals, and `{Distance}` shows Mystery Box when no position is tracked. Use the tokens in `/config` → Killfeed.', inline: false },
           { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools. The staff panel also opens QR broadcasts and signs for any staff role.', inline: false },
           { name: '❓ Still stuck?', value: 'Open a ticket from #player-support. Give your server name, your gamertag and a short description of the problem.', inline: false },
         ],
-        footer: 'AstroBot panel · astro wiki · v2',
+        footer: 'AstroBot panel · astro wiki · v3',
       }),
     ],
     components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: '✨', style: ButtonStyle.Success }))],
@@ -110,9 +112,11 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
   { label: 'Polls', tokens: [/poll/i] },
   { label: 'Economy', tokens: [/economy/i] },
   { label: 'Server operations', tokens: [/RCON/i] },
+  { label: 'QR broadcasts and signs', tokens: [/QR broadcast/i, /entity and neon signs/i] },
+  { label: 'Killfeed placeholders', tokens: [/\/placeholders/, /PvP/i, /PvE/i, /game feed/i] },
   { label: 'Templates', tokens: [/template/i] },
   { label: 'Astro Pro', tokens: [/Astro Pro/i] },
-  { label: 'Command discovery', tokens: [/\/commands/] },
+  { label: 'Command discovery', tokens: [/\/commands/, /\/features/] },
 ]);
 
 /**
@@ -371,13 +375,13 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 4,
+    revision: 5,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },
   wiki: {
     marker: 'AstroBot panel · astro wiki',
-    revision: 2,
+    revision: 3,
     payload: () => wikiPayload(),
   },
 });
