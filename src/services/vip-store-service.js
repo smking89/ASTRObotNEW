@@ -12,6 +12,7 @@ import * as purchases from '../db/repositories/vip-purchases.js';
 import * as coupons from '../db/repositories/vip-coupons.js';
 import { listGuilds } from '../db/repositories/guilds.js';
 import { trackAction } from './analytics-tracker.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('vip-store');
 
@@ -247,7 +248,8 @@ async function findOrCreateChannel(guild) {
 
   // Iterate the cache: a real client has a Collection, a test may pass a Map.
   const named = [...guild.channels.cache.values()].find(
-    (channel) => channel.type === ChannelType.GuildText && channel.name === VIP_STORE_CHANNEL,
+    (channel) =>
+      channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === VIP_STORE_CHANNEL,
   );
   if (named) return named;
 

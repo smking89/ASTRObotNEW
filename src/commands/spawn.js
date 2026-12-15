@@ -10,7 +10,7 @@ import { listSpawnPoints, removeSpawnPoint, saveSpawnPoint, spawnEntityAtStaff }
 export default {
   data: new SlashCommandBuilder()
     .setName('spawn')
-    .setDescription('Spawn an entity at your feet, or repeat it on a timer. Staff only. No ids to type.')
+    .setDescription('Spawn an entity at your feet, or repeat it on a timer. Staff only.')
     .setDMPermission(false)
     .addStringOption((option) =>
       option.setName('entity').setDescription('Pick an entity. Start typing to search.').setRequired(false).setAutocomplete(true),

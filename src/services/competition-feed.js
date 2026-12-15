@@ -6,6 +6,7 @@ import { footerHas } from '../ui/embed-markers.js';
 import { COLORS } from '../config/constants.js';
 import { formatNumber } from '../utils/format.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('competitions');
 
@@ -23,7 +24,7 @@ function competitionChannel(guildId, guild) {
   if (configured) return guild?.channels?.cache?.get(configured) ?? null;
   return (
     [...(guild?.channels?.cache?.values() ?? [])].find(
-      (channel) => channel.type === ChannelType.GuildText && CHANNEL_NAME.test(channel.name),
+      (channel) => channel.type === ChannelType.GuildText && CHANNEL_NAME.test(normalizeStructureName(channel.name)),
     ) ?? null
   );
 }

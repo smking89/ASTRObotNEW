@@ -49,6 +49,12 @@ export const GENERAL_PLACEHOLDERS = Object.freeze([
   '{Currency}',
   '{Stolen}',
   '{Distance}',
+  '{KillerBadgeIcon}',
+  '{VictimBadgeIcon}',
+  '{KillerRankIcon}',
+  '{VictimRankIcon}',
+  '{KillerRivalWins}',
+  '{VictimRivalWins}',
 ]);
 
 export const PVP_PLACEHOLDERS = Object.freeze([

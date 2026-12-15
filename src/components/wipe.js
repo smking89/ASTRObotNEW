@@ -3,12 +3,19 @@ import { createWipeProfile, deleteWipeProfile, getWipeProfile, updateWipeProfile
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { listServers } from '../db/repositories/servers.js';
 import {
+  executeRefresh,
   executeWipe,
+  nextRefreshAt,
   nextWipeAt,
   parseCountdowns,
+  parseOptionalCountdowns,
   parseMapRotation,
+  parseRefreshFrequency,
+  parseRefreshTime,
+  parseWeekday,
   parseWipeMessages,
   restartDelayFor,
+  WEEKDAY_NAMES,
   WIPE_TYPES,
   wipePreview,
 } from '../services/wipe-service.js';
@@ -178,6 +185,96 @@ export default {
 
     if (action === 'tool') {
       const tool = String(ctx.values?.[0] ?? '');
+      if (tool === 'refresh') {
+        const zone = formatTimeZone(getGuildSettings(ctx.guildId).announcements?.timezone);
+        return ctx.modal(
+          modal({
+            id: customId('wipe', 'refresh', profile.id),
+            title: 'Server refresh schedule',
+            fields: [
+              {
+                id: 'enabled',
+                label: 'Refresh on? yes or no',
+                value: Number(profile.refresh_enabled) ? 'yes' : 'no',
+                placeholder: 'yes',
+                required: false,
+                maxLength: 5,
+              },
+              {
+                id: 'time',
+                label: `Refresh time (${zone}, HH:MM)`,
+                value: profile.refresh_time ?? '04:00',
+                placeholder: '04:00',
+                required: false,
+                maxLength: 5,
+              },
+              {
+                id: 'frequency',
+                label: 'How often: daily, weekly, or hours (e.g. 12)',
+                value:
+                  profile.refresh_frequency === 'interval'
+                    ? String(profile.refresh_interval_hours ?? 24)
+                    : profile.refresh_frequency ?? 'daily',
+                placeholder: 'daily',
+                required: false,
+                maxLength: 30,
+              },
+              {
+                id: 'weekday',
+                label: 'Weekly day (Monday-Sunday, weekly only)',
+                value:
+                  profile.refresh_weekday == null ? '' : WEEKDAY_NAMES[Number(profile.refresh_weekday)] ?? '',
+                placeholder: 'Monday',
+                required: false,
+                maxLength: 10,
+              },
+              {
+                id: 'countdowns',
+                label: 'Refresh warning minutes (blank = off)',
+                value: profile.refresh_countdowns ?? '15,5',
+                placeholder: '15,5',
+                required: false,
+                maxLength: 60,
+              },
+            ],
+          }),
+        );
+      }
+      if (tool === 'timer') {
+        const enabled = !Number(profile.timer);
+        updateWipeProfile(profile.id, { timer: enabled ? 1 : 0, timer_channel_id: null, timer_message_id: null });
+        return ctx.panel('wipe', {
+          selected: profile.id,
+          notice: `Wipe countdown timer ${enabled ? 'enabled' : 'disabled'}.`,
+        });
+      }
+      if (tool === 'refreshtimer') {
+        const enabled = !Number(profile.refresh_timer);
+        updateWipeProfile(profile.id, {
+          refresh_timer: enabled ? 1 : 0,
+          refresh_timer_channel_id: null,
+          refresh_timer_message_id: null,
+        });
+        return ctx.panel('wipe', {
+          selected: profile.id,
+          notice: `Refresh countdown timer ${enabled ? 'enabled' : 'disabled'}.`,
+        });
+      }
+      if (tool === 'refresh_now') {
+        await ctx.deferUpdate();
+        const result = await executeRefresh(profile, { client: ctx.client, rconManager: runtime.rconManager });
+        return ctx.panel('wipe', {
+          selected: profile.id,
+          notice: [
+            `Refreshed **${profile.name}**.`,
+            result.commands.length ? `Sent \`${result.commands.join('` · `')}\`.` : 'No refresh command sent (test profile).',
+            `Next refresh: <t:${Math.floor(result.next / 1000)}:F>.`,
+            result.errors.length ? `Warnings: ${result.errors.slice(0, 3).join('; ')}` : null,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        });
+      }
       if (tool === 'widget') {
         const enabled = !Number(profile.widget);
         updateWipeProfile(profile.id, { widget: enabled ? 1 : 0, widget_message_id: null, widget_channel_id: null });
@@ -224,6 +321,67 @@ export default {
           }),
         );
       }
+    }
+
+    if (action === 'refresh') {
+      if (!ctx.isModal) {
+        const zone = formatTimeZone(getGuildSettings(ctx.guildId).announcements?.timezone);
+        return ctx.modal(
+          modal({
+            id: customId('wipe', 'refresh', profile.id),
+            title: 'Server refresh schedule',
+            fields: [
+              { id: 'enabled', label: 'Refresh on? yes or no', value: Number(profile.refresh_enabled) ? 'yes' : 'no', placeholder: 'yes', required: false, maxLength: 5 },
+              { id: 'time', label: `Refresh time (${zone}, HH:MM)`, value: profile.refresh_time ?? '04:00', placeholder: '04:00', required: false, maxLength: 5 },
+              { id: 'frequency', label: 'How often: daily, weekly, or hours (e.g. 12)', value: profile.refresh_frequency === 'interval' ? String(profile.refresh_interval_hours ?? 24) : profile.refresh_frequency ?? 'daily', placeholder: 'daily', required: false, maxLength: 30 },
+              { id: 'weekday', label: 'Weekly day (Monday-Sunday, weekly only)', value: profile.refresh_weekday == null ? '' : WEEKDAY_NAMES[Number(profile.refresh_weekday)] ?? '', placeholder: 'Monday', required: false, maxLength: 10 },
+              { id: 'countdowns', label: 'Refresh warning minutes (blank = off)', value: profile.refresh_countdowns ?? '15,5', placeholder: '15,5', required: false, maxLength: 60 },
+            ],
+          }),
+        );
+      }
+
+      const zone = formatTimeZone(getGuildSettings(ctx.guildId).announcements?.timezone);
+      const rawEnabled = String(ctx.option('enabled') ?? '').trim().toLowerCase();
+      const enabled = ['yes', 'true', 'on', '1', 'enabled'].includes(rawEnabled);
+      const time = parseRefreshTime(ctx.option('time') ?? '04:00');
+      const parsed = parseRefreshFrequency(ctx.option('frequency') ?? 'daily');
+      const weekday = parsed.frequency === 'weekly' ? parseWeekday(ctx.option('weekday')) : null;
+      if (parsed.frequency === 'weekly' && weekday == null) {
+        throw new ValidationError('Weekly refresh needs a weekday, for example Monday.');
+      }
+      const stages = parseOptionalCountdowns(ctx.option('countdowns'));
+      const next = enabled
+        ? nextRefreshAt(
+            {
+              refresh_frequency: parsed.frequency,
+              refresh_interval_hours: parsed.intervalHours,
+              refresh_time: time,
+              refresh_weekday: weekday,
+            },
+            Date.now(),
+            zone,
+          )
+        : null;
+      updateWipeProfile(profile.id, {
+        refresh_enabled: enabled ? 1 : 0,
+        refresh_frequency: parsed.frequency,
+        refresh_interval_hours: parsed.intervalHours,
+        refresh_time: time,
+        refresh_weekday: weekday,
+        refresh_countdowns: stages.join(','),
+        next_refresh_at: next,
+        announced_refresh_stages: '',
+        refresh_awaiting_online: 0,
+        refresh_online_after: null,
+        refresh_online_announced_at: null,
+      });
+      return ctx.panel('wipe', {
+        selected: profile.id,
+        notice: enabled
+          ? `Server refresh saved: ${parsed.frequency === 'weekly' ? `weekly on ${WEEKDAY_NAMES[weekday]}` : parsed.frequency === 'interval' ? `every ${parsed.intervalHours}h` : 'daily'} at ${time} (${zone}). Next one is <t:${Math.floor(next / 1000)}:F>.`
+          : 'Server refresh disabled.',
+      });
     }
 
     if (action === 'channels') {

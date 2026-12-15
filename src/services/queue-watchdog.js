@@ -1,5 +1,6 @@
 import { COLORS } from '../config/constants.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { buildEmbed } from '../ui/embeds.js';
 
@@ -29,7 +30,9 @@ export function queueIssues({ connections, rconManager, now = Date.now(), staleM
 
 function alertChannel(guild, settings) {
   const named = [...guild.channels.cache.values()].find(
-    (channel) => channel.isTextBased?.() && /system.?alerts|queue.?alert|bot.?alert/i.test(channel.name ?? ''),
+    (channel) =>
+      channel.isTextBased?.() &&
+      /system.?alerts|queue.?alert|bot.?alert/i.test(normalizeStructureName(channel.name)),
   );
   if (named) return named;
 

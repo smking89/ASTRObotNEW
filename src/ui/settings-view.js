@@ -84,7 +84,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
     color: COLORS.brand,
     fields,
     footer: activeField
-      ? 'The dropdown lists live server channels — no IDs to type'
+      ? 'The dropdown lists live server channels'
       : `${section.fields.length} setting(s) · changes are saved immediately`,
   });
 

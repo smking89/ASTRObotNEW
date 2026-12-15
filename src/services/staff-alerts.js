@@ -4,6 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('staff-alerts');
 
@@ -27,7 +28,8 @@ export function pickStaffChannel(guild, settingsOverride = undefined) {
   }
   return (
     [...guild.channels.cache.values()].find(
-      (channel) => channel?.isTextBased?.() && /staff[- ]?(hub|review|chat|operations|log)/i.test(String(channel.name ?? '')),
+      (channel) =>
+        channel?.isTextBased?.() && /staff[- ]?(hub|review|chat|operations|log)/i.test(normalizeStructureName(channel.name)),
     ) ?? null
   );
 }
@@ -55,7 +57,7 @@ export function pickBotLogChannel(guild, settingsOverride = undefined) {
   }
   return (
     [...(guild?.channels?.cache?.values?.() ?? [])].find(
-      (channel) => channel?.isTextBased?.() && BOT_LOG_NAME.test(String(channel.name ?? '')),
+      (channel) => channel?.isTextBased?.() && BOT_LOG_NAME.test(normalizeStructureName(channel.name)),
     ) ?? null
   );
 }

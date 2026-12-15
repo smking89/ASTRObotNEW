@@ -1,5 +1,6 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { env } from '../config/env.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const OWNER_ROLE = 'Server Owners';
 const CHANNEL_NAME = 'partners';
@@ -42,7 +43,9 @@ export async function ensureOwnerAccess(client, userId) {
     }
     // Direct user overwrite: an owner sees the board even before the role is
     // cached, and does not need any other permission in the dev server.
-    const board = guild.channels.cache.find((entry) => entry.name === CHANNEL_NAME && entry.type === ChannelType.GuildText);
+    const board = guild.channels.cache.find(
+      (entry) => normalizeStructureName(entry.name) === CHANNEL_NAME && entry.type === ChannelType.GuildText,
+    );
     await board?.permissionOverwrites
       ?.edit(userId, { ViewChannel: true, SendMessages: false, ReadMessageHistory: true })
       .catch(() => null);
@@ -67,7 +70,9 @@ export async function ensureBoardChannel(client, userId) {
     await member.roles.add(role, 'Server owner posted on the partner board').catch(() => null);
   }
 
-  let channel = guild.channels.cache.find((entry) => entry.name === CHANNEL_NAME && entry.type === ChannelType.GuildText);
+  let channel = guild.channels.cache.find(
+    (entry) => normalizeStructureName(entry.name) === CHANNEL_NAME && entry.type === ChannelType.GuildText,
+  );
   if (!channel) {
     channel = await guild.channels.create({
       name: CHANNEL_NAME,

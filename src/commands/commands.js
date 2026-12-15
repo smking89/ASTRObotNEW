@@ -14,6 +14,7 @@ const LADDER = ['player', 'team', 'staff', 'admin', 'restricted', 'developer'];
 /** New tools shown in their own field when the member can use them. */
 export const COMMAND_HIGHLIGHTS = Object.freeze([
   { name: 'features', summary: 'the full AstroBot feature guide' },
+  { name: 'builder', summary: 'interactive five-row killfeed and message template builder' },
   { name: 'placeholders', summary: 'every killfeed and game-feed placeholder token' },
   { name: 'qrbroadcast', summary: 'repeating QR broadcasts by preset name' },
   { name: 'sign', summary: 'entity and neon signs by name' },

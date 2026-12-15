@@ -5,6 +5,7 @@ import { sendStaffAlert } from './staff-alerts.js';
 import { footerStarts } from '../ui/embed-markers.js';
 import { getPreviewHealthAlert, savePreviewHealthAlert, savePreviewHealthRun } from '../db/repositories/preview-health.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('preview-health');
 const DAY_MS = 24 * 3_600_000;
@@ -72,7 +73,7 @@ export async function checkPreviewHealth({ client, notify = true } = {}) {
   for (const guild of client.guilds.cache.values()) {
     try {
       const channel = [...guild.channels.cache.values()].find(
-        (item) => item?.isTextBased?.() && /bot.?previews/i.test(String(item.name ?? '')),
+        (item) => item?.isTextBased?.() && /bot.?previews/i.test(normalizeStructureName(item.name)),
       );
       if (!channel) continue;
 

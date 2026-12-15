@@ -4,6 +4,8 @@ import { env } from '../config/env.js';
 import { createJsonStore } from './zones/zone-store.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { rebuildSavedSigns } from './entity-signs.js';
+import { listSigns, rebuildNeonSign } from './zones/neon-signs.js';
+import { resetWipeCoordinateData } from './wipe-reset.js';
 
 /**
  * Watches the game-server uptime and puts saved signs back after a restart.
@@ -34,18 +36,56 @@ export function serverRestarted({ previous, current, slackSeconds = 5 }) {
   return current + slackSeconds < previous;
 }
 
+/** Reads the map identity from a `serverinfo` reply. */
+export function parseServerMap(reply) {
+  const raw = typeof reply === 'string' ? reply : JSON.stringify(reply ?? '');
+  const seed = /"Seed"\s*:\s*(\d+)/i.exec(raw)?.[1] ?? /\bSeed\b["':=\s]+(\d+)/i.exec(raw)?.[1];
+  const worldsize =
+    /"WorldSize"\s*:\s*(\d+(?:\.\d+)?)/i.exec(raw)?.[1] ??
+    /\bWorldSize\b["':=\s]+(\d+(?:\.\d+)?)/i.exec(raw)?.[1];
+  return {
+    seed: seed == null ? null : Number(seed),
+    worldsize: worldsize == null ? null : Number(worldsize),
+  };
+}
+
+/** True when two known map identities differ. */
+export function mapChanged({ previous, current } = {}) {
+  if (!previous || !current) return false;
+  if (previous.seed != null && current.seed != null && Number(previous.seed) !== Number(current.seed)) return true;
+  if (
+    previous.worldsize != null &&
+    current.worldsize != null &&
+    Number(previous.worldsize) !== Number(current.worldsize)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function readServerState(guildId) {
+  const { servers } = await uptimeStore.read();
+  return (servers ?? []).find((entry) => String(entry.guildId) === String(guildId)) ?? null;
+}
+
 /** The `serverinfo` uptime saved for a server, or null. */
 export async function readUptimeState(guildId) {
-  const { servers } = await uptimeStore.read();
-  const row = (servers ?? []).find((entry) => String(entry.guildId) === String(guildId));
+  const row = await readServerState(guildId);
   const value = Number(row?.uptime);
   return Number.isFinite(value) ? value : null;
 }
 
-export async function writeUptimeState(guildId, uptime, now = Date.now()) {
+export async function writeUptimeState(guildId, uptime, now = Date.now(), map = {}) {
   const state = await uptimeStore.read();
   const servers = (state.servers ?? []).filter((entry) => String(entry.guildId) !== String(guildId));
-  servers.push({ guildId: String(guildId), name: 'state', uptime, seenAt: now });
+  servers.push({
+    guildId: String(guildId),
+    name: 'state',
+    uptime,
+    seed: map?.seed ?? null,
+    worldsize: map?.worldsize ?? null,
+    seenAt: now,
+  });
   await uptimeStore.write({ ...state, servers });
 }
 
@@ -64,18 +104,34 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
       for (const connection of rconManager?.connections?.values?.() ?? []) {
         if (!connection?.connected) continue;
         const guildId = String(connection.guildId);
-        const uptime = parseServerUptime(await connection.request('serverinfo', 6000).catch(() => null));
+        const info = await connection.request('serverinfo', 6000).catch(() => null);
+        const uptime = parseServerUptime(info);
         if (uptime == null) continue;
+        const map = parseServerMap(info);
 
-        const previous = await readUptimeState(guildId);
+        const state = await readServerState(guildId);
+        const previousUptime = Number(state?.uptime);
+        const previous = Number.isFinite(previousUptime) ? previousUptime : null;
         if (!serverRestarted({ previous, current: uptime })) {
-          await writeUptimeState(guildId, uptime);
+          await writeUptimeState(guildId, uptime, Date.now(), map);
+          continue;
+        }
+
+        // A new seed or map size means a wipe: old coordinates are wrong, so
+        // saved signs and events are reset instead of rebuilt on the new map.
+        const previousMap = state ? { seed: state.seed, worldsize: state.worldsize } : null;
+        if (mapChanged({ previous: previousMap, current: map })) {
+          const reset = await resetWipeCoordinateData({ guildId });
+          log.info(
+            `Server ${guildId} changed map (${previousMap.seed ?? '?'} -> ${map.seed ?? '?'}). Reset ${reset.total} saved map item(s); signs and events need new coordinates.`,
+          );
+          await writeUptimeState(guildId, uptime, Date.now(), map);
           continue;
         }
 
         // Staff can keep a saved sign down: `/sign autobuild:false`.
         if (getGuildSettings(guildId)?.entitySigns?.autoRebuild === false) {
-          await writeUptimeState(guildId, uptime);
+          await writeUptimeState(guildId, uptime, Date.now(), map);
           continue;
         }
 
@@ -83,11 +139,28 @@ export function startSignRebuildLoop({ rconManager, intervalMs = 120_000, limit 
         const result = await rebuildSavedSigns({ guildId, connection, limit });
         if (result.rebuilt > 0) log.info(`Signs rebuilt for ${guildId}: ${result.rebuilt} sign(s), ${result.dots} dot(s).`);
         if (result.left > 0) log.warn(`${result.left} sign(s) wait for the next check.`);
-        if (result.failed > 0) {
-          log.warn(`${result.failed} sign(s) did not go back up. The next check tries again.`);
+
+        // Neon signs are zones and vanish on restart too; recreate them after
+        // a normal restart on the same map.
+        let neonFailed = 0;
+        let neonRebuilt = 0;
+        const neonRows = await listSigns({ guildId }).catch(() => []);
+        for (const row of neonRows.slice(0, limit)) {
+          try {
+            const rebuilt = await rebuildNeonSign({ guildId, connection, row });
+            if (rebuilt.failures?.length) neonFailed += 1;
+            else neonRebuilt += 1;
+          } catch (error) {
+            neonFailed += 1;
+            log.warn(`Neon sign ${row.name} stayed down: ${error.message.slice(0, 160)}`);
+          }
+        }
+        if (neonRebuilt > 0) log.info(`Neon signs rebuilt for ${guildId}: ${neonRebuilt}.`);
+        if (result.failed > 0 || neonFailed > 0) {
+          log.warn(`${result.failed + neonFailed} sign(s) did not go back up. The next check tries again.`);
           continue;
         }
-        await writeUptimeState(guildId, uptime);
+        await writeUptimeState(guildId, uptime, Date.now(), map);
       }
     } catch (error) {
       log.warn(`Sign rebuild check failed: ${error.message}`);

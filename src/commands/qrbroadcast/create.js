@@ -6,7 +6,8 @@ import { createQrBroadcast, qrBroadcastLayout, qrBroadcastSummary } from '../../
 import { truncate } from '../../utils/format.js';
 
 function previewBlock(layout) {
-  return `\`\`\`\n${layout.preview.join('\n').replaceAll('`', "'")}\n\`\`\``;
+  const lines = (layout.compactPreview ?? layout.preview).join('\n').replaceAll('`', "'");
+  return `\`\`\`\n${lines}\n\`\`\``;
 }
 
 /** /qrbroadcast create: save a repeating QR broadcast and show its preview. */

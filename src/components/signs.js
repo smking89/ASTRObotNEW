@@ -2,7 +2,7 @@ import { TextInputStyle } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
-import { patchGuildSetting } from '../db/repositories/guilds.js';
+import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { customId, modal } from '../ui/components.js';
 import { positionForUser } from '../services/player-pose.js';
 import {
@@ -56,12 +56,27 @@ async function selectedEntry(ctx, id) {
   if (!parsed || id === 'none') throw new ValidationError('Pick a saved sign first.');
   if (parsed.kind === 'entity') {
     const row = await findEntitySign({ guildId: ctx.guildId, name: parsed.name });
-    if (!row) throw new ValidationError(`No saved sign named \`${parsed.name}\` on this server.`);
+    if (!row) return null;
     return { kind: 'entity', row, token: `entity:${row.name}`, dashToken: `entity-${row.name}` };
   }
   const row = await findNeonSign({ guildId: ctx.guildId, signName: parsed.name });
-  if (!row) throw new ValidationError(`No saved neon sign named \`${parsed.name}\` on this server.`);
+  if (!row) return null;
   return { kind: 'neon', row, token: `neon:${row.name}`, dashToken: `neon-${row.name}` };
+}
+
+async function deferUpdate(ctx) {
+  try {
+    await ctx.deferUpdate?.();
+  } catch {
+    // A late click can already have an expired interaction; the panel reply will report it.
+  }
+}
+
+function alreadyGone(ctx, id) {
+  const name = parseToken(id)?.name ?? 'That sign';
+  return ctx.panel('signs', {
+    notice: `**${name}** is already gone. The saved sign list is now up to date.`,
+  });
 }
 
 function yawFor(ctx, pose) {
@@ -266,6 +281,8 @@ export default {
 
     if (action === 'rebuild') {
       const entry = await selectedEntry(ctx, id);
+      if (!entry) return alreadyGone(ctx, id);
+      await deferUpdate(ctx);
       const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
       if (entry.kind === 'neon') {
@@ -295,11 +312,14 @@ export default {
 
     if (action === 'remove') {
       const entry = await selectedEntry(ctx, id);
+      if (!entry) return alreadyGone(ctx, id);
       return ctx.panel('signs', { selected: entry.dashToken, confirm: entry.dashToken });
     }
 
     if (action === 'remove-confirm') {
       const entry = await selectedEntry(ctx, id);
+      if (!entry) return alreadyGone(ctx, id);
+      await deferUpdate(ctx);
       const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected. The sign stays saved and can be removed later.');
 
@@ -316,7 +336,7 @@ export default {
       }
 
       const row = await takeEntitySign({ guildId: ctx.guildId, name: entry.row.name });
-      const result = await removeSignEntities({ connection, ids: row.ids });
+      const result = await removeSignEntities({ connection, ids: row.ids, missingIsRemoved: true });
       let zoneNote = null;
       if (row.protect?.name) {
         try {

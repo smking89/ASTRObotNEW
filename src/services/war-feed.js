@@ -3,6 +3,7 @@ import { endWar, getTeam, listExpiredWars, WAR_LENGTH_MS } from '../db/repositor
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('war-feed');
 
@@ -21,7 +22,7 @@ function warChannel(guildId, guild) {
     if (!channel) log.warn(`war channel ${configured} is not in this server; war news is not posted`);
     return channel ?? null;
   }
-  return [...(guild?.channels?.cache?.values() ?? [])].find((channel) => WAR_CHANNEL_NAME.test(channel.name)) ?? null;
+  return [...(guild?.channels?.cache?.values() ?? [])].find((channel) => WAR_CHANNEL_NAME.test(normalizeStructureName(channel.name))) ?? null;
 }
 
 /**

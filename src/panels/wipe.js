@@ -6,11 +6,14 @@ import {
   WIPE_TYPES,
   minutesUntil,
   parseCountdowns,
+  parseOptionalCountdowns,
   parseMapRotation,
+  parseRefreshMessages,
   parseWipeMessages,
   restartCommandFor,
   restartDelayFor,
   nextCountdownTimes,
+  WEEKDAY_NAMES,
 } from '../services/wipe-service.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -44,6 +47,13 @@ export default {
       const server = getServer(selected.server_id);
       const rotation = parseMapRotation(selected.map_rotation);
       const messages = parseWipeMessages(selected.wipe_messages);
+      const refreshMessages = parseRefreshMessages(selected.refresh_messages);
+      const refreshFrequency =
+        selected.refresh_frequency === 'weekly'
+          ? `weekly on ${WEEKDAY_NAMES[Number(selected.refresh_weekday) || 0]}`
+          : selected.refresh_frequency === 'interval'
+            ? `every ${selected.refresh_interval_hours}h`
+            : 'daily';
       fields.push(
         { name: 'Selected', value: `**${selected.name}** · ${server?.label ?? selected.server_id}`, inline: true },
         { name: 'Type', value: WIPE_TYPES[selected.wipe_type] ?? selected.wipe_type, inline: true },
@@ -118,6 +128,27 @@ export default {
           })(),
           inline: true,
         },
+        {
+          name: 'Refresh',
+          value: Number(selected.refresh_enabled)
+            ? [
+                `${refreshFrequency} at ${selected.refresh_time ?? '04:00'}`,
+                selected.next_refresh_at ? `next <t:${Math.floor(Number(selected.next_refresh_at) / 1000)}:F>` : 'next not set',
+                `warnings ${parseOptionalCountdowns(selected.refresh_countdowns).map((stage) => `${stage}m`).join(' · ') || 'off'}`,
+              ].join(' · ')
+            : 'Off',
+          inline: false,
+        },
+        {
+          name: 'Refresh message',
+          value: truncate(refreshMessages.first.replace(/\n/g, ' '), 140),
+          inline: false,
+        },
+        {
+          name: 'Countdown timers',
+          value: `wipe ${Number(selected.timer) ? 'on' : 'off'} · refresh ${Number(selected.refresh_timer) ? 'on' : 'off'}`,
+          inline: true,
+        },
       );
     }
 
@@ -175,6 +206,10 @@ export default {
             id: customId('wipe', 'tool', selected.id),
             placeholder: 'More tools',
             options: [
+              { label: 'Refresh schedule', value: 'refresh', description: 'Refresh time, how often, warnings and on/off' },
+              { label: 'Refresh now', value: 'refresh_now', description: 'Restart now without a wipe or map reset' },
+              { label: 'Wipe countdown timer', value: 'timer', description: Number(selected.timer) ? 'On' : 'Off' },
+              { label: 'Refresh countdown timer', value: 'refreshtimer', description: Number(selected.refresh_timer) ? 'On' : 'Off' },
               { label: 'Channels and ping role', value: 'channels', description: 'Main channel, final channel, ping role' },
               { label: 'Import schedule', value: 'import', description: 'Paste one date per line' },
               { label: 'Single countdown message', value: 'widget', description: Number(selected.widget) ? 'On' : 'Off' },

@@ -240,6 +240,10 @@ Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/claim`, `/com
 `/features`, `/freeroles`, `/invites`, `/link`, `/unlink`, `/market`, `/placeholders`, `/player-panel`, `/play`,
 `/progression`, `/shop`, `/sign`, `/support`.
 
+Template builder: `/builder` opens the private five-row killfeed/message builder for
+In-Game (`global.say`, `<#HEX>` colors, no Unicode emojis) and Discord (emoji/Markdown)
+layouts. Save writes the matching killfeed layout and shows the full template in a copyable code block.
+
 Staff: `/competition`, `/kill-race`, `/mod-panel`, `/role-backups`, `/shop-report`.
 
 Administrators and restricted roles: `/admin-panel`, `/announcements`, `/deploy-panels`,
@@ -402,7 +406,7 @@ Events**.
   and clan rank.
 - The official guild template also creates `#astro-features` with the feature guide and `#astro-wiki` with the command guide. Both cards cover QR broadcasts, signs and killfeed placeholders. `/features` lists every system, and `/placeholders` lists every killfeed and game-feed token.
 - Every built-in layout posts a Staff Panel card plus separate **QR Broadcasts** and **Signs** cards in the staff panel channel. Their buttons open the staff panels. The staff hub, admin hub and owner hub also list both panels.
-- Channel and role names carry no emoji. Discord cannot show custom emoji in names, so every template uses plain names.
+- Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel; they use the global killfeed channel.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
 developer guild. A template applied in any other server skips them.

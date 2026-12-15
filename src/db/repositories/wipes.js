@@ -32,6 +32,23 @@ export function listAllWipeProfilesAwaitingOnline(now = Date.now()) {
     .all(now);
 }
 
+/** Profiles waiting for their server to come back after a scheduled refresh. */
+export function listWipeProfilesAwaitingRefreshOnline(serverId, now = Date.now()) {
+  return getDb()
+    .prepare(
+      'SELECT * FROM wipe_profiles WHERE server_id = ? AND refresh_awaiting_online = 1 AND (refresh_online_after IS NULL OR refresh_online_after <= ?)',
+    )
+    .all(serverId, now);
+}
+
+export function listAllWipeProfilesAwaitingRefreshOnline(now = Date.now()) {
+  return getDb()
+    .prepare(
+      'SELECT * FROM wipe_profiles WHERE refresh_awaiting_online = 1 AND (refresh_online_after IS NULL OR refresh_online_after <= ?)',
+    )
+    .all(now);
+}
+
 export function createWipeProfile({
   guildId,
   serverId,
@@ -54,6 +71,17 @@ export function createWipeProfile({
   pingRoleId = null,
   widget = false,
   schedule = [],
+  refreshEnabled = false,
+  refreshFrequency = 'daily',
+  refreshIntervalHours = 24,
+  refreshTime = '04:00',
+  refreshWeekday = null,
+  nextRefreshAt = null,
+  refreshCountdowns = [15, 5],
+  refreshCommand = null,
+  refreshMessages = null,
+  timer = false,
+  refreshTimer = false,
 }) {
   const id = uniqueId('wipe');
   getDb()
@@ -62,8 +90,11 @@ export function createWipeProfile({
          (id, guild_id, server_id, name, wipe_type, interval_hours, next_wipe_at, channel_id,
           auto_restart, rotate_map, map_rotation, countdowns, restart_command, restart_delay,
           wipe_messages, announce_in_game, announce_in_discord, is_test, final_channel_id,
-          ping_role_id, widget, schedule, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ping_role_id, widget, schedule, created_at,
+          refresh_enabled, refresh_frequency, refresh_interval_hours, refresh_time,
+          refresh_weekday, next_refresh_at, refresh_countdowns, refresh_command,
+          refresh_messages, timer, refresh_timer)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -89,6 +120,17 @@ export function createWipeProfile({
       widget ? 1 : 0,
       JSON.stringify(schedule),
       Date.now(),
+      refreshEnabled ? 1 : 0,
+      refreshFrequency,
+      refreshIntervalHours,
+      refreshTime,
+      refreshWeekday == null ? null : refreshWeekday,
+      nextRefreshAt,
+      refreshCountdowns.join(','),
+      refreshCommand,
+      refreshMessages == null ? null : JSON.stringify(refreshMessages),
+      timer ? 1 : 0,
+      refreshTimer ? 1 : 0,
     );
   return getWipeProfile(id);
 }
@@ -121,6 +163,26 @@ const EDITABLE = new Set([
   'awaiting_online',
   'online_after',
   'online_announced_at',
+  'refresh_enabled',
+  'refresh_frequency',
+  'refresh_interval_hours',
+  'refresh_time',
+  'refresh_weekday',
+  'next_refresh_at',
+  'refresh_countdowns',
+  'announced_refresh_stages',
+  'refresh_command',
+  'refresh_messages',
+  'last_refresh_at',
+  'refresh_awaiting_online',
+  'refresh_online_after',
+  'refresh_online_announced_at',
+  'timer',
+  'timer_channel_id',
+  'timer_message_id',
+  'refresh_timer',
+  'refresh_timer_channel_id',
+  'refresh_timer_message_id',
 ]);
 
 export function updateWipeProfile(id, fields) {

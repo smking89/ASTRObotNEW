@@ -3,6 +3,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { footerHas } from '../ui/embed-markers.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 import {
   LEADERBOARD_METRICS,
   globalLeaderboardBoard,
@@ -17,20 +18,19 @@ const GLOBAL_MARKER = 'AstroBot global leaderboard';
 const lastRun = new Map();
 
 function leaderboardChannel(guild) {
-  return [...guild.channels.cache.values()].find(
-    (channel) =>
-      channel?.isTextBased?.() &&
-      /leaderboard/i.test(channel.name ?? '') &&
-      // The server board belongs in the server's own channel, never the
-      // network-wide #global-leaderboard.
-      !/global|network/i.test(channel.name ?? ''),
-  );
+  return [...guild.channels.cache.values()].find((channel) => {
+    if (!channel?.isTextBased?.()) return false;
+    const name = normalizeStructureName(channel.name);
+    return /leaderboard/i.test(name) && !/global|network/i.test(name);
+  });
 }
 
 function globalLeaderboardChannel(guild) {
-  return [...guild.channels.cache.values()].find(
-    (channel) => channel?.isTextBased?.() && /leaderboard/i.test(channel.name ?? '') && /global|network/i.test(channel.name ?? ''),
-  );
+  return [...guild.channels.cache.values()].find((channel) => {
+    if (!channel?.isTextBased?.()) return false;
+    const name = normalizeStructureName(channel.name);
+    return /leaderboard/i.test(name) && /global|network/i.test(name);
+  });
 }
 
 const footerOf = (message) => String(message.embeds?.[0]?.footer?.text ?? '');

@@ -1,6 +1,7 @@
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { footerHas, footerStarts } from '../ui/embed-markers.js';
+import { normalizeStructureName } from './template-builder.js';
 
 /**
  * The public update feed. One channel, one post per release or hotfix.
@@ -11,7 +12,9 @@ export const UPDATE_CHANNEL = 'bot-updates';
 export const UPDATE_MARKER = 'AstroBot update';
 
 export function findUpdateChannel(guild) {
-  return [...guild.channels.cache.values()].find((channel) => String(channel.name ?? '').toLowerCase() === UPDATE_CHANNEL);
+  return [...guild.channels.cache.values()].find(
+    (channel) => normalizeStructureName(channel.name) === UPDATE_CHANNEL,
+  );
 }
 
 function updateEmbed({ kind, version, notes }) {

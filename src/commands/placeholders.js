@@ -17,8 +17,9 @@ export function placeholdersPayload() {
         title: 'Killfeed Placeholders',
         color: COLORS.brand,
         description: [
-          'Use these tokens in the killfeed layouts in `/config` → Killfeed, or in the local and global killfeed and game chat templates. Unknown tokens stay visible so typos are easy to spot.',
+          'Use these tokens in `/builder`, `/config` → Killfeed, or in the local and global killfeed and game chat templates. Unknown tokens stay visible so typos are easy to spot.',
           'Example: `{KillerPlayerName} killed {VictimPlayerName} from {Distance}`',
+          'Open `/builder` for the five-row no-typing builder with In-Game colour tags and a Discord emoji/markdown mode. Save shows the full compiled template in a copyable code block.',
         ].join('\n\n'),
         fields: [
           { name: 'General Placeholders', value: codeList(GENERAL_PLACEHOLDERS), inline: false },
@@ -42,6 +43,8 @@ export function placeholdersPayload() {
               '- `{Stolen}` shows the amount taken from the victim wallet on that kill.',
               '- `{Distance}` shows killer-to-victim meters when tracked, or `Mystery Box` when no distance is available.',
               '- Game chat accepts colour tags like `<#FF5555>` before text.',
+              '- In-Game templates strip Unicode emojis; Discord templates allow emojis and Markdown.',
+              '- Builder tokens not shown in the main menus: `{KillerClanName}`, `{VictimClanName}`, `{KillerTeamName}`, `{VictimTeamName}`, `{KillerXP}`, `{VictimXP}`, `{KillerLevel}`, `{VictimLevel}`, `{KillerRank}`, `{VictimRank}`, `{KillerBadge}`, `{VictimBadge}`, `{KillerStreak}`, `{VictimStreak}`, and every `PvP`/`PvE` kill/death/K/D token above.',
             ].join('\n'),
             inline: false,
           },

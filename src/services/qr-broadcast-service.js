@@ -168,7 +168,13 @@ export function qrBroadcastLayout(row) {
       sideText: row.side_text ?? '',
       bottomText: row.bottom_text ?? '',
     });
-    return { lines: banner.lines, preview: banner.lines, text: banner.text, hud_mode: 'zone' };
+    return {
+      lines: banner.lines,
+      preview: banner.lines,
+      compactPreview: banner.lines,
+      text: banner.text,
+      hud_mode: 'zone',
+    };
   }
   return buildQrBroadcastLayout({
     url: cleanQrBroadcastUrl(row.url),

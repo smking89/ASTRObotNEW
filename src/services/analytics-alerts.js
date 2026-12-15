@@ -3,6 +3,7 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { createLogger } from '../core/logger.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('analytics:alerts');
 const WEEK = 7 * 86_400_000;
@@ -11,7 +12,9 @@ const WEEK = 7 * 86_400_000;
 function alertChannelId(settings, guild) {
   const configured = settings?.staff?.reviewChannelId ?? settings?.channels?.modLog ?? settings?.channels?.broadcasts;
   if (configured) return configured;
-  const hub = guild?.channels?.cache?.find?.((channel) => /staff[- ]?hub|staff/i.test(channel.name ?? '') && channel.isTextBased?.());
+  const hub = guild?.channels?.cache?.find?.(
+    (channel) => /staff[- ]?hub|staff/i.test(normalizeStructureName(channel.name)) && channel.isTextBased?.(),
+  );
   return hub?.id ?? null;
 }
 

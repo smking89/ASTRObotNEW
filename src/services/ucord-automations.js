@@ -6,6 +6,7 @@ import { createLogger } from '../core/logger.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { formatNumber, truncate } from '../utils/format.js';
+import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('ucord:automations');
 
@@ -179,7 +180,9 @@ export async function resolveAutomationChannel({ client = null, guildId, ruleId,
   const byName = (channels) => {
     if (!channels?.find) return null;
     for (const pattern of rule.channelNames ?? []) {
-      const found = channels.find((channel) => channel?.isTextBased?.() && pattern.test(String(channel.name ?? '')));
+      const found = channels.find(
+        (channel) => channel?.isTextBased?.() && pattern.test(normalizeStructureName(channel.name)),
+      );
       if (found) return found;
     }
     return null;

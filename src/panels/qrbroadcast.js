@@ -6,7 +6,7 @@ import { listQrBroadcasts, qrBroadcastLayout, qrBroadcastSummary } from '../serv
 import { truncate } from '../utils/format.js';
 
 function previewBlock(layout) {
-  const lines = (layout?.preview ?? []).join('\n').replaceAll('`', "'");
+  const lines = (layout?.compactPreview ?? layout?.preview ?? []).join('\n').replaceAll('`', "'");
   return `\`\`\`\n${truncate(lines, 1200)}\n\`\`\``;
 }
 
@@ -38,7 +38,7 @@ export default {
         [
           params.notice ?? null,
           rows.length === 0
-            ? 'No presets yet. Press **New preset** to add one. You never type an id.'
+            ? 'No presets yet. Press **New preset** to add one.'
             : 'Pick a preset by name below. The timer sends each enabled preset in game.',
           selected ? `${qrBroadcastSummary(selected)}\n${nextLine}` : null,
           layout ? previewBlock(layout) : null,

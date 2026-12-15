@@ -70,7 +70,7 @@ import {
   MAX_PLAYER_SIGNS,
   MAX_PLAYER_SPACING,
 } from '../src/services/entity-signs.js';
-import { parseServerUptime, serverRestarted } from '../src/services/sign-rebuild-watch.js';
+import { mapChanged, parseServerMap, parseServerUptime, serverRestarted } from '../src/services/sign-rebuild-watch.js';
 import { decodeFooterNote, encodeFooterNote, footerHas, footerStarts } from '../src/ui/embed-markers.js';
 import { repairFooterText, visibleFooter } from '../src/services/footer-repair.js';
 import { vipItemIdFromFooter } from '../src/services/vip-store-service.js';
@@ -239,6 +239,7 @@ import {
 } from '../src/db/repositories/template-rollbacks.js';
 import {
   applyGuildTemplate,
+  boldCategoryName,
   captureGuildTemplate,
   customerLayout,
   decodeTemplateSections,
@@ -246,6 +247,7 @@ import {
   filterTemplateParts,
   planGuildTemplate,
   rollbackIsOpen,
+  thinChannelName,
   undoTemplateRollback,
   undoState,
   wipeGuildStructure,
@@ -254,10 +256,17 @@ import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../
 import { scanGuildLayout } from '../src/services/repair-service.js';
 import {
   announceServerOnline,
+  dueRefreshStage,
   dueStage,
+  executeRefresh,
   executeWipe,
+  nextRefreshAt,
   nextWipeAt,
   parseCountdowns,
+  parseOptionalCountdowns,
+  parseRefreshFrequency,
+  parseRefreshTime,
+  parseWeekday,
   parseWipeMessages,
   planWipe,
   renderWipeMessage,
@@ -340,6 +349,7 @@ import {
   addDraftRole,
   buildTemplatePayload,
   loadTemplateDraft,
+  normalizeStructureName,
   parsePermissions,
   removeDraftEntry,
   removeDraftOverwrite,
@@ -572,6 +582,7 @@ function makeCtx() {
     async update() {},
     async modal() {},
     async defer() {},
+    async deferUpdate() {},
   };
 }
 
@@ -928,13 +939,13 @@ async function main() {
   );
 
   const appliedWelcome = [...destination.channels.values()].find(
-    (channel) => channel.name === 'welcome' && channel.type === ChannelType.GuildText,
+    (channel) => normalizeStructureName(channel.name) === 'welcome' && channel.type === ChannelType.GuildText,
   );
   const appliedOrder = [...destination.channels.values()];
   ok(
     'server template keeps the copy channel order',
     appliedOrder.findIndex((channel) => channel.type === ChannelType.GuildCategory) <
-      appliedOrder.findIndex((channel) => channel.name === 'welcome'),
+      appliedOrder.findIndex((channel) => normalizeStructureName(channel.name) === 'welcome'),
     appliedOrder.map((channel) => channel.name).join(', '),
   );
   const memberOverwrite = appliedWelcome?.permissionOverwrites.cache.get('1477153831178473544');
@@ -1080,8 +1091,12 @@ async function main() {
     if (result.errors.length > 0) throw new Error(result.errors.join('; '));
 
     const channels = [...fresh.channels.values()];
-    const player = channels.find((channel) => channel.name === 'player-support' && channel.type === ChannelType.GuildText);
-    const owner = channels.find((channel) => channel.name === 'bot-owner-support' && channel.type === ChannelType.GuildText);
+    const player = channels.find(
+      (channel) => normalizeStructureName(channel.name) === 'player-support' && channel.type === ChannelType.GuildText,
+    );
+    const owner = channels.find(
+      (channel) => normalizeStructureName(channel.name) === 'bot-owner-support' && channel.type === ChannelType.GuildText,
+    );
     const category = channels.find((channel) => channel.id === player?.parentId);
     if (!player || !owner || !category) throw new Error('support area is missing');
     if (owner.parentId !== category.id) throw new Error('bot-owner-support is outside the support category');
@@ -1109,8 +1124,8 @@ async function main() {
     }
 
 
-    const playerPanel = fresh.sent.find((entry) => entry.channelName === 'player-support');
-    const ownerPanel = fresh.sent.find((entry) => entry.channelName === 'bot-owner-support');
+    const playerPanel = fresh.sent.find((entry) => normalizeStructureName(entry.channelName) === 'player-support');
+    const ownerPanel = fresh.sent.find((entry) => normalizeStructureName(entry.channelName) === 'bot-owner-support');
     if (!playerPanel || !ownerPanel) throw new Error('support panels were not posted');
     const labels = (payload) => payload.components.flatMap((row) => row.components).map((button) => button.data.label);
     if (JSON.stringify(labels(playerPanel.payload)) !== JSON.stringify(['Bug Report', 'Ban Appeal', 'Refund', 'Tech Help', 'OPEN TICKET'])) {
@@ -2774,9 +2789,9 @@ async function main() {
       const preset = getPresetTemplate('minimal');
       const find = (type) => preset.payload.panels.find((entry) => entry.type === type);
       return (
-        find('qrbroadcast')?.channelName === 'astrobot-staff' &&
-        find('signs')?.channelName === 'astrobot-staff' &&
-        find('staff-hub')?.channelName === 'astrobot-staff'
+        normalizeStructureName(find('qrbroadcast')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('signs')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('staff-hub')?.channelName) === 'astrobot-staff'
       );
     })(),
   );
@@ -2884,9 +2899,9 @@ async function main() {
       const preset = getPresetTemplate('astrobot-network');
       if (!preset) return false;
       const channels = preset.payload.channels;
-      const byName = (name) => channels.find((channel) => channel.name === name);
-      const kept = ['killfeed', 'global-players-queue', 'global-killfeed', 'players-queue', 'raid-alerts', 'pve-feed', 'leaderboard', 'wipe-schedule', 'link-account', 'bot-owner-support'];
-      const dropped = ['account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
+      const byName = (name) => channels.find((channel) => normalizeStructureName(channel.name) === name);
+      const kept = ['global-players-queue', 'global-killfeed', 'players-queue', 'raid-alerts', 'pve-feed', 'leaderboard', 'wipe-schedule', 'link-account', 'bot-owner-support'];
+      const dropped = ['killfeed', 'account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
       return (
         preset.name === 'Network Lite' &&
         kept.every((name) => Boolean(byName(name))) &&
@@ -2902,13 +2917,14 @@ async function main() {
       const lean = getPresetTemplate('rust-server-lean');
       const hub = getPresetTemplate('community-hub');
       if (!lean || !hub) return false;
-      const names = (preset) => preset.payload.channels.map((channel) => channel.name);
+      const names = (preset) => preset.payload.channels.map((channel) => normalizeStructureName(channel.name));
       const leanNames = names(lean);
       const hubNames = names(hub);
       return (
         lean.name === 'Rust Server Lean' &&
         hub.name === 'Community Hub' &&
-        ['server-info', 'wipe-schedule', 'killfeed', 'raid-alerts', 'leaderboard'].every((name) => leanNames.includes(name)) &&
+        ['server-info', 'wipe-schedule', 'raid-alerts', 'leaderboard'].every((name) => leanNames.includes(name)) &&
+        !leanNames.includes('killfeed') &&
         ['clips', 'suggestions', 'leaderboard', 'rewards', 'clan-recruitment'].every((name) => hubNames.includes(name))
       );
     })(),
@@ -3079,11 +3095,64 @@ async function main() {
     if (offenders.length) throw new Error(offenders.map(([file, id]) => `${file}:${id}`).join(' '));
   });
 
+  ok(
+    'built-in templates use emojis, bold categories, thin channels and no local killfeed',
+    (() => {
+      const emoji = /^[^\p{L}\p{N}]/u;
+      const bold = /[\u{1D400}-\u{1D433}]/u;
+      const thin = /[\u{1D5A0}-\u{1D607}]/u;
+      return (
+        TEMPLATE_PRESETS.every((preset) => {
+          const categories = preset.payload?.categories ?? [];
+          const channels = preset.payload?.channels ?? [];
+          return (
+            categories.length > 0 &&
+            channels.length > 0 &&
+            categories.every((entry) => emoji.test(String(entry.name ?? ''))) &&
+            channels.every((entry) => emoji.test(String(entry.name ?? ''))) &&
+            channels.every((entry) => normalizeStructureName(entry.name) !== 'killfeed')
+          );
+        }) &&
+        bold.test(boldCategoryName('Server Status')) &&
+        thin.test(thinChannelName('🎮・General Chat')) &&
+        thinChannelName('🎮・General Chat').includes('🎮・') &&
+        normalizeStructureName(boldCategoryName('📢・Information')) === 'information' &&
+        normalizeStructureName(thinChannelName('👋・welcome')) === 'welcome' &&
+        TEMPLATE_PRESETS.some((preset) =>
+          (preset.payload?.channels ?? []).some((entry) => normalizeStructureName(entry.name) === 'global-killfeed'),
+        )
+      );
+    })(),
+  );
+
+  await okAsync('template apply writes emoji names, bold categories and thin channels', async () => {
+    const fresh = makeTemplateGuild('Styled Layout');
+    const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+    const category = [...fresh.channels.values()].find(
+      (channel) => channel.type === ChannelType.GuildCategory && normalizeStructureName(channel.name) === 'information',
+    );
+    const welcome = [...fresh.channels.values()].find(
+      (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'welcome',
+    );
+    if (!category?.name.startsWith('📢・') || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
+      throw new Error(`category is not bold with an emoji: ${category?.name}`);
+    }
+    if (!welcome?.name.startsWith('👋・') || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
+      throw new Error(`channel is not thin with an emoji: ${welcome?.name}`);
+    }
+    if ([...fresh.channels.values()].some((channel) => normalizeStructureName(channel.name) === 'killfeed')) {
+      throw new Error('a local killfeed channel was created');
+    }
+  });
+
   await okAsync('every preset ships a read-only bot-updates channel', async () => {
     const { TEMPLATE_PRESETS } = await import('../src/config/server-templates.js');
     const { UPDATE_CHANNEL } = await import('../src/services/changelog-service.js');
     for (const preset of TEMPLATE_PRESETS) {
-      const channel = (preset.payload?.channels ?? []).find((entry) => entry.name === UPDATE_CHANNEL);
+      const channel = (preset.payload?.channels ?? []).find(
+        (entry) => normalizeStructureName(entry.name) === UPDATE_CHANNEL,
+      );
       if (!channel) throw new Error(`${preset.name}: no ${UPDATE_CHANNEL}`);
       const everyone = (channel.overwrites ?? []).find((entry) => entry.name === '@everyone');
       if (!everyone || BigInt(everyone.deny ?? 0) === 0n) throw new Error(`${preset.name}: channel is not read-only`);
@@ -6252,6 +6321,12 @@ async function main() {
       const top = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'top', tags: false });
       const bottom = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'bottom', tags: false });
       const rightLine = right.preview.find((line) => line.includes('SIDE')) ?? '';
+      const topAligned = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        sideText: 'SIDE|TWO',
+        qrPosition: 'left',
+        tags: true,
+      });
       return (
         clampQrFontSize(10) === 40 &&
         clampQrFontSize(999) === 150 &&
@@ -6260,15 +6335,25 @@ async function main() {
           '<color=#FF0000><size=90%><b>FREE VIP+</b></size></color>' &&
         layout.color === '#00FFFF' &&
         layout.size === 150 &&
-        layout.preview[0] === 'FREE VIP+' &&
-        layout.preview.at(-1) === 'Join now' &&
+        layout.preview[0].trimEnd() === 'FREE VIP+' &&
+        layout.preview.at(-1).trimEnd() === 'Join now' &&
         layout.preview.some((line) => line.includes('FREE VIP+')) &&
-        layout.lines.some((line) => line.includes('<color=#00FFFF><size=150%><b>CODE FREE</b></size></color>')) &&
-        layout.lines[0].startsWith('<line-height=55%>') &&
-        layout.lines.at(-1).endsWith('</line-height>') &&
+        layout.lines.some((line) => line.includes('<color=#00FFFF><b>CODE FREE</b></color>')) &&
+        layout.lines[0].startsWith('<line-height=55%><size=150%>') &&
+        layout.lines.at(-1).endsWith('</size></line-height>') &&
+        (layout.lines[0].match(/<size=/g) ?? []).length === 1 &&
+        layout.lines.slice(1).every((line) => !line.includes('<size=')) &&
+        new Set(layout.preview.map((line) => [...line].length)).size === 1 &&
+        layout.qrRows.every((row) => row.length === layout.width) &&
+        !layout.qrRows.some((row) => /CODE|FREE/.test(row)) &&
+        topAligned.preview[0].trimEnd() === topAligned.qrRows[0] &&
+        topAligned.preview[1].trimEnd().includes('SIDE') &&
+        !topAligned.preview.slice(2).some((line) => line.includes('SIDE')) &&
+        !layout.compactPreview.some((line) => /[█▀▄]/.test(line)) &&
+        layout.compactPreview.some((line) => line.includes('[QR]  CODE FREE')) &&
         rightLine.startsWith('SIDE  ') &&
-        top.preview.indexOf('SIDE') === top.qrRows.length &&
-        bottom.preview[0] === 'SIDE'
+        top.preview.findIndex((line) => line.trimEnd() === 'SIDE') === top.qrRows.length &&
+        bottom.preview[0].trimEnd() === 'SIDE'
       );
     })(),
   );
@@ -6420,10 +6505,12 @@ async function main() {
     };
     const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
     if (
-      !commands[0]?.startsWith('global.say <line-height=55%>') ||
+      !commands[0]?.startsWith('global.say <line-height=55%><size=80%>') ||
       !commands[0].includes(String.fromCharCode(10)) ||
       commands[0].includes('<color=#00000000>') ||
-      !commands[0].includes('<color=#FF0000><size=80%><b>FREE VIP+</b></size></color>') ||
+      !commands[0].includes('<color=#FF0000><b>FREE VIP+</b></color>') ||
+      (commands[0].match(/<size=/g) ?? []).length !== 1 ||
+      !commands[0].endsWith('</size></line-height>') ||
       !tested.reply.includes('Command executed')
     ) {
       throw new Error(`test command is wrong: ${commands[0]}`);
@@ -7959,6 +8046,73 @@ async function main() {
       );
     })(),
   );
+  await okAsync('signs panel toggles player signs without an error', async () => {
+    const handler = registry.components.get('signs');
+    const before = Boolean(getGuildSettings(GUILD).entitySigns?.allowPlayers);
+    const ctx = makeCtx();
+    ctx.args = ['toggle-players', 'none'];
+    try {
+      await handler.execute(ctx);
+      const after = Boolean(getGuildSettings(GUILD).entitySigns?.allowPlayers);
+      const notice = ctx.panelCalls[0]?.params?.notice ?? '';
+      if (!(after === !before && /Player signs are (on|off)/.test(notice))) {
+        throw new Error(JSON.stringify({ before, after, calls: ctx.panelCalls }));
+      }
+    } finally {
+      patchGuildSetting(GUILD, 'entitySigns.allowPlayers', before, { actorId: ALICE });
+    }
+  });
+  await okAsync('signs panel stale remove notice refreshes the panel', async () => {
+    const handler = registry.components.get('signs');
+    const ctx = makeCtx();
+    ctx.args = ['remove-confirm', 'entity-NoSuchSignForSmoke'];
+    await handler.execute(ctx);
+    const call = ctx.panelCalls[0];
+    if (!(ctx.panelCalls.length === 1 && call?.id === 'signs' && /already gone/.test(call?.params?.notice ?? ''))) {
+      throw new Error(JSON.stringify(ctx.panelCalls));
+    }
+  });
+  await okAsync('signs panel removes a saved sign whose entities a wipe already deleted', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'sign-remove-gone-'));
+    const service = new URL('../src/services/entity-signs.js', import.meta.url).href;
+    const component = new URL('../src/components/signs.js', import.meta.url).href;
+    const runtimeModule = new URL('../src/core/runtime.js', import.meta.url).href;
+    const guilds = new URL('../src/db/repositories/guilds.js', import.meta.url).href;
+    const database = new URL('../src/db/index.js', import.meta.url).href;
+    const script = `
+      const { initDatabase } = await import(${JSON.stringify(database)});
+      initDatabase();
+      const { ensureGuild } = await import(${JSON.stringify(guilds)});
+      ensureGuild({ id: 'g1', name: 'Sign test' });
+      const { saveEntitySign, listEntitySigns } = await import(${JSON.stringify(service)});
+      const { runtime } = await import(${JSON.stringify(runtimeModule)});
+      const handler = (await import(${JSON.stringify(component)})).default;
+      await saveEntitySign({ guildId: 'g1', name: 'HI', text: 'HI', shortname: 'stone-ore', spacing: 2, x: 0, y: 0, z: 0, ids: ['111', '222'], pixels: [{ x: 1, y: 2, z: 3 }, { x: 2, y: 2, z: 3 }] });
+      runtime.rconManager = { connectionFor: () => ({ guildId: 'g1', connected: true, request: async (cmd) => cmd.startsWith('entid kill') ? 'Entity not found' : '' }) };
+      const makeCtx = (args) => ({ guildId: 'g1', userId: 'u1', args, deferred: false, panelCalls: [], async deferUpdate() { this.deferred = true; }, async panel(id, params) { this.panelCalls.push({ id, params }); } });
+      const ctx = makeCtx(['remove-confirm', 'entity-HI']);
+      await handler.execute(ctx);
+      const rowsAfter = (await listEntitySigns({ guildId: 'g1' })).length;
+      const stale = makeCtx(['remove-confirm', 'entity-HI']);
+      await handler.execute(stale);
+      console.log(JSON.stringify({ deferred: ctx.deferred, notice: ctx.panelCalls[0]?.params?.notice ?? '', rowsAfter, staleNotice: stale.panelCalls[0]?.params?.notice ?? '' }));
+      process.exit(ctx.deferred && /Removed \*\*HI\*\*/.test(ctx.panelCalls[0]?.params?.notice ?? '') && rowsAfter === 0 && /already gone/.test(stale.panelCalls[0]?.params?.notice ?? '') ? 0 : 1);
+    `;
+    try {
+      const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        timeout: 30_000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      return /"rowsAfter":0/.test(out) && out.trim().startsWith('{"deferred":true') && /"staleNotice":"\*\*HI\*\* is already gone/.test(out);
+    } catch {
+      return false;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   ok(
     'one helper swaps the dots and keeps a dot that would not die',
     (() => {
@@ -8307,6 +8461,316 @@ async function main() {
       orpConfig({ orpZone: { enabled: true, radius: 500 } }).radius === 100,
     'ORP trigger failed',
   );
+
+
+  // --- template builder, QR rules and wipe refresh/reset ------------------
+  {
+    const b = await import('../src/services/template-builder-service.js');
+    const inGame = b.compileBuilder({
+      mode: 'in-game',
+      baseColor: '#FFFFFF',
+      tokens: [
+        { text: '{KillerPlayerName}', color: '#FFD700' },
+        { text: 'killed', color: null },
+        { text: '{VictimPlayerName}', color: '#FF5555' },
+      ],
+    });
+    ok(
+      'builder In-Game compiler wraps colors and restores the base color',
+      inGame === '<#FFD700>{KillerPlayerName}<#FFFFFF> killed <#FF5555>{VictimPlayerName}<#FFFFFF>' &&
+        !inGame.includes('<##'),
+      inGame,
+    );
+    const withBase = b.compileBuilder({
+      mode: 'in-game',
+      baseColor: '#00FF00',
+      tokens: [
+        { text: '{KillerPlayerName}', color: '#FFD700' },
+        { text: 'killed', color: null },
+        { text: '(', color: null },
+        { text: '{Weapon}', color: null },
+        { text: ')', color: null },
+      ],
+    });
+    ok(
+      'builder base color starts the line and spacing stays tight around punctuation',
+      withBase === '<#00FF00><#FFD700>{KillerPlayerName}<#00FF00> killed ({Weapon})',
+      withBase,
+    );
+    const discord = b.compileBuilder({
+      mode: 'discord',
+      baseColor: '#FFFFFF',
+      tokens: [
+        { text: '💀', color: '#FF0000' },
+        { text: '**{KillerPlayerName}**', color: '#FFD700' },
+        { text: 'killed', color: null },
+      ],
+    });
+    ok(
+      'builder Discord compiler keeps emoji and markdown and drops color tags',
+      discord === '💀 **{KillerPlayerName}** killed' && !discord.includes('<#'),
+      discord,
+    );
+    b.resetBuilderState('builder-guild', 'builder-user', 'in-game');
+    const initial = b.getBuilderState('builder-guild', 'builder-user');
+    const initialCount = initial.tokens.length;
+    const initialPreview = b.previewBuilder(initial);
+    ok(
+      'builder starts with the required state shape and realistic mock preview',
+      JSON.stringify(Object.keys(initial).sort()) === JSON.stringify(['baseColor', 'mode', 'tokens']) &&
+        initial.mode === 'in-game' &&
+        initial.baseColor === '#FFFFFF' &&
+        initial.tokens.every((token) => typeof token.text === 'string' && (token.color === null || /^#[0-9A-F]{6}$/.test(token.color))) &&
+        initialPreview.text === '[CLAN] AstroKing killed Bob from 142m (AK-47)',
+      initialPreview.text,
+    );
+    b.addBuilderToken('builder-guild', 'builder-user', 'Killed 🔥');
+    const stripped = b.getBuilderState('builder-guild', 'builder-user');
+    const lastToken = stripped.tokens.at(-1);
+    ok(
+      'builder In-Game strips Unicode emojis from added words',
+      lastToken.text === 'Killed ' && !/🔥/.test(lastToken.text),
+      JSON.stringify(lastToken),
+    );
+    b.undoBuilder('builder-guild', 'builder-user');
+    ok(
+      'builder undo pops the last token',
+      b.getBuilderState('builder-guild', 'builder-user').tokens.length === initialCount,
+    );
+    b.setBuilderBrush('builder-guild', 'builder-user', 'base');
+    const colorResult = b.setBuilderHexColor('builder-guild', 'builder-user', '#112233');
+    const recolored = b.compileBuilder(b.getBuilderState('builder-guild', 'builder-user'));
+    ok(
+      'builder color brush paints the message base color and restores it after tokens',
+      colorResult.target === 'base' &&
+        b.getBuilderState('builder-guild', 'builder-user').baseColor === '#112233' &&
+        recolored.startsWith('<#112233>') &&
+        recolored.includes('<#112233> killed'),
+      recolored,
+    );
+    b.setBuilderMode('builder-guild', 'builder-user', 'discord');
+    const discordState = b.getBuilderState('builder-guild', 'builder-user');
+    const discordCompiled = b.compileBuilder(discordState);
+    ok(
+      'builder Discord mode allows emojis and hides color tags in the output',
+      discordState.mode === 'discord' && !discordCompiled.includes('<#') && discordCompiled.includes('{KillerPlayerName}'),
+      discordCompiled,
+    );
+    b.loadBuilderPreset('builder-guild', 'builder-user', 'in-game', 'classic');
+
+    const builderPanel = (await import('../src/panels/builder.js')).default;
+    const panelCtx = { guildId: 'builder-guild', userId: 'builder-user' };
+    const inGamePayload = await builderPanel.render({ ctx: panelCtx, params: {} });
+    const rows = inGamePayload.components.map((actionRow) => actionRow.toJSON());
+    const optionCounts = rows.map((actionRow) => actionRow.components[0].options?.length ?? 0);
+    const allSelectsReset = rows
+      .filter((actionRow) => actionRow.components[0].type === 3)
+      .every((actionRow) => actionRow.components[0].options.every((option) => !option.default));
+    const embedData = inGamePayload.embeds[0].data;
+    ok(
+      'builder panel uses five rows, resets selects, and stays within 25 options',
+      rows.length === 5 &&
+        optionCounts[0] === 9 &&
+        optionCounts[1] <= 25 &&
+        optionCounts[2] <= 25 &&
+        optionCounts[3] === 9 &&
+        optionCounts[4] === 0 &&
+        rows[4].components.length === 5 &&
+        allSelectsReset &&
+        embedData.fields.some((field) => field.name === 'Raw Template Output' && field.value.includes('<#FFD700>')) &&
+        embedData.fields.some((field) => field.name === 'Live Mock Preview' && field.value.includes('AstroKing')),
+      JSON.stringify(optionCounts),
+    );
+    ok(
+      'builder In-Game row 4 has the color presets and custom hex option',
+      rows[3].components[0].options.some((option) => option.value === '#FF5555') &&
+        rows[3].components[0].options.some((option) => option.value === 'custom') &&
+        rows[3].components[0].options.length === 9,
+    );
+    const buttonLabels = rows[4].components.map((component) => component.label ?? '');
+    ok(
+      'builder Row 5 has Undo, target toggle, New Line, Custom Word and Save',
+      buttonLabels.length === 5 &&
+        rows[4].components.some((component) => component.label === 'Undo') &&
+        rows[4].components.some((component) => component.label.startsWith('Target:')) &&
+        rows[4].components.some((component) => component.label === 'New Line') &&
+        rows[4].components.some((component) => component.label === 'Custom Word') &&
+        rows[4].components.some((component) => component.label === 'Save'),
+      JSON.stringify(buttonLabels),
+    );
+
+    b.setBuilderMode('builder-guild', 'builder-user', 'discord');
+    const discordPayload = await builderPanel.render({ ctx: panelCtx, params: {} });
+    const discordRows = discordPayload.components.map((actionRow) => actionRow.toJSON());
+    const discordRow4Values = discordRows[3].components[0].options.map((option) => option.value);
+    ok(
+      'builder Discord mode hides color tags and shows the seven emoji tokens',
+      ['💀', '🔫', '🎯', '🏆', '🔥', '💰', '📍'].every((emoji) => discordRow4Values.includes(emoji)) &&
+        discordRows[3].components[0].placeholder === 'Add a Discord emoji' &&
+        discordRows[1].components[0].options.length <= 25 &&
+        discordRows[2].components[0].options.length <= 25,
+      discordRows[3].components[0].placeholder,
+    );
+
+    const copyPayload = await builderPanel.render({ ctx: panelCtx, params: { copied: 'COPY-ME' } });
+    const savedGuild = `${GUILD}builder`;
+    b.loadBuilderPreset(savedGuild, 'save-user', 'in-game', 'classic');
+    const saved = b.saveBuilderTemplate(savedGuild, 'save-user');
+    const savedDiscordGuild = `${GUILD}builder2`;
+    b.resetBuilderState(savedDiscordGuild, 'save-user', 'discord');
+    const savedDiscord = b.saveBuilderTemplate(savedDiscordGuild, 'save-user');
+    ok(
+      'builder Save writes the matching layout and returns copyable output',
+      saved.path === 'killfeed.gameChatLayout' &&
+        saved.compiled.startsWith('<#AAAAAA>{KillerClanTag}<#FFFFFF>') &&
+        getGuildSettings(savedGuild).killfeed.gameChatLayout === saved.compiled &&
+        savedDiscord.path === 'killfeed.layout' &&
+        getGuildSettings(savedDiscordGuild).killfeed.layout === savedDiscord.compiled &&
+        String(copyPayload.content).includes('COPY-ME'),
+      saved.path,
+    );
+
+    const builderComponent = (await import('../src/components/builder.js')).default;
+    b.resetBuilderState(savedGuild, 'click-user', 'in-game');
+    const componentCtx = {
+      guildId: savedGuild,
+      userId: 'click-user',
+      args: ['row2'],
+      values: ['{KillerPlayerName}'],
+      isModal: false,
+      option: () => null,
+      modal: () => null,
+      panel: (id, params) => ({ id, params }),
+    };
+    const beforeCount = b.getBuilderState(savedGuild, 'click-user').tokens.length;
+    await builderComponent.execute(componentCtx);
+    const afterAdd = b.getBuilderState(savedGuild, 'click-user').tokens.length;
+    const savedInteraction = await builderComponent.execute({ ...componentCtx, args: ['save'], values: [] });
+    ok(
+      'builder component adds a token and save returns a copyable template',
+      afterAdd === beforeCount + 1 &&
+        savedInteraction?.params?.copied === b.compileBuilder(b.getBuilderState(savedGuild, 'click-user')) &&
+        getGuildSettings(savedGuild).killfeed.gameChatLayout === savedInteraction?.params?.copied,
+      String(savedInteraction?.params?.copied ?? ''),
+    );
+    b.resetBuilderState('bg-undo', 'bu-undo', 'in-game');
+    b.setBuilderBrush('bg-undo', 'bu-undo', 'token');
+    b.setBuilderHexColor('bg-undo', 'bu-undo', '#123456');
+    const changedColor = b.getBuilderState('bg-undo', 'bu-undo').tokens.find((token) => token.color === '#123456');
+    b.undoBuilder('bg-undo', 'bu-undo');
+    ok(
+      'builder undo reverts the last color change',
+      Boolean(changedColor) && !b.getBuilderState('bg-undo', 'bu-undo').tokens.some((token) => token.color === '#123456'),
+    );
+  }
+
+  ok(
+    'server refresh schedule parses daily, weekly and hour intervals',
+    parseRefreshTime('4:05') === '04:05' &&
+      parseRefreshFrequency('daily').frequency === 'daily' &&
+      parseRefreshFrequency('every 6 hours').intervalHours === 6 &&
+      parseRefreshFrequency('weekly').frequency === 'weekly' &&
+      parseRefreshFrequency('every 2 days').intervalHours === 48 &&
+      parseWeekday('Monday') === 1 &&
+      parseWeekday('friday') === 5 &&
+      parseOptionalCountdowns('').length === 0 &&
+      parseOptionalCountdowns('15, 5, 15').join(',') === '15,5',
+  );
+  {
+    const now = Date.UTC(2026, 11, 15, 10, 0, 0);
+    const dailyPast = new Date(nextRefreshAt({ refresh_frequency: 'daily', refresh_time: '04:00' }, now, 'UTC')).toISOString();
+    const dailyLater = new Date(nextRefreshAt({ refresh_frequency: 'daily', refresh_time: '12:00' }, now, 'UTC')).toISOString();
+    const weekly = new Date(
+      nextRefreshAt({ refresh_frequency: 'weekly', refresh_weekday: 1, refresh_time: '04:00' }, now, 'UTC'),
+    ).toISOString();
+    const interval = new Date(
+      nextRefreshAt({ refresh_frequency: 'interval', refresh_interval_hours: 6 }, now, 'UTC'),
+    ).toISOString();
+    ok(
+      'refresh times roll to the next local slot and interval hours add from now',
+      dailyPast === '2026-12-16T04:00:00.000Z' &&
+        dailyLater === '2026-12-15T12:00:00.000Z' &&
+        weekly === '2026-12-21T04:00:00.000Z' &&
+        interval === '2026-12-15T16:00:00.000Z',
+      `${dailyPast}|${dailyLater}|${weekly}|${interval}`,
+    );
+    const profile = {
+      next_refresh_at: now + 9 * 60_000,
+      refresh_countdowns: '15,5',
+      announced_refresh_stages: '',
+    };
+    ok(
+      'refresh countdown stages announce once and in order',
+      dueRefreshStage(profile, now) === 15 &&
+        dueRefreshStage({ ...profile, announced_refresh_stages: '15' }, now + 6 * 60_000) === 5 &&
+        dueRefreshStage({ ...profile, refresh_countdowns: '' }, now) === null,
+    );
+  }
+  ok(
+    'serverinfo map parser detects a changed seed or world size',
+    parseServerMap(JSON.stringify({ Uptime: 100, Seed: 111, WorldSize: 3000 })).seed === 111 &&
+      parseServerMap(JSON.stringify({ Seed: 111, WorldSize: 3000 })).worldsize === 3000 &&
+      mapChanged({ previous: { seed: 111, worldsize: 3000 }, current: { seed: 222, worldsize: 3000 } }) &&
+      mapChanged({ previous: { seed: 111, worldsize: 3000 }, current: { seed: 111, worldsize: 4500 } }) &&
+      !mapChanged({ previous: { seed: 111, worldsize: 3000 }, current: { seed: 111, worldsize: 3000 } }),
+  );
+  await okAsync('a real wipe resets saved signs and zones for that guild only', async () => {
+    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'wipe-reset-'));
+    const database = new URL('../src/db/index.js', import.meta.url).href;
+    const resetService = new URL('../src/services/wipe-reset.js', import.meta.url).href;
+    const wipeService = new URL('../src/services/wipe-service.js', import.meta.url).href;
+    const wipesRepo = new URL('../src/db/repositories/wipes.js', import.meta.url).href;
+    const script = `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      const { initDatabase, getDb } = await import(${JSON.stringify(database)});
+      initDatabase();
+      const dir = path.dirname(process.env.DATABASE_PATH);
+      const rows = [{ name: 'a', guildId: 'g1' }, { name: 'b', guildId: 'g2' }];
+      for (const [file, key] of [['entity-signs.json','signs'],['signs.json','signs'],['protects.json','protects'],['arena-zones.json','arenas'],['booths.json','booths'],['booth-grid.json','grids'],['portals.json','domes'],['orp-zones.json','zones'],['spawn-points.json','points']]) {
+        fs.writeFileSync(path.join(dir, file), JSON.stringify({ [key]: rows }));
+      }
+      getDb().prepare('INSERT INTO player_homes (guild_id, user_id, x, y, z, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run('g1', 'u1', 1, 2, 3, 1);
+      getDb().prepare('INSERT INTO kill_zones (id, guild_id, name, mode, shape, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('z1', 'g1', 'zone', 'safe', '{"type":"circle","x":0,"z":0,"radius":5}', 1);
+      const { executeWipe } = await import(${JSON.stringify(wipeService)});
+      const { createWipeProfile, getWipeProfile, deleteWipeProfile } = await import(${JSON.stringify(wipesRepo)});
+      const profile = createWipeProfile({ guildId: 'g1', serverId: 'srv', name: 'Reset wipe', intervalHours: 24, nextWipeAt: Date.now() + 1000, autoRestart: false, channelId: 'chan' });
+      const client = { channels: { fetch: async () => ({ send: async () => ({}) }) } };
+      const result = await executeWipe(getWipeProfile(profile.id), { client, rconManager: null, now: Date.now() });
+      deleteWipeProfile(profile.id);
+      const files = ['entity-signs.json','signs.json','protects.json','arena-zones.json','booths.json','booth-grid.json','portals.json','orp-zones.json','spawn-points.json'];
+      const keys = ['signs','signs','protects','arenas','booths','grids','domes','zones','points'];
+      const ownLeft = files.map((file, index) => JSON.parse(fs.readFileSync(path.join(dir, file)))[keys[index]].filter((row) => row.guildId === 'g1').length).reduce((a, b) => a + b, 0);
+      const otherLeft = files.map((file, index) => JSON.parse(fs.readFileSync(path.join(dir, file)))[keys[index]].filter((row) => row.guildId === 'g2').length).reduce((a, b) => a + b, 0);
+      const homes = getDb().prepare('SELECT COUNT(*) AS n FROM player_homes WHERE guild_id = ?').get('g1').n;
+      const zones = getDb().prepare('SELECT COUNT(*) AS n FROM kill_zones WHERE guild_id = ?').get('g1').n;
+      console.log(JSON.stringify({ ownLeft, otherLeft, homes, zones, total: result.reset?.total ?? -1 }));
+      process.exit(ownLeft === 0 && otherLeft === 9 && homes === 0 && zones === 0 && result.reset?.total >= 11 ? 0 : 1);
+    `;
+    try {
+      const out = execFileSync(process.execPath, ['--experimental-sqlite', '--input-type=module', '-e', script], {
+        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        timeout: 30_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const last = out.trim().split('\n').at(-1) ?? '';
+      if (!last.startsWith('{') || JSON.parse(last).ownLeft !== 0 || JSON.parse(last).otherLeft !== 9) {
+        throw new Error(last);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  {
+    const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN 🔥 NOW|FREE 🎯', tags: true });
+    ok(
+      'QR promo strips Unicode emojis for game chat',
+      qr.promos.join('|') === 'JOIN NOW|FREE' && !/[🔥🎯]/u.test(qr.lines.join('')),
+      qr.promos.join('|'),
+    );
+  }
 
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });
   fs.rmSync(process.env.THE_BOOTH_FILE, { force: true });

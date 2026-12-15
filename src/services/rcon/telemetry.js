@@ -202,7 +202,7 @@ export class TelemetryRouter {
       const connection = this.rconManager?.connectionFor?.(event.guildId);
       if (line && connection?.request) {
         connection
-          .request(`say ${line.replaceAll('"', "'")}`, 5000)
+          .request(`global.say ${line.replaceAll('"', "'")}`, 5000)
           .catch((error) => log.warn(`Game chat kill line failed: ${error.message}`));
       }
     }

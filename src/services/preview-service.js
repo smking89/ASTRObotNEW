@@ -3,6 +3,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { footerStarts } from '../ui/embed-markers.js';
 import { button, customId, row } from '../ui/components.js';
+import { normalizeStructureName } from './template-builder.js';
 
 /**
  * Bot previews: one staff-managed post per player panel, plus a pinned index.
@@ -46,7 +47,9 @@ async function imageFile(attachment, name) {
 }
 
 function findChannel(guild) {
-  return [...guild.channels.cache.values()].find((channel) => /bot.?previews/i.test(String(channel.name ?? '')));
+  return [...guild.channels.cache.values()].find((channel) =>
+    /bot.?previews/i.test(normalizeStructureName(channel.name)),
+  );
 }
 
 async function recentMessages(channel) {

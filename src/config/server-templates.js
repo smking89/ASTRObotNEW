@@ -393,6 +393,211 @@ const staffRoleFallback = (name) => {
   return role('Server Moderator', 0xa84300, MOD_PERMS, { hoist: true });
 };
 
+const EMOJI_SEPARATOR = '・';
+
+const CATEGORY_EMOJI = Object.freeze({
+  info: '📢',
+  information: '📢',
+  'network-information': '📢',
+  official: '📢',
+  'start-here': '🚀',
+  community: '💬',
+  'network-community': '💬',
+  supporters: '💎',
+  'global-status': '🌐',
+  'network-status': '🌐',
+  'server-status': '📊',
+  'server-activity': '📈',
+  'rust-server': '🎮',
+  server: '🎮',
+  'server-01': '🎮',
+  'astrobot-operations': '🤖',
+  staff: '🛠️',
+  'astro-staff': '🛠️',
+  'staff-operations': '🛠️',
+  'network-staff': '🛠️',
+  'stream-team': '🎥',
+  'production-team': '🎬',
+  management: '📋',
+  support: '🎫',
+  clans: '🤝',
+  'creator-network': '🤝',
+  partnerships: '🤝',
+  'live-streams': '🔴',
+  'latest-content': '🎬',
+  content: '🎬',
+});
+
+const CHANNEL_EMOJI = Object.freeze({
+  welcome: '👋',
+  rules: '📜',
+  'community-rules': '📜',
+  'server-rules': '📜',
+  'network-rules': '📜',
+  announcements: '📢',
+  'server-announcements': '📢',
+  'network-announcements': '📢',
+  'official-announcements': '📢',
+  'staff-announcements': '📢',
+  'team-announcements': '📢',
+  'management-announcements': '📢',
+  'partnership-announcements': '📢',
+  'bot-updates': '🤖',
+  'bot-previews': '📸',
+  'player-profiles': '👤',
+  'add-astrobot': '➕',
+  'server-info': '📄',
+  'server-information': '📄',
+  'network-information': '📄',
+  'wipe-schedule': '🗓️',
+  'wipe-information': '🗓️',
+  'global-players-queue': '👥',
+  'players-queue': '👥',
+  'network-players-queue': '👥',
+  'global-killfeed': '☠️',
+  'pve-feed': '🐺',
+  'raid-alerts': '🚨',
+  leaderboard: '🏆',
+  leaderboards: '🏆',
+  'link-account': '🔗',
+  shop: '🛒',
+  store: '🛒',
+  general: '💬',
+  talk: '💬',
+  'general-chat': '💬',
+  'server-chat': '💬',
+  clips: '🎬',
+  'stream-clips': '🎬',
+  'stream-highlights': '⭐',
+  'screenshots-and-clips': '📸',
+  'clips-and-screenshots': '📸',
+  'community-media': '📸',
+  'base-showcase': '🏠',
+  suggestions: '💡',
+  'content-suggestions': '💡',
+  'clan-recruitment': '🤝',
+  'team-logs': '📜',
+  rewards: '🎁',
+  events: '🎉',
+  'network-events': '🎉',
+  'player-support': '🎟️',
+  'bot-owner-support': '👑',
+  'vip-chat': '💎',
+  'vip-store': '🛍️',
+  'player-feed': '📊',
+  'staff-commands': '⚙️',
+  'admin-commands': '🛠️',
+  'moderation-commands': '🛠️',
+  'staff-chat': '🔒',
+  'team-chat': '🔒',
+  'management-chat': '🔒',
+  'network-staff-chat': '🔒',
+  'supporter-chat': '💬',
+  'staff-logs': '📋',
+  'moderation-logs': '📋',
+  'network-logs': '📋',
+  applications: '📝',
+  'astro-features': '✨',
+  'astro-wiki': '📚',
+  'astrobot-panel': '🖥️',
+  'astrobot-staff': '🛡️',
+  'looking-for-group': '🔎',
+  partners: '🤝',
+  'social-links': '🔗',
+  'stream-schedule': '📅',
+  'content-schedule': '📅',
+  'live-now': '🔴',
+  introductions: '👋',
+  memes: '😂',
+  'supporter-news': '📰',
+  'exclusive-rewards': '🎁',
+  'stream-planning': '🗂️',
+  'content-planning': '🗂️',
+  'campaign-planning': '🗂️',
+  'new-uploads': '📤',
+  'youtube-videos': '▶️',
+  'video-premieres': '🍿',
+  'collaboration-requests': '🤝',
+  'creator-network': '🌐',
+  'looking-for-creators': '🔍',
+  'content-ideas': '💡',
+  'important-updates': '📌',
+  'latest-content': '🎬',
+  'video-releases': '🎥',
+  'community-submissions': '📥',
+  'brand-collaborations': '🤝',
+  'business-enquiries': '💼',
+  'server-status': '🟢',
+  'server-statistics': '📊',
+  'network-statistics': '📊',
+  'general-vc': '🔊',
+  'general-voice': '🔊',
+  'raid-vc': '🎙️',
+  'staff-vc': '🔐',
+  'teams-vc': '🔉',
+  afk: '💤',
+});
+
+function templateKey(value) {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function hasLeadingEmoji(value) {
+  return /^[^\p{L}\p{N}]/u.test(String(value ?? ''));
+}
+
+function emojiForCategory(name) {
+  const key = templateKey(name);
+  if (CATEGORY_EMOJI[key]) return CATEGORY_EMOJI[key];
+  if (/operations|astrobot/.test(key)) return '🤖';
+  if (/support|ticket/.test(key)) return '🎫';
+  if (/staff|team|management|production/.test(key)) return '🛠️';
+  if (/global|network-status/.test(key)) return '🌐';
+  if (/status/.test(key)) return '📊';
+  if (/activity/.test(key)) return '📈';
+  if (/stream|content|latest/.test(key)) return '🎬';
+  if (/community|chat|supporters/.test(key)) return '💬';
+  if (/rust|server/.test(key)) return '🎮';
+  if (/creator|partner|clan/.test(key)) return '🤝';
+  if (/info|official|start/.test(key)) return '📢';
+  return '📁';
+}
+
+function emojiForChannel(name, type) {
+  const key = templateKey(name);
+  if (CHANNEL_EMOJI[key]) return CHANNEL_EMOJI[key];
+  if (type === CHANNEL_TYPE.voice) return '🔊';
+  if (/killfeed/.test(key)) return '☠️';
+  if (/support|ticket/.test(key)) return '🎟️';
+  if (/queue|player/.test(key)) return '👥';
+  if (/log/.test(key)) return '📋';
+  if (/staff|admin|moderation/.test(key)) return '🛠️';
+  if (/announce/.test(key)) return '📢';
+  if (/rule/.test(key)) return '📜';
+  if (/clip|screenshot|media|video/.test(key)) return '🎬';
+  if (/leaderboard/.test(key)) return '🏆';
+  if (/shop|store/.test(key)) return '🛒';
+  if (/suggest|idea/.test(key)) return '💡';
+  if (/partner/.test(key)) return '🤝';
+  return '✨';
+}
+
+function decorateCategoryName(name) {
+  const raw = String(name ?? '').trim();
+  if (!raw || hasLeadingEmoji(raw)) return raw;
+  return `${emojiForCategory(raw)}${EMOJI_SEPARATOR}${raw}`;
+}
+
+function decorateChannelName(name, type) {
+  const raw = String(name ?? '').trim();
+  if (!raw || hasLeadingEmoji(raw)) return raw;
+  return `${emojiForChannel(raw, type)}${EMOJI_SEPARATOR}${raw}`;
+}
+
 function addEssentials(template) {
   const payload = template?.payload ?? {};
   let roles = [...(payload.roles ?? [])];
@@ -580,9 +785,43 @@ function addEssentials(template) {
     if (ESSENTIAL_STAFF_MATCH.test(String(entry.name ?? ''))) staffRoles.add(entry.name);
   }
 
+  const categoryNamesByKey = new Map();
+  const decoratedCategories = categories.map((entry) => {
+    const original = String(entry.name ?? '');
+    const next = decorateCategoryName(original);
+    const key = templateKey(original);
+    if (key && !categoryNamesByKey.has(key)) categoryNamesByKey.set(key, next);
+    return next === entry.name ? entry : { ...entry, name: next };
+  });
+
+  const channelNamesByKey = new Map();
+  const decoratedChannels = channels.map((entry) => {
+    const original = String(entry.name ?? '');
+    const next = decorateChannelName(original, entry.type);
+    const key = templateKey(original);
+    if (key && !channelNamesByKey.has(key)) channelNamesByKey.set(key, next);
+    const parentKey = entry.parentName ? templateKey(entry.parentName) : '';
+    const parentName = parentKey ? categoryNamesByKey.get(parentKey) : null;
+    if (parentName && parentName !== entry.parentName) return { ...entry, name: next, parentName };
+    return next === entry.name ? entry : { ...entry, name: next };
+  });
+
+  const decoratedPanels = panels.map((entry) => {
+    if (!entry?.channelName) return entry;
+    const mapped = channelNamesByKey.get(templateKey(entry.channelName));
+    return mapped && mapped !== entry.channelName ? { ...entry, channelName: mapped } : entry;
+  });
+
   return {
     ...template,
-    payload: { ...payload, roles, categories, channels, panels, staffRoles: [...staffRoles] },
+    payload: {
+      ...payload,
+      roles,
+      categories: decoratedCategories,
+      channels: decoratedChannels,
+      panels: decoratedPanels,
+      staffRoles: [...staffRoles],
+    },
   };
 }
 
@@ -656,7 +895,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'rust-community',
     name: 'Rust Console Community',
-    description: 'Full community layout: rules, announcements, killfeed, shop, clans and staff areas.',
+    description: 'Full community layout: rules, announcements, shop, clans and staff areas.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -682,7 +921,6 @@ const BASE_PRESETS = Object.freeze([
       text('rules', 'Information', 'Community rules. Read before posting.'),
       text('server-info', 'Rust Server', 'Connection details, wipe schedule and server settings.'),
       text('wipe-schedule', 'Rust Server', 'Upcoming wipes and map changes.'),
-      text('killfeed', 'Rust Server', 'Live killfeed from the Rust server.'),
       text('shop', 'Rust Server', 'Buy items, kits and currency with /shop.'),
       text('general', 'Community', 'General chat.'),
       text('clips', 'Community', 'Share your best plays.'),
@@ -699,7 +937,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'wipe-server',
     name: 'Rust Wipe Server',
-    description: 'Server-first layout for a wipe community: info, wipe schedule, killfeed, shop and chat.',
+    description: 'Server-first layout for a wipe community: info, wipe schedule, shop and chat.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -713,7 +951,6 @@ const BASE_PRESETS = Object.freeze([
     channels: [
       text('server-info', 'Server', 'Host, port, wipe schedule and rules.'),
       text('wipe-schedule', 'Server', 'Next wipe and map details.'),
-      text('killfeed', 'Server', 'Live killfeed.'),
       text('shop', 'Server', 'Server shop and kits.'),
       text('general', 'Community', 'General chat.'),
       voice('General VC', 'Community'),
@@ -757,7 +994,6 @@ const BASE_PRESETS = Object.freeze([
     channels: [
       text('server-info', 'Rust Server', 'Host, port, wipe schedule and rules.'),
       text('wipe-schedule', 'Rust Server', 'Next wipe and map details.'),
-      text('killfeed', 'Rust Server', 'Live killfeed from the Rust server.'),
       text('raid-alerts', 'Rust Server', 'Raid alerts from the Rust server.'),
       text('leaderboard', 'Rust Server', 'Top players by kills, playtime and score.'),
       voice('Raid VC', 'Rust Server'),
@@ -849,7 +1085,6 @@ const BASE_PRESETS = Object.freeze([
         'Combined killfeed from every connected AstroBot Rust server, validated and updated every 5 seconds.',
       ),
       text('players-queue', 'rust-server', 'Live server population and player queue.'),
-      text('killfeed', 'rust-server', 'Server-specific PvP killfeed.'),
       text('raid-alerts', 'rust-server', 'Server-specific RaidLink alerts.'),
       text('pve-feed', 'rust-server', 'Animal, scientist and other NPC kills.'),
       text('leaderboard', 'rust-server', 'Server-specific player rankings.'),

@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import { ValidationError } from '../core/errors.js';
 import { resolveColor } from '../config/colour-words.js';
+import { sanitizeInGameText } from '../utils/text.js';
 
 /**
  * A QR code as Unicode block characters, for one game chat message.
@@ -119,7 +120,13 @@ export function clampQrFontSize(value) {
 export function splitQrText(value, maxLines = QR_BROADCAST_TEXT_LINES) {
   const parts = Array.isArray(value) ? value : String(value ?? '').split(/[|\n]/);
   return parts
-    .map((part) => String(part).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, QR_BROADCAST_TEXT_LENGTH))
+    .map((part) =>
+      sanitizeInGameText(String(part))
+        .replace(/[<>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, QR_BROADCAST_TEXT_LENGTH),
+    )
     .filter(Boolean)
     .slice(0, maxLines);
 }
@@ -170,7 +177,7 @@ function wrapPromoPart(text) {
 export function splitPromo(promo) {
   const parts = Array.isArray(promo) ? promo : String(promo ?? '').split(/[|\n]/);
   const lines = parts
-    .map((part) => String(part).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim())
+    .map((part) => sanitizeInGameText(String(part)).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .flatMap(wrapPromoPart);
   if (lines.length > QR_MAX_PROMO_LINES) {
@@ -233,9 +240,36 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
   };
 }
 
+const visibleLength = (text) => [...String(text ?? '')].length;
+const padVisibleEnd = (text, width) => `${text}${' '.repeat(Math.max(0, width - visibleLength(text)))}`;
+const mspaceWrap = (row) => `${MSPACE_OPEN}${row}${MSPACE_CLOSE}`;
+
+/** Compact layout for Discord panels, where a 27-column QR block cannot fit beside words. */
+function compactBroadcastPreview({ position, top, side, bottom }) {
+  if (position === 'left') {
+    const rows = side.length
+      ? side.map((line, index) => `${index === 0 ? '[QR]' : '    '}  ${line}`)
+      : ['[QR]'];
+    return [...top, ...rows, ...bottom];
+  }
+  if (position === 'right') {
+    const rows = side.length
+      ? side.map((line, index) => (index === 0 ? `${line}  [QR]` : line))
+      : ['[QR]'];
+    return [...top, ...rows, ...bottom];
+  }
+  if (position === 'top') return [...top, '[QR]', ...side, ...bottom];
+  return [...top, ...side, '[QR]', ...bottom];
+}
+
 /**
  * A full QR broadcast layout with top, side and bottom words. `qrPosition`
  * places the QR on the left/right of the side words, or above/below them.
+ *
+ * The QR grid stays pure. Side words start on the second QR row, so they sit
+ * at the top and never in the middle. Every line is padded to the same
+ * visible width because the Rust HUD centers lines by their character count.
+ * The outer `<line-height>` and `<size>` tags wrap the whole block once.
  */
 export function buildQrBroadcastLayout({
   url,
@@ -260,45 +294,89 @@ export function buildQrBroadcastLayout({
   const top = splitQrText(topText);
   const side = splitQrText(sideText);
   const bottom = splitQrText(bottomText);
-  const style = (line) => qrTextMarkup(line, { color, size, bold });
-  const topStyled = top.map(style);
-  const sideStyled = side.map(style);
-  const bottomStyled = bottom.map(style);
-  const sideStart = Math.max(0, Math.ceil(plainQr.length / 2) - side.length);
+  const hex = resolveColor(color).hex;
+  const percent = clampQrFontSize(size);
+  const styleLine = (line) => `<color=${hex}>${bold ? `<b>${line}</b>` : line}</color>`;
+  const qrWidth = plainQr[0]?.length ?? 0;
+  const sideWidth = side.reduce((max, line) => Math.max(max, visibleLength(line)), 0);
+  const sideStart = plainQr.length > 1 ? 1 : 0;
+  const sideAt = (index) => (index >= sideStart ? side[index - sideStart] ?? '' : '');
 
-  const sideIndex = (index) => index - sideStart;
-  const plainHorizontal = plainQr.map((row, index) => {
-    const words = side[sideIndex(index)];
-    if (!words) return row;
-    return position === 'left' ? `${row}  ${words}` : `${words}  ${row}`;
-  });
+  const topDescriptors = top.map((text) => ({ kind: 'text', text }));
+  const bottomDescriptors = bottom.map((text) => ({ kind: 'text', text }));
+  const sideDescriptors = side.map((text) => ({ kind: 'text', text }));
+  const horizontal = position === 'left' || position === 'right';
+  const qrDescriptors = plainQr.map((row, index) => ({
+    kind: 'qr',
+    row,
+    side: horizontal ? sideAt(index) : '',
+  }));
 
-  let plainRows;
-  if (position === 'left' || position === 'right') plainRows = [...top, ...plainHorizontal, ...bottom];
-  else if (position === 'top') plainRows = [...top, ...plainQr, ...side, ...bottom];
-  else plainRows = [...top, ...side, ...plainQr, ...bottom];
+  let descriptors;
+  if (horizontal) descriptors = [...topDescriptors, ...qrDescriptors, ...bottomDescriptors];
+  else if (position === 'top') descriptors = [...topDescriptors, ...qrDescriptors, ...sideDescriptors, ...bottomDescriptors];
+  else descriptors = [...topDescriptors, ...sideDescriptors, ...qrDescriptors, ...bottomDescriptors];
+
+  const plainOf = (descriptor) => {
+    if (descriptor.kind === 'text') return descriptor.text;
+    if (descriptor.side) {
+      return position === 'left'
+        ? `${descriptor.row}  ${descriptor.side}`
+        : `${padVisibleEnd(descriptor.side, sideWidth)}  ${descriptor.row}`;
+    }
+    if (position === 'right' && sideWidth > 0) return `${' '.repeat(sideWidth)}  ${descriptor.row}`;
+    return descriptor.row;
+  };
+
+  let maxWidth = qrWidth;
+  for (const descriptor of descriptors) maxWidth = Math.max(maxWidth, visibleLength(plainOf(descriptor)));
+  const plainRows = descriptors.map((descriptor) => padVisibleEnd(plainOf(descriptor), maxWidth));
 
   let lines;
   if (tags) {
-    const block = plainQr.map((row, index) => {
-      const words = sideStyled[sideIndex(index)];
+    let inMspace = false;
+    const contentRows = descriptors.map((descriptor) => {
+      const padding = ' '.repeat(Math.max(0, maxWidth - visibleLength(plainOf(descriptor))));
       let line = '';
-      if (index === 0) line += MSPACE_OPEN;
-      if (position === 'right' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
-      line += row;
-      if (position === 'left' && words) line += `${MSPACE_CLOSE}${words}${MSPACE_OPEN}`;
-      if (index === plainQr.length - 1) line += MSPACE_CLOSE;
-      return line;
+      if (descriptor.kind === 'text') {
+        if (inMspace) {
+          line += MSPACE_CLOSE;
+          inMspace = false;
+        }
+        return `${line}${styleLine(descriptor.text)}${padding}`;
+      }
+
+      if (horizontal && descriptor.side && position === 'right') {
+        const gapAfter = ' '.repeat(Math.max(0, sideWidth - visibleLength(descriptor.side)));
+        line += `${styleLine(descriptor.side)}${gapAfter}`;
+        if (!inMspace) {
+          line += MSPACE_OPEN;
+          inMspace = true;
+        }
+        return `${line}${descriptor.row}${padding}`;
+      }
+      if (horizontal && descriptor.side && position === 'left') {
+        if (!inMspace) {
+          line += MSPACE_OPEN;
+          inMspace = true;
+        }
+        line += `${descriptor.row}${MSPACE_CLOSE}`;
+        inMspace = false;
+        return `${line}  ${styleLine(descriptor.side)}${padding}`;
+      }
+
+      if (position === 'right' && sideWidth > 0) line += ' '.repeat(sideWidth + 2);
+      if (!inMspace) {
+        line += MSPACE_OPEN;
+        inMspace = true;
+      }
+      return `${line}${descriptor.row}${padding}`;
     });
 
-    let contentRows;
-    if (position === 'left' || position === 'right') contentRows = [...topStyled, ...block, ...bottomStyled];
-    else if (position === 'top') contentRows = [...topStyled, ...block, ...sideStyled, ...bottomStyled];
-    else contentRows = [...topStyled, ...sideStyled, ...block, ...bottomStyled];
-
+    if (inMspace) contentRows[contentRows.length - 1] += MSPACE_CLOSE;
     lines = contentRows.map((line, index) => {
-      const open = index === 0 ? `<line-height=${QR_LINE_HEIGHT}%>` : '';
-      const close = index === contentRows.length - 1 ? '</line-height>' : '';
+      const open = index === 0 ? `<line-height=${QR_LINE_HEIGHT}%><size=${percent}%>` : '';
+      const close = index === contentRows.length - 1 ? '</size></line-height>' : '';
       return `${open}${line}${close}`;
     });
   } else {
@@ -308,6 +386,7 @@ export function buildQrBroadcastLayout({
   return {
     lines,
     preview: plainRows,
+    compactPreview: compactBroadcastPreview({ position, top, side, bottom }),
     qrRows: plainQr,
     version: qr.version,
     modules: qr.size,
@@ -318,8 +397,8 @@ export function buildQrBroadcastLayout({
     top,
     side,
     bottom,
-    color: resolveColor(color).hex,
-    size: clampQrFontSize(size),
+    color: hex,
+    size: percent,
     bold: Boolean(bold),
   };
 }

@@ -177,14 +177,16 @@ export function parseSpawnedEntityId(reply) {
 }
 
 /** `entid kill <id>` is the one command that removes one spawned entity. */
-export async function removeSignEntities({ connection, ids }) {
+export async function removeSignEntities({ connection, ids, missingIsRemoved = false }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
   const remaining = [];
   const failures = [];
   for (const id of ids) {
     try {
       const reply = String(await connection.request(`entid kill ${id}`, 6000) ?? '');
-      // A removed entity answers with an empty line. Error text keeps the id.
+      // A removed entity answers with an empty line. Error text keeps the id,
+      // unless this is a remove action and the entity is already gone.
+      if (missingIsRemoved && /not found|does not exist|no entity|no such entity|unknown entity/i.test(reply)) continue;
       if (/not found|invalid|error|could not|unknown/i.test(reply)) {
         remaining.push(id);
         failures.push(reply.slice(0, 160));

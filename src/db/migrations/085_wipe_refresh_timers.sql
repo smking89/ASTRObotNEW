@@ -1,0 +1,21 @@
+-- Optional server refresh schedule, refresh warnings and live countdown timers.
+ALTER TABLE wipe_profiles ADD COLUMN refresh_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_frequency TEXT NOT NULL DEFAULT 'daily';
+ALTER TABLE wipe_profiles ADD COLUMN refresh_interval_hours INTEGER NOT NULL DEFAULT 24;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_time TEXT NOT NULL DEFAULT '04:00';
+ALTER TABLE wipe_profiles ADD COLUMN refresh_weekday INTEGER;
+ALTER TABLE wipe_profiles ADD COLUMN next_refresh_at INTEGER;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_countdowns TEXT NOT NULL DEFAULT '15,5';
+ALTER TABLE wipe_profiles ADD COLUMN announced_refresh_stages TEXT NOT NULL DEFAULT '';
+ALTER TABLE wipe_profiles ADD COLUMN refresh_command TEXT;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_messages TEXT;
+ALTER TABLE wipe_profiles ADD COLUMN last_refresh_at INTEGER;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_awaiting_online INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_online_after INTEGER;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_online_announced_at INTEGER;
+ALTER TABLE wipe_profiles ADD COLUMN timer INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wipe_profiles ADD COLUMN timer_channel_id TEXT;
+ALTER TABLE wipe_profiles ADD COLUMN timer_message_id TEXT;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_timer INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_timer_channel_id TEXT;
+ALTER TABLE wipe_profiles ADD COLUMN refresh_timer_message_id TEXT;

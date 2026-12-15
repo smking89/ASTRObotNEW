@@ -136,8 +136,11 @@ export function gameChatKillText({ event, settings, identity = {}, layout = null
   if (!weapon) template = stripWeaponClause(template);
 
   const distance = event?.distance == null ? null : Number(event.distance);
+  const built = buildPlaceholders({ guildId: event?.guildId, event, settings, identity });
   const values = {
-    ...buildPlaceholders({ guildId: event?.guildId, event, settings, identity }),
+    ...built,
+    Server: built.Server || event?.serverLabel || 'Server',
+    time: new Date(Number(event?.at) || Date.now()).toISOString().slice(11, 16) + ' UTC',
     verb: npcVictim && npcKiller ? 'killed' : npcKiller ? 'killed' : npcVictim ? npcKillVerb(npcLabel(event.victim?.name)) : pickVerb(config, distance),
     weapon,
     Weapon: weapon,

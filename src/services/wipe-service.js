@@ -6,10 +6,15 @@ import { getServer } from '../db/repositories/servers.js';
 import {
   listAllWipeProfiles,
   listAllWipeProfilesAwaitingOnline,
+  listAllWipeProfilesAwaitingRefreshOnline,
   listWipeProfiles,
   listWipeProfilesAwaitingOnline,
+  listWipeProfilesAwaitingRefreshOnline,
   updateWipeProfile,
 } from '../db/repositories/wipes.js';
+import { resetWipeCoordinateData } from './wipe-reset.js';
+import { addZonedDays, formatTimeZone, weekdayOf, zonedParts, zonedTimeToUtc } from '../utils/timezone.js';
+import { stripUnicodeEmoji } from '../utils/text.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { htmlToMarkdown, htmlToPlainText } from '../utils/html.js';
 import { topPlayers } from '../db/repositories/players.js';
@@ -27,7 +32,32 @@ export const DEFAULT_WIPE_MESSAGES = Object.freeze({
   online: '✅ **{server} is back online** — the {wipe} is complete. Queue up!',
 });
 
+export const DEFAULT_REFRESH_MESSAGES = Object.freeze({
+  first: '🔄 **Server refresh in {minutes} minutes** — {server}',
+  second: '⚠️ **{minutes} minutes until the server refresh** — {server}',
+  third: '🚨 **{minutes} minutes left** — {server} is restarting for a refresh.',
+  online: '✅ **{server} is back online** — the refresh is complete.',
+});
+
+export const WEEKDAY_NAMES = Object.freeze([
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+]);
+
 export function parseWipeMessages(value) {
+  return parseMessages(value, DEFAULT_WIPE_MESSAGES);
+}
+
+export function parseRefreshMessages(value) {
+  return parseMessages(value, DEFAULT_REFRESH_MESSAGES);
+}
+
+function parseMessages(value, defaults) {
   let data = value;
   if (typeof value === 'string') {
     try {
@@ -38,9 +68,9 @@ export function parseWipeMessages(value) {
   }
 
   const messages = {};
-  for (const key of Object.keys(DEFAULT_WIPE_MESSAGES)) {
+  for (const key of Object.keys(defaults)) {
     const text = data && typeof data[key] === 'string' ? data[key].trim() : '';
-    messages[key] = text || DEFAULT_WIPE_MESSAGES[key];
+    messages[key] = text || defaults[key];
   }
   return messages;
 }
@@ -50,7 +80,7 @@ export function renderWipeMessage(template, vars = {}, mode = 'discord') {
   const raw = String(template ?? '').replace(/\{(minutes|server|wipe|time)\}/gi, (match, key) =>
     String(vars[key.toLowerCase()] ?? match),
   );
-  if (mode === 'game') return htmlToPlainText(raw).slice(0, 240);
+  if (mode === 'game') return stripUnicodeEmoji(htmlToPlainText(raw)).trim().slice(0, 240);
   return htmlToMarkdown(raw).slice(0, 1900);
 }
 
@@ -83,12 +113,109 @@ export function restartCommandFor(profile) {
 }
 
 export function parseCountdowns(value) {
+  const unique = parseOptionalCountdowns(value);
+  return unique.length ? unique : [60, 30, 10];
+}
+
+/** Countdown minutes for refresh warnings. Blank disables the warnings. */
+export function parseOptionalCountdowns(value) {
   const raw = Array.isArray(value) ? value : String(value ?? '').split(/[\s,]+/);
   const minutes = raw
+    .filter((entry) => String(entry).trim() !== '')
     .map((entry) => Number(entry))
     .filter((entry) => Number.isFinite(entry) && entry > 0 && entry <= 10_080);
-  const unique = [...new Set(minutes)].sort((a, b) => b - a);
-  return unique.length ? unique : [60, 30, 10];
+  return [...new Set(minutes)].sort((a, b) => b - a);
+}
+
+/** HH:MM in the guild timezone. */
+export function parseRefreshTime(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? '').trim());
+  if (!match) throw new ValidationError('Use a refresh time like 04:00 (24-hour clock).');
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) throw new ValidationError('That refresh time is not valid. Use 00:00 to 23:59.');
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/** Parses daily, weekly, or an hour/day interval such as `every 6 hours`. */
+export function parseRefreshFrequency(value) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (!raw || raw === 'daily' || raw === 'every day' || raw === 'day') {
+    return { frequency: 'daily', intervalHours: 24 };
+  }
+  if (raw === 'weekly' || raw === 'every week' || raw === 'week') {
+    return { frequency: 'weekly', intervalHours: 168 };
+  }
+  const hours = /^(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)?$/.exec(raw);
+  if (hours) {
+    const number = Number(hours[1]);
+    if (number >= 1 && number <= 8760) return { frequency: 'interval', intervalHours: Math.round(number) };
+  }
+  const days = /^(\d+(?:\.\d+)?)\s*(d|day|days)$/.exec(raw);
+  if (days) {
+    const number = Number(days[1]) * 24;
+    if (number >= 1 && number <= 8760) return { frequency: 'interval', intervalHours: Math.round(number) };
+  }
+  const every = /^every\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|d|day|days)$/.exec(raw);
+  if (every) {
+    const unit = every[2].startsWith('d') ? 24 : 1;
+    const number = Number(every[1]) * unit;
+    if (number >= 1 && number <= 8760) return { frequency: 'interval', intervalHours: Math.round(number) };
+  }
+  throw new ValidationError('How often must be daily, weekly, or hours such as 12 or every 6 hours.');
+}
+
+export function parseWeekday(value) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (!raw) return null;
+  const index = WEEKDAY_NAMES.findIndex((name) => name === raw || name.startsWith(raw));
+  if (index >= 0) return index;
+  const numeric = Number(raw);
+  if (Number.isInteger(numeric) && numeric >= 0 && numeric <= 6) return numeric;
+  throw new ValidationError('Weekday must be Monday, Tuesday, Wednesday, Thursday, Friday, Saturday or Sunday.');
+}
+
+function parseClock(time) {
+  const [hour, minute] = parseRefreshTime(time).split(':').map(Number);
+  return { hour, minute };
+}
+
+/** Next refresh timestamp for daily, weekly or fixed-hour schedules. */
+export function nextRefreshAt(profile, now = Date.now(), timeZone = 'UTC') {
+  const zone = formatTimeZone(timeZone);
+  const frequency = String(profile.refresh_frequency ?? 'daily');
+  const intervalHours = Math.max(1, Math.min(8760, Math.trunc(Number(profile.refresh_interval_hours) || 24)));
+  if (frequency === 'interval') return now + intervalHours * 3_600_000;
+
+  const { hour, minute } = parseClock(profile.refresh_time ?? '04:00');
+  const today = zonedParts(now, zone);
+  const base = { year: today.year, month: today.month, day: today.day };
+  for (let offset = 0; offset <= 8; offset += 1) {
+    const date = offset === 0 ? base : addZonedDays(base, offset);
+    if (frequency === 'weekly') {
+      const wanted = Number.isInteger(Number(profile.refresh_weekday)) ? Number(profile.refresh_weekday) : 0;
+      if (weekdayOf(date) !== wanted) continue;
+    }
+    const stamp = zonedTimeToUtc({ ...date, hour, minute }, zone);
+    if (stamp > now) return stamp;
+  }
+  return now + 24 * 3_600_000;
+}
+
+export function dueRefreshStage(profile, now = Date.now()) {
+  const next = Number(profile.next_refresh_at);
+  if (!Number.isFinite(next)) return null;
+  const left = Math.ceil((next - now) / 60_000);
+  if (left <= 0) return null;
+  const stages = parseOptionalCountdowns(profile.refresh_countdowns);
+  if (!stages.length) return null;
+  const announced = new Set(
+    String(profile.announced_refresh_stages ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map(Number),
+  );
+  return stages.find((stage) => left <= stage && !announced.has(stage)) ?? null;
 }
 
 export function parseMapRotation(value) {
@@ -166,6 +293,24 @@ function messageVars(profile, server, minutes = 0) {
     minutes: String(Math.max(0, Math.round(Number(minutes) || 0))),
     time: new Date(Number(profile.next_wipe_at)).toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
   };
+}
+
+function refreshMessageVars(profile, server, minutes = 0, now = Date.now()) {
+  const target = Number(profile.next_refresh_at) || now;
+  return {
+    server: server?.label ?? profile.server_id,
+    wipe: 'server refresh',
+    minutes: String(Math.max(0, Math.round(Number(minutes) || 0))),
+    time: new Date(target).toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
+  };
+}
+
+function guildZone(guildId) {
+  try {
+    return formatTimeZone(getGuildSettings(guildId).announcements?.timezone);
+  } catch {
+    return 'UTC';
+  }
 }
 
 function wipeChannelId(profile) {
@@ -323,6 +468,158 @@ async function postCountdown(profile, stage, now, client, rconManager) {
   return true;
 }
 
+async function postRefreshCountdown(profile, stage, now, client, rconManager) {
+  const announced = new Set(
+    String(profile.announced_refresh_stages ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map(Number),
+  );
+  if (Number(profile.is_test)) {
+    announced.add(stage);
+    updateWipeProfile(profile.id, {
+      announced_refresh_stages: [...announced].sort((a, b) => b - a).join(','),
+    });
+    return true;
+  }
+
+  const messages = parseRefreshMessages(profile.refresh_messages);
+  const stages = parseOptionalCountdowns(profile.refresh_countdowns);
+  const key = ['first', 'second', 'third'][Math.min(Math.max(0, stages.indexOf(stage)), 2)];
+  const server = getServer(profile.server_id);
+  const vars = refreshMessageVars(profile, server, stage, now);
+  let content = renderWipeMessage(messages[key], vars, 'discord');
+  const finalStage = stages[stages.length - 1];
+  const isFinal = stage === finalStage;
+  const channelId = isFinal && profile.final_channel_id ? profile.final_channel_id : wipeChannelId(profile);
+  const allowed = { parse: [] };
+  if (isFinal && profile.ping_role_id) {
+    content = `<@&${profile.ping_role_id}> ${content}`;
+    allowed.roles = [String(profile.ping_role_id)];
+  }
+
+  if (Number(profile.announce_in_discord ?? 1)) {
+    await sendPayload(client, channelId, { content, allowedMentions: allowed });
+  }
+
+  if (Number(profile.announce_in_game) && !Number(profile.is_test)) {
+    const connection = rconManager?.connections?.get?.(profile.server_id);
+    if (connection?.connected) {
+      const command = gameSayCommand(renderWipeMessage(messages[key], vars, 'game'));
+      if (command) await connection.send(command).catch(() => null);
+    }
+  }
+
+  announced.add(stage);
+  updateWipeProfile(profile.id, {
+    announced_refresh_stages: [...announced].sort((a, b) => b - a).join(','),
+  });
+  return true;
+}
+
+/** One optional live countdown message for the next wipe or refresh. */
+async function syncCountdownTimer(profile, kind, now, client) {
+  const isRefresh = kind === 'refresh';
+  const enabled = isRefresh
+    ? Boolean(Number(profile.refresh_enabled) && Number(profile.refresh_timer))
+    : Boolean(Number(profile.timer));
+  if (!enabled || Number(profile.is_test)) return false;
+  const targetAt = Number(isRefresh ? profile.next_refresh_at : profile.next_wipe_at);
+  if (!Number.isFinite(targetAt) || targetAt <= now) return false;
+  const channelId = wipeChannelId(profile);
+  if (!channelId) return false;
+
+  const channel = await client?.channels?.fetch?.(channelId).catch(() => null);
+  if (!channel) return false;
+  const fields = isRefresh
+    ? { channel: 'refresh_timer_channel_id', message: 'refresh_timer_message_id' }
+    : { channel: 'timer_channel_id', message: 'timer_message_id' };
+  const payload = {
+    embeds: [
+      buildEmbed({
+        title: isRefresh ? 'Server refresh countdown' : 'Wipe countdown',
+        color: COLORS.brand,
+        description: [
+          `**${profile.name}**`,
+          `<t:${Math.floor(targetAt / 1000)}:R> · <t:${Math.floor(targetAt / 1000)}:F>`,
+          isRefresh ? 'The server restarts when this reaches zero.' : `${WIPE_TYPES[profile.wipe_type] ?? profile.wipe_type} starts when this reaches zero.`,
+        ].join('\n'),
+        footer: 'Live countdown timer',
+      }),
+    ],
+    allowedMentions: { parse: [] },
+  };
+
+  try {
+    if (profile[fields.message] && String(profile[fields.channel] ?? '') === String(channelId)) {
+      const message = await channel.messages?.fetch?.(profile[fields.message]);
+      if (message?.edit) {
+        await message.edit(payload);
+        return true;
+      }
+    }
+    const message = await channel.send?.(payload);
+    if (!message?.id) return false;
+    updateWipeProfile(profile.id, { [fields.channel]: String(channelId), [fields.message]: String(message.id) });
+    await message.pin?.().catch?.(() => null);
+    return true;
+  } catch (error) {
+    log.warn(`Countdown timer update failed for ${profile.id}: ${error.message}`);
+    return false;
+  }
+}
+
+/** Runs a scheduled server refresh: a restart without a wipe or coordinate reset. */
+export async function executeRefresh(profile, { client, rconManager, now = Date.now() } = {}) {
+  const test = Boolean(Number(profile.is_test));
+  const command = String(profile.refresh_command ?? '').trim() || restartCommandFor(profile);
+  const commands = test ? [] : [command];
+  const connection = rconManager?.connections?.get?.(profile.server_id);
+  const errors = [];
+
+  for (const sent of commands) {
+    try {
+      if (!connection?.connected) throw new Error('RCON offline');
+      await connection.send(sent);
+    } catch (error) {
+      errors.push(`${sent}: ${error.message}`);
+    }
+  }
+
+  const zone = guildZone(profile.guild_id);
+  const next = nextRefreshAt(profile, now, zone);
+  const failed = errors.some((entry) => entry.startsWith(`${command}:`));
+  const awaitingOnline = !test && !failed;
+  const delay = parseRestartDelay(command);
+  const onlineAfter = awaitingOnline ? now + delay * 1000 + 10_000 : null;
+
+  updateWipeProfile(profile.id, {
+    last_refresh_at: now,
+    next_refresh_at: next,
+    announced_refresh_stages: '',
+    refresh_awaiting_online: awaitingOnline ? 1 : 0,
+    refresh_online_after: onlineAfter,
+    refresh_online_announced_at: null,
+  });
+
+  const server = getServer(profile.server_id);
+  const commandText = commands.length ? commands.map((entry) => `\`${entry}\``).join(' · ') : test ? 'Test profile: none' : 'None';
+  const embed = buildEmbed({
+    title: test ? 'Test refresh (no commands sent)' : 'Server refresh started',
+    color: errors.length ? COLORS.warning : COLORS.success,
+    description: `**${profile.name}** — ${server?.label ?? profile.server_id}`,
+    fields: [
+      { name: 'Next refresh', value: `<t:${Math.floor(next / 1000)}:F>`, inline: true },
+      { name: 'Command', value: commandText, inline: true },
+      { name: 'Back online', value: awaitingOnline ? 'Waiting for the server to reconnect' : 'Not waiting', inline: true },
+      ...(errors.length ? [{ name: 'Warnings', value: errors.slice(0, 5).join('\n').slice(0, 1024) }] : []),
+    ],
+    footer: 'AstroBot refresh controller',
+  });
+  await sendPayload(client, wipeChannelId(profile), { embeds: [embed], allowedMentions: { parse: [] } });
+  return { commands, errors, next, awaitingOnline, test };
+}
+
 /** Runs the wipe: rotation commands, restart, summary and reschedule. */
 export async function executeWipe(profile, { client, rconManager, now = Date.now() } = {}) {
   const plan = planWipe(profile);
@@ -338,6 +635,17 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
       await connection.send(command);
     } catch (error) {
       errors.push(`${command}: ${error.message}`);
+    }
+  }
+
+  // A real wipe changes the map, so every saved coordinate must be placed
+  // again. Test runs never touch saved data.
+  let reset = null;
+  if (!test) {
+    try {
+      reset = await resetWipeCoordinateData({ guildId: profile.guild_id });
+    } catch (error) {
+      log.warn(`Saved map coordinates were not reset for ${profile.id}: ${error.message}`);
     }
   }
 
@@ -357,6 +665,7 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
   const awaitingOnline = !test && Number(profile.auto_restart) && !restartFailed;
   const onlineAfter = awaitingOnline ? now + restartDelayFor(profile) * 1000 + 10_000 : null;
 
+  const refreshDue = Boolean(Number(profile.refresh_enabled)) && Number(profile.next_refresh_at ?? 0) <= now;
   updateWipeProfile(profile.id, {
     last_wipe_at: now,
     next_wipe_at: next,
@@ -366,6 +675,14 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
     online_after: onlineAfter,
     online_announced_at: null,
     schedule: JSON.stringify(schedule),
+    ...(refreshDue
+      ? {
+          next_refresh_at: nextRefreshAt(profile, now, guildZone(profile.guild_id)),
+          announced_refresh_stages: '',
+          refresh_awaiting_online: 0,
+          refresh_online_after: null,
+        }
+      : {}),
   });
 
   const board = topPlayers(profile.guild_id, 'astro_score', 5);
@@ -402,13 +719,25 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
         inline: true,
       },
       { name: 'Commands sent', value: commands.length ? `\`${commands.join('` · `')}\`` : test ? 'Test profile: none' : 'None', inline: false },
+      ...(reset?.total
+        ? [
+            {
+              name: 'Saved coordinates reset',
+              value: Object.entries(reset.cleared)
+                .map(([label, count]) => `${count} ${label}`)
+                .join(' · ')
+                .slice(0, 1024),
+              inline: false,
+            },
+          ]
+        : []),
       ...(errors.length ? [{ name: 'Warnings', value: errors.slice(0, 5).join('\n').slice(0, 1024), inline: false }] : []),
     ],
     footer: 'AstroBot wipe controller',
   });
 
   await sendPayload(client, wipeChannelId(profile), { embeds: [embed], allowedMentions: { parse: [] } });
-  return { commands, errors, next, awaitingOnline, test };
+  return { commands, errors, next, awaitingOnline, test, reset };
 }
 
 /**
@@ -437,7 +766,25 @@ export async function announceServerOnline({ connection, client, now = Date.now(
     updateWipeProfile(profile.id, { awaiting_online: 0, online_announced_at: now });
     log.info(`Announced ${server?.label ?? profile.server_id} back online after ${profile.name}.`);
   }
-  return profiles.length;
+
+  const refreshProfiles = listWipeProfilesAwaitingRefreshOnline(connection.serverId, now);
+  for (const profile of refreshProfiles) {
+    const server = getServer(profile.server_id);
+    const messages = parseRefreshMessages(profile.refresh_messages);
+    const vars = refreshMessageVars(profile, server, 0, now);
+    const content = renderWipeMessage(messages.online, vars, 'discord');
+    await sendPayload(client, wipeChannelId(profile), {
+      content,
+      allowedMentions: { parse: [] },
+    });
+    if (Number(profile.announce_in_game) && connection.connected) {
+      const command = gameSayCommand(renderWipeMessage(messages.online, vars, 'game'));
+      if (command) await connection.send(command).catch((error) => log.warn(`In-game refresh online message failed for ${profile.id}`, error));
+    }
+    updateWipeProfile(profile.id, { refresh_awaiting_online: 0, refresh_online_announced_at: now });
+    log.info(`Announced ${server?.label ?? profile.server_id} back online after ${profile.name} refresh.`);
+  }
+  return profiles.length + refreshProfiles.length;
 }
 
 /** Called on a timer: announces due countdowns, executes due wipes and catches reconnects. */
@@ -448,8 +795,28 @@ export async function tickWipes({ client, rconManager, now = Date.now() } = {}) 
         await executeWipe(profile, { client, rconManager, now });
         continue;
       }
+
+      if (Number(profile.refresh_enabled)) {
+        if (!profile.next_refresh_at) {
+          updateWipeProfile(profile.id, {
+            next_refresh_at: nextRefreshAt(profile, now, guildZone(profile.guild_id)),
+          });
+        } else if (Number(profile.next_refresh_at) <= now) {
+          await executeRefresh(profile, { client, rconManager, now });
+        } else {
+          const refreshStage = dueRefreshStage(profile, now);
+          if (refreshStage) await postRefreshCountdown(profile, refreshStage, now, client, rconManager);
+        }
+      }
+
       const stage = dueStage(profile, now);
       if (stage) await postCountdown(profile, stage, now, client, rconManager);
+
+      const fresh = listAllWipeProfiles().find((entry) => entry.id === profile.id);
+      if (fresh) {
+        await syncCountdownTimer(fresh, 'wipe', now, client);
+        await syncCountdownTimer(fresh, 'refresh', now, client);
+      }
     } catch (error) {
       log.warn(`Wipe tick failed for ${profile.id}`, error);
     }
@@ -461,6 +828,12 @@ export async function tickWipes({ client, rconManager, now = Date.now() } = {}) 
     const connection = rconManager?.connections?.get?.(profile.server_id);
     if (connection?.connected) {
       await announceServerOnline({ connection, client, now }).catch((error) => log.warn(`Wipe online check failed for ${profile.id}`, error));
+    }
+  }
+  for (const profile of listAllWipeProfilesAwaitingRefreshOnline(now)) {
+    const connection = rconManager?.connections?.get?.(profile.server_id);
+    if (connection?.connected) {
+      await announceServerOnline({ connection, client, now }).catch((error) => log.warn(`Refresh online check failed for ${profile.id}`, error));
     }
   }
 }

@@ -35,7 +35,7 @@ import {
   listSigns as listNeonSigns,
   rebuildNeonSign,
 } from '../services/zones/neon-signs.js';
-import { deleteProtectBox } from '../services/zones/protect-boxes.js';
+import { deleteProtectBox, listProtectBoxes } from '../services/zones/protect-boxes.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { clearServerZones, listServerZones } from '../services/zones/zone-cleanup.js';
 import { createLogger } from '../core/logger.js';
@@ -374,7 +374,7 @@ export default {
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
       const row = await takeEntitySign({ guildId: ctx.guildId, name });
-      const result = await removeSignEntities({ connection, ids: row.ids });
+      const result = await removeSignEntities({ connection, ids: row.ids, missingIsRemoved: true });
       let zoneNote = null;
       if (row.protect?.name) {
         try {
@@ -563,7 +563,7 @@ export default {
       }
       for (const saved of rows) {
         const row = await takeEntitySign({ guildId: ctx.guildId, name: saved.name });
-        const result = await removeSignEntities({ connection, ids: row.ids });
+        const result = await removeSignEntities({ connection, ids: row.ids, missingIsRemoved: true });
         entities += result.removed;
         if (result.remaining.length > 0) {
           await restoreEntitySign({ ...row, ids: result.remaining });
@@ -592,6 +592,23 @@ export default {
         }
       } catch (error) {
         stuck.push(`Leftover zones were not checked: ${error.message.slice(0, 100)}`);
+      }
+
+      // A sign Box zone can outlive its saved sign row, especially after a map
+      // wipe or an old neon test. Clear those protect records too.
+      const linked = new Set(rows.map((row) => row.protect?.name).filter(Boolean));
+      try {
+        for (const box of await listProtectBoxes({ guildId: ctx.guildId })) {
+          if (!/^sign-/i.test(box.name) || linked.has(box.name)) continue;
+          try {
+            await deleteProtectBox({ guildId: ctx.guildId, connection, name: box.name });
+            zones += 1;
+          } catch (error) {
+            stuck.push(`${box.name} (stale zone: ${error.message.slice(0, 80)})`);
+          }
+        }
+      } catch (error) {
+        stuck.push(`Stale sign zones were not checked: ${error.message.slice(0, 100)}`);
       }
 
       await ctx.reply({

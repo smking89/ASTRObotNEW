@@ -324,7 +324,7 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Status | `/server status` | Online players, uptime, connection state | `src/commands/server/status.js` |
 | [ ] | Manual command | `/server manage` console command | Raw frame sent, response matched by identifier | `RconConnection.request` |
 | [ ] | Repair | `/server repair` | Layout scan report, no writes | `src/services/repair-service.js` |
-| [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore | `src/services/template-service.js` |
+| [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore. Built-in categories use emojis and bold letters; channels use emojis and thin letters. No local `killfeed` channel is created; only `global-killfeed` stays | `src/services/template-service.js`, `src/config/server-templates.js` |
 | [ ] | Template staff cards | Preview any built-in layout, then apply it in a test server | The staff panel channel gets Staff Panel, **QR Broadcasts** and **Signs** cards; the staff panel card shows both new tools; the cards open the panels by name | `src/config/server-templates.js`, `src/services/panel-deploy.js` |
 
 ## 15. Live stats channels `[RCON]`

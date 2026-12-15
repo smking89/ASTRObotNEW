@@ -59,6 +59,16 @@ const BOLD_UPPER = new Map(
   [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter, index) => [letter, String.fromCodePoint(0x1d400 + index)]),
 );
 
+const THIN_UPPER = new Map(
+  [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter, index) => [letter, String.fromCodePoint(0x1d5a0 + index)]),
+);
+const THIN_LOWER = new Map(
+  [...'abcdefghijklmnopqrstuvwxyz'].map((letter, index) => [letter, String.fromCodePoint(0x1d5ba + index)]),
+);
+const THIN_DIGITS = new Map(
+  [...'0123456789'].map((digit, index) => [digit, String.fromCodePoint(0x1d7e2 + index)]),
+);
+
 /**
  * Category headings use Unicode mathematical bold. Discord has no markdown in
  * channel names, and normalizeStructureName() NFKD-folds these back to ASCII,
@@ -66,6 +76,23 @@ const BOLD_UPPER = new Map(
  */
 export function boldCategoryName(name) {
   return String(name ?? '').replace(/[A-Za-z]/g, (letter) => BOLD_UPPER.get(letter.toUpperCase()) ?? letter);
+}
+
+/**
+ * Channel names use Unicode mathematical sans-serif, which Discord shows as
+ * a thin font. Emoji prefixes and punctuation stay unchanged.
+ */
+export function thinChannelName(name) {
+  return String(name ?? '').replace(/[A-Za-z0-9]/g, (char) => {
+    if (THIN_DIGITS.has(char)) return THIN_DIGITS.get(char);
+    if (THIN_UPPER.has(char)) return THIN_UPPER.get(char);
+    return THIN_LOWER.get(char) ?? char;
+  });
+}
+
+function keepDecorPrefix(original, next) {
+  const prefix = String(original ?? '').match(/^([^\p{L}\p{N}]+)/u)?.[1] ?? '';
+  return `${prefix}${next}`;
 }
 
 export async function captureGuildTemplate(guild) {
@@ -278,10 +305,10 @@ export function customerLayout(template) {
     .map((entry) => {
       let next = entry;
       const channelName = customerChannelKeys.get(keyOf(entry.name));
-      if (channelName) next = { ...next, name: channelName };
+      if (channelName) next = { ...next, name: keepDecorPrefix(entry.name, channelName) };
       // A renamed category must keep its children: the parent name is a link.
       const parentName = next.parentName ? customerCategoryKeys.get(keyOf(next.parentName)) : null;
-      if (parentName) next = { ...next, parentName };
+      if (parentName) next = { ...next, parentName: keepDecorPrefix(next.parentName, parentName) };
       return next;
     });
   const parents = new Set(channels.map((entry) => keyOf(entry.parentName)));
@@ -289,14 +316,14 @@ export function customerLayout(template) {
     .filter((entry) => parents.has(keyOf(customerCategoryKeys.get(keyOf(entry.name)) ?? entry.name)))
     .map((entry) => {
       const next = customerCategoryKeys.get(keyOf(entry.name));
-      return next ? { ...entry, name: next } : entry;
+      return next ? { ...entry, name: keepDecorPrefix(entry.name, next) } : entry;
     });
   const panels = (template.panels ?? [])
     .filter((entry) => String(entry?.type ?? '').toLowerCase() !== 'bot-previews')
     .filter((entry) => !officialOnlyChannelKeys.has(keyOf(entry.channelName)))
     .map((entry) => {
       const next = customerChannelKeys.get(keyOf(entry.channelName));
-      return next ? { ...entry, channelName: next } : entry;
+      return next ? { ...entry, channelName: keepDecorPrefix(entry.channelName, next) } : entry;
     });
 
   return { ...template, channels, categories, panels };
@@ -519,7 +546,7 @@ async function applyGuildTemplateUnlocked(
 
     const resolved = resolveOverwrites(entry.overwrites, roleMap, guild.id);
     const options = {
-      name: entry.name,
+      name: thinChannelName(entry.name),
       type: createType,
       permissionOverwrites: resolved.filter((overwrite) => overwrite.type === OverwriteType.Role),
       reason,

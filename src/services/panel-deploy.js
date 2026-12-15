@@ -426,7 +426,7 @@ export function planTemplatePanels(template) {
   const channels = (template?.channels ?? []).map((channel) => String(channel.name ?? '')).filter(Boolean);
   for (const rule of RULES) {
     if (plan.some((entry) => entry.type === rule.type)) continue;
-    const channelName = channels.find((name) => rule.pattern.test(name));
+    const channelName = channels.find((name) => rule.pattern.test(normalizeStructureName(name)));
     if (channelName) plan.push({ type: rule.type, channelName });
   }
   return plan;

@@ -116,9 +116,19 @@ The **Kit Builder** panel sets a kit up without a command string:
 - `qr_position` puts the QR on the left or right of `side_text`, or above or
   below it. `top_text` and `bottom_text` sit above and below the whole block.
   Each text field takes up to 4 lines split by `|`.
+- The QR grid stays pure: text never changes the QR rows. Side text starts on
+  the second QR row, so it sits at the top beside the QR and never in the
+  middle.
+- Every line is padded with spaces to the same visible character width. The
+  Rust SERVER BROADCAST HUD centers lines by character count, so equal widths
+  keep the QR and text columns in place.
 - `color` takes a colour name such as Cyan, Red or White, or a `#RRGGBB` code.
-  The bot wraps the text in `<color=#HEX>...</color>`. `size` is clamped to
-  40-150% and wrapped in `<size=XX%>...</size>`. `bold` adds `<b>`.
+  The bot wraps text lines in `<color=#HEX>...</color>` and `bold` adds `<b>`.
+  `size` is clamped to 40-150%. One `<size=XX%>` tag opens at the start of the
+  whole block and closes at the end, so the QR and all text share one size.
+- The Discord panel and create reply show a compact preview with `[QR]` beside
+  the words. The full QR grid is sent to the game, not shown in the Discord
+  code block, so narrow mobile screens do not wrap words over the QR.
 - `hud_mode:top-right` sends the QR through `global.say`. `hud_mode:zone`
   edits an existing Custom Zone `entermessage` with the plain `top_text`,
   `side_text` and `bottom_text` lines and the URL last. It shows no QR, because
@@ -189,7 +199,19 @@ Run `/placeholders` to see every killfeed and game-feed token with its formattin
 
 Example: `{KillerPlayerName} killed {VictimPlayerName} from {Distance}`.
 
-Use these tokens in `/config` → Killfeed, in the local killfeed layout and in the global killfeed layout.
+Use these tokens in `/builder`, `/config` → Killfeed, in the local killfeed layout and in the global killfeed layout.
+
+## Killfeed template builder
+
+`/builder` opens one private, live-updating message with five ActionRows:
+
+- Row 1 picks the target (`In-Game` via `global.say`, or `Discord`) and loads one of seven starter presets for that mode.
+- Row 2 adds the 12 core tokens and 11 connectors. Row 3 adds stats, economy, rank and legacy tokens. Both stay under Discord's 25-option limit.
+- Row 4 is the color brush in In-Game mode (eight presets plus `Custom Hex...`) or the seven Discord emoji tokens in Discord mode.
+- Row 5 has Undo, the color target toggle (`Last Token` / `Message Text`), New Line, Custom Word and Save.
+- In-Game mode strips Unicode emojis and Discord Markdown, wraps colored tokens in `<#HEX>text<#BASE>` and restores the base color after each token. Discord mode keeps emoji and Markdown and emits no `<#HEX>` tags.
+- Every select menu resets to its placeholder after a pick. The panel shows the exact compiled string, a mock preview (`AstroKing [CLAN] killed Bob from 142m (AK-47)`) and a colored preview image.
+- Save writes `killfeed.gameChatLayout` (In-Game) or `killfeed.layout` (Discord), and the confirmation includes the full compiled template in a copyable code block.
 
 ## NPC names in the killfeed
 
@@ -282,8 +304,10 @@ Two example signs:
 - If some dots fail, the reply says the sign has gaps and gives the rebuild
   command that fills them.
 - The bot also rebuilds signs by itself. It reads the server uptime every 2 min.
-  A smaller uptime means the game server started again, so every saved sign goes
-  back up. A bot restart alone does not rebuild anything.
+  A smaller uptime means the game server started again, so saved entity and neon
+  signs go back up. If the seed or world size changed, the map was wiped: the
+  bot clears old coordinates instead of rebuilding signs on the wrong ground. A
+  bot restart alone does not rebuild anything.
 - `/sign list:true` shows the saved signs (`astro`, `koba`), their text and
   their dot count. Staff see every sign, including neon signs. Players see only
   their own signs, so they can find the name to remove.
@@ -332,6 +356,27 @@ entity of that type on the map, such as all stone nodes.
   banner and dome colour live. **Move out** turns the dome hot pink and shows
   the live state, **Be careful** rewrites the mode line, and **Retreat** resets
   the dome to white and shows the open menu again.
+
+## Wipe reset, refresh schedule and countdown timers
+
+- Every real `/wipe` run clears saved map coordinates for that server: entity
+  and neon signs, protect boxes, arenas, booths and booth grid, portal domes,
+  ORP zones, spawn points, staff kill zones, player homes and open kill-race
+  events. Players and staff place them again on the new map. Test profiles do
+  not change saved data.
+- A server restart that changes the seed or world size is also treated as a
+  wipe by the sign watcher, so stale coordinates are cleared and signs are not
+  rebuilt at the old positions.
+- `/wipe` → More tools → **Refresh schedule** configures an optional server
+  refresh (restart without a wipe): on/off, local time `HH:MM`, frequency
+  (`daily`, `weekly` with a weekday, or an hour interval such as `12` / `every 6 hours`), refresh warning minutes (blank turns warnings off), and the next refresh time. **Refresh now** runs it once.
+- **Wipe countdown timer** and **Refresh countdown timer** post one editable live
+  countdown message with Discord relative timestamps for the next wipe or
+  refresh. Warning stages still work separately, and in-game warnings strip
+  Unicode emojis before `global.say`.
+- `ExecuteRefresh` restarts the server through the configured restart command,
+  reschedules the next refresh and can announce when RCON reconnects. It does
+  not reset map coordinates.
 
 ## Colors
 
