@@ -5,6 +5,7 @@ import { startScheduler } from './scheduler-service.js';
 import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
 import { startBoothWatch } from './booth-watch.js';
+import { startArenaWatch } from './arena-watch.js';
 import { runOrpCycle } from './orp-zones.js';
 import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
@@ -269,6 +270,7 @@ export function startJobs(client) {
   const stopSpawnPoints = startSpawnPointLoop({ rconManager });
   const stopSignRebuild = startSignRebuildLoop({ rconManager });
   const stopBoothWatch = startBoothWatch({ rconManager });
+  const stopArenaWatch = startArenaWatch({ rconManager });
   const stopTheBooth = startTheBoothLoop({ rconManager, client });
 
   const marketLoop = setInterval(() => {
@@ -554,6 +556,7 @@ export function startJobs(client) {
       stopSpawnPoints();
       stopSignRebuild();
       stopBoothWatch();
+      stopArenaWatch();
       stopPlaytime();
       stopStats();
       stopPositions();

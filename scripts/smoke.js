@@ -126,6 +126,15 @@ import {
 } from '../src/services/orp-zones.js';
 import { createPendingBatch, destructiveCommands, splitRconCommands, takePendingBatch } from '../src/services/rcon-batch.js';
 import { buildDomeCommands } from '../src/services/zones/portal-domes.js';
+import {
+  arenaAtPosition,
+  arenaChatAction,
+  arenaPopupText,
+  arenaZoneName,
+  buildArenaStateCommands,
+  buildArenaZoneCommands,
+  cleanArenaName,
+} from '../src/services/zones/arena-zones.js';
 import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
 import { buildEmbed, setEmbedChannelLookup } from '../src/ui/embeds.js';
 import {
@@ -5427,6 +5436,70 @@ async function main() {
     if (getLink(guildId, userId)?.gamertag !== 'Quick Chat') throw new Error('the link was not saved');
     if (!sent.some((command) => command.includes('linked to Discord'))) throw new Error('no in-game announcement');
   });
+
+  // --- interactive arena zones -------------------------------------------
+  ok(
+    'arena popup shows the state, the mode and the three controls',
+    (() => {
+      const open = arenaPopupText({ arena: { name: 'targets', status: 'open', mode: 'public', maxPlayers: 4, queue: [] } });
+      const live = arenaPopupText({
+        arena: { name: 'targets', status: 'live', mode: 'private', maxPlayers: 2, queue: ['A', 'B'] },
+      });
+      return (
+        open.startsWith('TARGETS | OPEN 0/4 | Public') &&
+        open.includes('move out = start') &&
+        open.includes('be careful = public/private') &&
+        open.includes('retreat = leave') &&
+        live.startsWith('TARGETS | LIVE 2/2 | Private') &&
+        open.length <= 150
+      );
+    })(),
+  );
+
+  ok(
+    'arena quick chat reads plain words and console phrase tokens',
+    arenaChatAction('Move out!') === 'start' &&
+      arenaChatAction('d11_quick_chat_move_out_phrase_format') === 'start' &&
+      arenaChatAction('be careful') === 'toggle' &&
+      arenaChatAction('Retreat') === 'leave' &&
+      arenaChatAction('d11_quick_chat_i_need_phrase_format scrap') === null &&
+      arenaChatAction('gg') === null &&
+      arenaChatAction('move out', { start: 'go hard', toggle: 'be careful', leave: 'retreat' }) === null,
+  );
+
+  ok(
+    'arena zone commands carry the popup and the leave text',
+    (() => {
+      const arena = { name: 'targets', zoneName: 'arena_targets', x: -415, y: 1524, z: 6, radius: 6, status: 'open', maxPlayers: 4, queue: [] };
+      const commands = buildArenaZoneCommands({ arena });
+      const state = buildArenaStateCommands({ arena: { ...arena, status: 'live' } });
+      return (
+        commands[0].startsWith('zones.createcustomzone "arena_targets" (-415,1524,6) 0 Sphere 6 ') &&
+        commands.some((command) => command.includes('entermessage "TARGETS | OPEN 0/4')) &&
+        commands.some((command) => command.includes('leavemessage "You left targets."')) &&
+        commands.some((command) => command.includes('color (255,255,255)')) &&
+        state.some((command) => command.includes('color (255,0,0)')) &&
+        state.some((command) => command.includes('LIVE 0/4'))
+      );
+    })(),
+  );
+
+  ok(
+    'arena entry uses a circle test and a clean zone name',
+    arenaAtPosition({ x: 0, z: 0, radius: 5 }, { x: 3, z: 4 }) &&
+      !arenaAtPosition({ x: 0, z: 0, radius: 5 }, { x: 6, z: 0 }) &&
+      !arenaAtPosition({ x: 0, z: 0, radius: 5 }, null) &&
+      cleanArenaName('Aim Train 1') === 'Aim_Train_1' &&
+      arenaZoneName('Aim Train 1') === 'arena_Aim_Train_1' &&
+      (() => {
+        try {
+          cleanArenaName('!!!');
+          return false;
+        } catch {
+          return true;
+        }
+      })(),
+  );
 
   // --- RCON delivery confirmation ----------------------------------------
   ok(

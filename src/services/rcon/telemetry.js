@@ -23,6 +23,7 @@ import { teleportThroughPortal } from '../zones/portal-domes.js';
 import { parseBoothMarker, recordZoneLine } from '../zones/box-booths.js';
 import { trackedPosition } from '../position-tracker.js';
 import { handleOrpChat } from '../orp-zones.js';
+import { handleArenaChat } from '../zones/arena-zones.js';
 import { recordTelemetryEvent } from '../ucord-service.js';
 
 const log = createLogger('telemetry');
@@ -482,6 +483,21 @@ export class TelemetryRouter {
         else if (result?.error && result.error !== 'no link') log.debug(`ORP chat trigger: ${result.error}`);
       })
       .catch((error) => log.warn('ORP chat trigger failed', error));
+
+    // Arena quick chat: a start, a public/private switch or a leave, but only
+    // when the speaker stands in that arena's lobby. The zone shows its own
+    // popup; this line only runs the action.
+    await handleArenaChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+    })
+      .then((result) => {
+        if (result?.entered) log.debug(`Arena ${result.action}: ${event.player?.name}.`);
+        else if (result?.error) log.info(`Arena ${result.action} refused for ${event.player?.name}: ${result.error}`);
+      })
+      .catch((error) => log.warn('Arena quick-chat action failed', error));
 
     // A kit bind is a chat word an owner set on a kit, for example `!starter`.
     await claimKitFromChat({
