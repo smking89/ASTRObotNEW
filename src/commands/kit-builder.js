@@ -7,6 +7,9 @@ export default {
     .setDMPermission(false),
   access: 'restricted',
   async execute(ctx) {
+    // The live card render can take over 3 seconds. Acknowledge first so Discord
+    // does not reject the reply with "Unknown interaction".
+    await ctx.defer({ ephemeral: true });
     await ctx.panel('kit-builder');
   },
 };

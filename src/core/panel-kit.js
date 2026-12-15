@@ -71,6 +71,7 @@ export async function openPanel(ctx, id, params = {}) {
       // edited; update() does both and preserves the original ephemerality.
       const updateBody = { ...body };
       delete updateBody.flags;
+      if (ctx.deferred) return ctx.edit(updateBody);
       return ctx.update(updateBody);
     }
   }

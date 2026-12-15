@@ -642,6 +642,18 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     blockKits: true,
   },
 
+  // Raid alerts: RF broadcaster, base radar, Panic Button and raid kit rules.
+  raidAlerts: {
+    rfCooldownMinutes: 10,
+    radarCooldownMinutes: 10,
+    panicCooldownMinutes: 5,
+    kitCooldownMinutes: 30,
+    lingerRadiusM: 40,
+    lingerChecks: 3,
+    rfPollSeconds: 30,
+    positionPollSeconds: 45,
+  },
+
   // TP Home, team teleport and team summon.
   teleports: {
     tpHome: 'on',

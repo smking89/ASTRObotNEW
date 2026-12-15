@@ -257,9 +257,11 @@ export function kitMessage(template, values = {}) {
     .trim();
 }
 
-/** A bind and a chat line compare on case and spacing only. */
+/** A bind and a chat line compare on case, spacing and Quick Chat tags. */
 export function normalizeBind(value) {
   return String(value ?? '')
+    .replace(/^\s*\[qc\]\s*/i, '')
+    .replace(/[.!?]+$/g, '')
     .replaceAll(/\s+/g, ' ')
     .trim()
     .toLowerCase();

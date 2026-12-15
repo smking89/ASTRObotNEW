@@ -509,87 +509,111 @@ export class TelemetryRouter {
 
     // Chat-verified linking: the phrase the bot picked, sent by the gamertag
     // that asked for the link. This is the only proof of account ownership.
-    await completeLinkFromChat({
+    const linkedNow = await completeLinkFromChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       client: this.client,
       connection: this.rconManager.connectionFor(event.guildId),
-    }).catch((error) => log.warn('Chat link check failed', error));
+    }).catch((error) => {
+      log.warn('Chat link check failed', error);
+      return false;
+    });
+    if (linkedNow) return;
 
     // In-game ORP trigger: `!orp` or the quick-chat phrase makes the dome.
-    await handleOrpChat({
+    const orpResult = await handleOrpChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       connection: this.rconManager.connectionFor(event.guildId),
-    })
-      .then((result) => {
-        if (result?.zone) log.info(`ORP dome from chat for ${event.player?.name}: ${result.zone.name}.`);
-        else if (result?.error && result.error !== 'no link') log.debug(`ORP chat trigger: ${result.error}`);
-      })
-      .catch((error) => log.warn('ORP chat trigger failed', error));
+    }).catch((error) => {
+      log.warn('ORP chat trigger failed', error);
+      return null;
+    });
+    if (orpResult) {
+      if (orpResult.zone) log.info(`ORP dome from chat for ${event.player?.name}: ${orpResult.zone.name}.`);
+      else if (orpResult.error && orpResult.error !== 'no link') log.debug(`ORP chat trigger: ${orpResult.error}`);
+      return;
+    }
 
     // Arena quick chat: a start, a public/private switch or a leave, but only
     // when the speaker stands in that arena's lobby. The zone shows its own
     // popup; this line only runs the action.
-    await handleArenaChat({
+    const arenaResult = await handleArenaChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       connection: this.rconManager.connectionFor(event.guildId),
-    })
-      .then((result) => {
-        if (result?.entered) log.debug(`Arena ${result.action}: ${event.player?.name}.`);
-        else if (result?.error) log.info(`Arena ${result.action} refused for ${event.player?.name}: ${result.error}`);
-      })
-      .catch((error) => log.warn('Arena quick-chat action failed', error));
+    }).catch((error) => {
+      log.warn('Arena quick-chat action failed', error);
+      return null;
+    });
+    if (arenaResult && !arenaResult.skipped) {
+      if (arenaResult.entered) log.debug(`Arena ${arenaResult.action}: ${event.player?.name}.`);
+      else if (arenaResult.error) log.info(`Arena ${arenaResult.action} refused for ${event.player?.name}: ${arenaResult.error}`);
+      return;
+    }
 
-    // Event Quick Chat / global-chat join and leave triggers.
-    await handleEventChat({
+    // One chat line runs one fast action. Dial-A-Ride owns its trigger and its
+    // open-session replies, then active event join/leave, then Panic, then a
+    // kit bind. Event triggers are checked against these phrases when saved.
+    const unifiedResult = await handleUnifiedChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       connection: this.rconManager.connectionFor(event.guildId),
       client: this.client,
-    })
-      .then((result) => {
-        if (result?.action && !result.error) log.debug(`Event ${result.action} from chat for ${event.player?.name}.`);
-      })
-      .catch((error) => log.warn('Event chat trigger failed', error));
+    }).catch((error) => {
+      log.warn('Unified quick-chat action failed', error);
+      return null;
+    });
+    if (unifiedResult) return;
+
+    const eventResult = await handleEventChat({
+      guildId: event.guildId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+      client: this.client,
+    }).catch((error) => {
+      log.warn('Event chat trigger failed', error);
+      return null;
+    });
+    if (eventResult?.action) {
+      if (!eventResult.error) log.debug(`Event ${eventResult.action} from chat for ${event.player?.name}.`);
+      return;
+    }
 
     // Panic Button: a linked player's Quick Chat phrase pings their team role
     // with grid coordinates. Other chat returns null.
-    await handleRaidAlertChat({
+    const panicResult = await handleRaidAlertChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       client: this.client,
       connection: this.rconManager.connectionFor(event.guildId),
-    })
-      .then((result) => {
-        if (result?.alerted) log.info(`Panic Button from ${event.player?.name}: grid ${result.grid}.`);
-      })
-      .catch((error) => log.warn('Panic Button chat trigger failed', error));
-
-    // Unified in-game triggers: TP Home, team teleport, team summon and the
-    // two-step Dial-A-Ride Quick Chat flow. Ordinary chat returns null.
-    await handleUnifiedChat({
-      guildId: event.guildId,
-      gamertag: event.player?.name,
-      message: event.message,
-      connection: this.rconManager.connectionFor(event.guildId),
-      client: this.client,
-    }).catch((error) => log.warn('Unified quick-chat action failed', error));
+    }).catch((error) => {
+      log.warn('Panic Button chat trigger failed', error);
+      return null;
+    });
+    if (panicResult) {
+      if (panicResult.alerted) log.info(`Panic Button from ${event.player?.name}: grid ${panicResult.grid}.`);
+      return;
+    }
 
     // A kit bind is a chat word an owner set on a kit, for example `!starter`.
-    await claimKitFromChat({
+    const kitResult = await claimKitFromChat({
       guildId: event.guildId,
       gamertag: event.player?.name,
       message: event.message,
       connection: this.rconManager.connectionFor(event.guildId),
       client: this.client,
-    }).catch((error) => log.warn('Kit bind claim failed', error));
+    }).catch((error) => {
+      log.warn('Kit bind claim failed', error);
+      return null;
+    });
+    if (kitResult) return;
 
     // Booth actions have one trigger now: the position watch in
     // `booth-watch.js`. Old zones may still carry `[BOOTH:name]` text, so keep

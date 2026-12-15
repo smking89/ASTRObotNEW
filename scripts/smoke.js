@@ -867,6 +867,30 @@ async function main() {
 
   // --- config dropdowns and partnership handshake -----------------------
   ok('feature switches are grouped in a config section', CONFIG_SECTIONS.features.fields.some((field) => field.path === 'lfg.enabled'));
+  ok(
+    'Raid Alerts settings live in /config with cooldowns and poll intervals',
+    (() => {
+      const section = CONFIG_SECTIONS['raid-alerts'];
+      const paths = new Set((section?.fields ?? []).map((field) => field.path));
+      const defaults = getGuildSettings(GUILD)?.raidAlerts ?? {};
+      return (
+        section?.label === 'Raid Alerts' &&
+        paths.has('channels.raids') &&
+        [
+          'rfCooldownMinutes',
+          'radarCooldownMinutes',
+          'panicCooldownMinutes',
+          'kitCooldownMinutes',
+          'lingerRadiusM',
+          'lingerChecks',
+          'rfPollSeconds',
+          'positionPollSeconds',
+        ].every((key) => paths.has(`raidAlerts.${key}`)) &&
+        defaults.rfPollSeconds === 30 &&
+        defaults.positionPollSeconds === 45
+      );
+    })(),
+  );
   ok('rules and features have direct config subcommands', registry.commands.get('config').subcommands.has('rules') && registry.commands.get('config').subcommands.has('features'));
 
   const selectCtx = makeCtx();
@@ -1371,7 +1395,7 @@ async function main() {
       connected: true,
       request: async (chatCommand) => {
         sent.push(chatCommand);
-        return chatCommand.startsWith('say ') ? '' : consoleReply;
+        return chatCommand.startsWith('say ') || chatCommand.startsWith('global.say ') ? '' : consoleReply;
       },
     };
     // A linked member with no roles: the role-gated kit must be refused.
@@ -1389,7 +1413,7 @@ async function main() {
       connection: fake,
     });
     if (noLink?.reason !== 'no-link') throw new Error(`no-link case failed: ${JSON.stringify(noLink)}`);
-    if (!sent.some((entry) => entry.startsWith('say NoLinkSmokePlayer: link'))) throw new Error('no-link say is missing');
+    if (!sent.some((entry) => entry.startsWith('say NoLinkSmokePlayer: link') || entry.startsWith('global.say NoLinkSmokePlayer: link'))) throw new Error('no-link say is missing');
     if (sent.some((entry) => entry.startsWith('kit givetoplayer'))) throw new Error('a kit was sent to an unlinked player');
 
     // 2. Linked player: the kit is sent, the claim starts the cooldown.
@@ -1398,7 +1422,7 @@ async function main() {
     const delivered = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!FREE', connection: fake });
     if (!delivered?.claimed || !delivered.result?.delivered) throw new Error(`delivery failed: ${JSON.stringify(delivered)}`);
     if (!sent.includes(`kit givetoplayer "bind-free" "${BIND_GAMER}"`)) throw new Error('delivery command is missing');
-    if (!sent.some((entry) => entry.startsWith('<#A855F7>') || entry.startsWith('say <#A855F7>')) ||
+    if (!sent.some((entry) => entry.startsWith('<#A855F7>') || entry.startsWith('say <#A855F7>') || entry.startsWith('global.say <#A855F7>')) ||
         !sent.some((entry) => entry.includes('Kit bind-free is yours'))) {
       throw new Error('claim say is missing');
     }
@@ -6119,6 +6143,8 @@ async function main() {
   ok(
     'delivery replies are pinned',
     classifyDeliveryReply('') === 'unconfirmed' &&
+      classifyDeliveryReply('[ServerVar] SERVER giving Zero0None0 kit freekit') === 'confirmed' &&
+      classifyDeliveryReply(' [ServerVar] SERVER giving Zero0None0 kit freekit') === 'confirmed' &&
       classifyDeliveryReply('Command executed') === 'confirmed' &&
       classifyDeliveryReply('Given 1 x rifle.ak to Error') === 'confirmed' &&
       classifyDeliveryReply('Item not found: rifle.ak') === 'failed' &&
@@ -6307,7 +6333,7 @@ async function main() {
   ok(
     'neon sign creates each dot away and moves it into the letter',
     signPlan.commands[0].includes('Sphere 1.05') &&
-      signPlan.commands[0].includes('(-40,0,0)') &&
+      signPlan.commands[0].includes('(-120,0,0)') &&
       signPlan.commands[1].includes('position (') &&
       signPlan.commands.some((command) => command.includes('showchatmessage 0')) &&
       signPlan.commands.some((command) => command.includes('color (0,255,255)')) &&
@@ -6346,6 +6372,10 @@ async function main() {
     };
     try {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
+      const signOptions = command.data.options.map((entry) => entry.name);
+      const legacyRemoved = ['players', 'autobuild', 'edit', 'rebuild', 'clear', 'panel'].every((name) => !signOptions.includes(name));
+      const hasSignsConfig = CONFIG_SECTIONS.signs?.fields?.some((field) => field.path === 'entitySigns.allowPlayers');
+      if (!legacyRemoved || !hasSignsConfig) throw new Error(JSON.stringify({ signOptions, hasSignsConfig }));
       const off = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI' } });
       const offSpacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', spacing: 4 } });
       const offProtect = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', protect: true } });
@@ -6357,17 +6387,27 @@ async function main() {
       const neonSpacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', colors: 'red,blue', spacing: 2 } });
       const spacing = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', spacing: 4 } });
       const protect = await run({ grants: [ACCESS.PLAYER], options: { text: 'HI', protect: true } });
-      const edit = await run({ grants: [ACCESS.PLAYER], options: { edit: true, name: 'HI', text: 'YO' } });
+      const legacyFlags = await run({ grants: [ACCESS.ADMIN], options: { text: 'koba', spacing: 1, colors: 'red orange,yellow, red,green', preview: true, edit: true, players: true, panel: true } });
       const toggle = await run({ grants: [ACCESS.PLAYER], options: { players: true } });
       const staffNeon = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red,blue' } });
+      const staffNeonSpacing = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red,blue', spacing: 2 } });
       const capDots = await run({ grants: [ACCESS.PLAYER], options: { text: 'WWWWWWWW' } });
       const badPixel = await run({ grants: [ACCESS.ADMIN], options: { text: 'I', pixel: 'bogus' } });
       const badName = await run({ grants: [ACCESS.ADMIN], options: { text: 'I', name: '!!!' } });
-      const editNoName = await run({ grants: [ACCESS.ADMIN], options: { edit: true } });
-      const editNoText = await run({ grants: [ACCESS.ADMIN], options: { edit: true, name: 'X' } });
-      const rebuildNoName = await run({ grants: [ACCESS.ADMIN], options: { rebuild: true } });
-      const rebuildMissing = await run({ grants: [ACCESS.ADMIN], options: { rebuild: true, name: 'NOPE' } });
       const neonBadColor = await run({ grants: [ACCESS.ADMIN], options: { text: 'HI', colors: 'red' } });
+      const noText = await run({ grants: [ACCESS.PLAYER], options: {} });
+      const bareStaff = (() => {
+        let opened = null;
+        return (async () => {
+          const ctx = makeCtx();
+          ctx.grants = new Set([ACCESS.ADMIN]);
+          ctx.option = () => null;
+          ctx.reply = async () => null;
+          ctx.panel = async (id) => { opened = id; return null; };
+          await command.execute(ctx);
+          return opened;
+        })();
+      })();
       const okAll =
         off.includes('Only staff can make signs') &&
         offSpacing.includes('Player signs use spacing 1-3 m') &&
@@ -6379,19 +6419,18 @@ async function main() {
         neonSpacing.includes('Only staff can make neon signs') &&
         spacing.includes('Player signs use spacing 1-3 m') &&
         protect.includes('Only staff can protect a sign') &&
-        edit.includes('Only staff can edit saved signs') &&
-        toggle.includes('Only staff can change who may make signs') &&
+        legacyFlags.includes('not connected') &&
+        toggle.includes('Give the sign text') &&
         staffNeon.includes('not connected') &&
+        staffNeonSpacing.includes('not connected') &&
         capDots.includes('The limit is 80') &&
         badPixel.includes('Pick a dot type') &&
         badName.includes('saved sign needs a name') &&
-        editNoName.includes('Give the sign name') &&
-        editNoText.includes('Give the new sign text') &&
-        rebuildNoName.includes('Give the sign name') &&
-        rebuildMissing.includes('No saved sign named') &&
-        neonBadColor.includes('Give 2 to 5 colours');
+        neonBadColor.includes('Give 2 to 5 colours') &&
+        noText.includes('Give the sign text') &&
+        (await bareStaff) === 'signs';
       if (!okAll) {
-        throw new Error(JSON.stringify({ off, offSpacing, offProtect, offNeon, removeNoName, neon, neonNoText, neonSpacing, spacing, protect, edit, toggle, staffNeon, capDots, badPixel, badName, editNoName, editNoText, rebuildNoName, rebuildMissing, neonBadColor }));
+        throw new Error(JSON.stringify({ off, offSpacing, offProtect, offNeon, removeNoName, neon, neonNoText, neonSpacing, spacing, protect, legacyFlags, toggle, staffNeon, staffNeonSpacing, capDots, badPixel, badName, neonBadColor, noText }));
       }
     } finally {
       patchGuildSetting(GUILD, 'entitySigns.allowPlayers', false, { actorId: ALICE });
@@ -9514,7 +9553,10 @@ async function main() {
     const vipMember = { roles: { cache: new Map([['vip-role', {}]]) } };
     ok(
       'emote binds match emote chat lines and enforce VIP access',
-      KIT_EMOTES.some((entry) => entry.id === 'thumbs-up') &&
+      bindMatches('I need Wood', '[QC] I need Wood - I Need') &&
+        bindMatches('Follow me', 'Follow me') &&
+        findKitByBind([{ name: 'Freekit', bind: '[QC] I need Wood - I Need' }], 'I need Wood')?.name === 'Freekit' &&
+        KIT_EMOTES.some((entry) => entry.id === 'thumbs-up') &&
         bindMatches('Clap', 'Clap - Clap') &&
         findKitByBind([emoteKit], 'Clap - Clap')?.name === 'Clap Kit' &&
         emoteBindAllows(emoteKit.emoteBind, vipMember, { marketplace: { vip: { roleId: 'vip-role' } } }) &&

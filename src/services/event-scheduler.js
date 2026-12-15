@@ -4,11 +4,9 @@ import { runtime } from '../core/runtime.js';
 import { getDb } from '../db/index.js';
 import { fetchOnlinePlayers } from './link-service.js';
 import {
-  activeCustomEvent,
   customEventProblems,
   eventDef,
-  getCustomEventConfig,
-  isMajorEvent,
+  eventStartBlockProblem,
   normalizeEventConfig,
 } from './custom-event-service.js';
 import { LobbyManager, startConfiguredEvent } from './event-lobby-service.js';
@@ -114,13 +112,6 @@ export class EventScheduler {
     this.busy = false;
   }
 
-  isMajorEventActive(guildId) {
-    const active = activeCustomEvent(guildId);
-    if (!active) return false;
-    const config = getCustomEventConfig(guildId, active.event_type);
-    return active.status === 'lobby_open' || isMajorEvent(active.event_type, config);
-  }
-
   async tick({ client = this.client, rconManager = this.rconManager, onlineCount = null, now = this.now(), tickMaintenance = null } = {}) {
     if (this.busy) return { skipped: 'busy', started: [], cancelled: [], transitions: [] };
     this.busy = true;
@@ -153,16 +144,9 @@ export class EventScheduler {
         const options = config.options ?? {};
         if (customEventProblems(row.event_type, config).length > 0) continue;
 
-        const active = activeCustomEvent(guildId);
-        if (active) {
-          const activeConfig = getCustomEventConfig(guildId, active.event_type);
-          const activeIsMajor = active.status === 'lobby_open' || isMajorEvent(active.event_type, activeConfig);
-          const candidateIsMajor = isMajorEvent(row.event_type, config);
-          // The concurrency lock blocks overlaps unless allow_concurrent is true,
-          // and never lets a major arena event overlap another event.
-          if (!options.allowConcurrent) continue;
-          if (activeIsMajor || candidateIsMajor) continue;
-        }
+        // The concurrency lock blocks overlaps unless allow_concurrent is true,
+        // and never lets a major event or open lobby overlap another event.
+        if (eventStartBlockProblem(guildId, row.event_type, config)) continue;
 
         if (!countCache.has(guildId)) {
           countCache.set(guildId, await queryOnlineCount({ guildId, rconManager: manager, onlineCount }));
@@ -170,9 +154,6 @@ export class EventScheduler {
         const count = countCache.get(guildId);
         const gate = evaluateTriggerGate({ options, onlineCount: count, now });
         if (!gate.due) continue;
-
-        // Lock check before starting another event.
-        if (this.isMajorEventActive(guildId) && !options.allowConcurrent) continue;
 
         try {
           const result = await startConfiguredEvent({

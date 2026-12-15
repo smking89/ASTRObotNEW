@@ -387,8 +387,8 @@ export default {
         const fields = [
           { id: 'joinmessage', label: 'In-game join message', value: options.joinMessage, maxLength: 200 },
           { id: 'leavemessage', label: 'In-game leave message', value: options.leaveMessage, maxLength: 200 },
-          { id: 'quickjoin', label: 'Quick Chat join trigger', value: options.quickChatJoin, maxLength: 60 },
-          { id: 'quickleave', label: 'Quick Chat leave trigger', value: options.quickChatLeave, maxLength: 60 },
+          { id: 'quickjoin', label: 'Quick Chat join trigger (free phrase, not Let\'s go!)', value: options.quickChatJoin, maxLength: 60 },
+          { id: 'quickleave', label: 'Quick Chat leave trigger (free phrase, not No)', value: options.quickChatLeave, maxLength: 60 },
           selectField(
             'globalchat',
             'Also accept join/leave in global chat',

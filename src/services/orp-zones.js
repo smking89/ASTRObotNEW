@@ -372,10 +372,16 @@ export async function runOrpCycle({ rconManager, now = () => Date.now() } = {}) 
  * stock quick-chat phrase "Can I Build Around Here?" also counts when the
  * console sends its phrase key.
  */
+export const ORP_TRIGGER_PHRASES = Object.freeze(['Can I Build Around Here?', '!orp', 'orp', 'orp set']);
+
 export function isOrpTrigger(message) {
   const text = String(message ?? '').trim().toLowerCase();
   if (!text) return false;
-  return text === '!orp' || text === 'orp set' || text === 'orp' || text.includes('build_around_here') || text.includes('build around here');
+  return (
+    ORP_TRIGGER_PHRASES.some((phrase) => phrase.toLowerCase() === text) ||
+    text.includes('build_around_here') ||
+    text.includes('build around here')
+  );
 }
 
 /**

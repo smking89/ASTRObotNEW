@@ -36,6 +36,8 @@ export const DELIVERY_REPLIES = Object.freeze({
     /^(?:given|added|granted|gifted)\s+\d+/i,
     /^\d+\s*x?\s+\S+\s+(?:given|added|to\s)/i,
     /^success\b/i,
+    // Captured live from Rust Console: kit givetoplayer.
+    /^\[servervar\]\s+server\s+giving\s+.+\s+kit\s+.+$/i,
   ]),
 });
 

@@ -9,10 +9,10 @@ import { formatCoins } from '../utils/format.js';
 import { uniqueId } from '../utils/random.js';
 import { sendGameSay } from './action-engine.js';
 import {
-  activeCustomEvent,
   customEventParticipants,
   customEventProblems,
   eventDef,
+  eventStartBlockProblem,
   eventMessageValues,
   getCustomEvent,
   getCustomEventConfig,
@@ -123,12 +123,8 @@ export class LobbyManager {
     const problems = customEventProblems(type, config);
     if (problems.length > 0) throw new ValidationError(problems[0]);
 
-    const running = activeCustomEvent(guildId);
-    if (running) {
-      const runningDef = eventDef(running.event_type);
-      const text = running.status === 'lobby_open' ? 'already has an open lobby' : 'is already running';
-      throw new ValidationError(`**${runningDef?.label ?? 'An event'}** ${text}. End it before you start another event.`);
-    }
+    const blocked = eventStartBlockProblem(guildId, type, config);
+    if (blocked) throw new ValidationError(blocked);
 
     const conn = this.connectionFor(guildId, connection, rconManager);
     if (!conn?.connected) throw new ValidationError('The Rust server is not connected right now.');

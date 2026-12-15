@@ -630,7 +630,6 @@ export function parseQuickChatTrigger(message, { joinPhrases = [], leavePhrases 
       const phrase = normalizeChatText(raw);
       if (!phrase) continue;
       if (text === phrase) return true;
-      if (phrase.length >= 4 && text.startsWith(`${phrase} `)) return true;
     }
     return false;
   };

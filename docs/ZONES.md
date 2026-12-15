@@ -47,7 +47,7 @@ about density, not a total count. Live tests on 15 December 2026:
 - Twelve dots created 4 m apart, then moved with `position` into a 2.05 m grid: all twelve moved,
   and `zones.customzoneinfo` showed the new positions.
 
-So a dot is created 40 m from the sign and then moved into its letter. `position` is not checked.
+So a dot is created 120 m from the sign and then moved into its letter. `position` is not checked.
 `/sign colors:cyan,magenta text:NUKE` uses this: 2-5 colours, one random colour per dot, dots
 1.68 m apart so they overlap and blend, and an optional lower line with `text2`.
 

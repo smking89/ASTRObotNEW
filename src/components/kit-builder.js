@@ -42,13 +42,19 @@ export default {
     const [action] = ctx.args;
     const draft = loadKitDraft(ctx.guildId, ctx.userId);
     const state = draft.state;
-    const saved = (params = {}) => {
-      saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
+    // The card render is slow, so acknowledge button/select/modal interactions
+    // before rendering. Modal-open actions return earlier and must not defer.
+    const renderPanel = async (params = {}) => {
+      if (ctx.isComponent || ctx.isModal) await ctx.deferUpdate().catch(() => null);
       return ctx.panel('kit-builder', params);
+    };
+    const saved = async (params = {}) => {
+      saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
+      return renderPanel(params);
     };
 
     if (action === 'open') {
-      return ctx.panel('kit-builder');
+      return renderPanel();
     }
 
     if (action === 'target') {
@@ -72,7 +78,7 @@ export default {
 
     if (action === 'pick') {
       const value = String(ctx.values?.[0] ?? '');
-      if (value === 'noop') return ctx.panel('kit-builder');
+      if (value === 'noop') return renderPanel();
       if (value.startsWith('page:')) {
         draft.ui.page = parseIntStrict(value.slice('page:'.length), { min: 0, max: 1000, label: 'page' });
         return saved();
@@ -83,7 +89,7 @@ export default {
       const result = appendKitItem(draft, item);
       if (result.full) {
         saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-        return ctx.panel('kit-builder', { notice: result.message, tone: 'warning' });
+        return renderPanel({ notice: result.message, tone: 'warning' });
       }
       return saved();
     }
@@ -112,7 +118,7 @@ export default {
       draft.ui.page = 0;
       draft.ui.view = 'loadout';
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: `Search results ranked for **${truncate(query, 80)}**. Pick an item from Row 2.`,
       });
     }
@@ -177,7 +183,7 @@ export default {
         }
       }
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: last ? `Saved **${kitName}** and the last item's amount/skin.` : `Saved kit name **${kitName}**.`,
       });
     }
@@ -186,7 +192,7 @@ export default {
       if (state.items.length === 0) throw new ValidationError('There are no items to undo.');
       const removed = undoLastKitItem(draft);
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: removed ? `Removed **${removed.name}** from the kit.` : 'Nothing to remove.',
       });
     }
@@ -194,7 +200,7 @@ export default {
     if (action === 'clear') {
       const count = clearKitItems(draft);
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: count > 0 ? `Cleared **${count}** item${count === 1 ? '' : 's'} from the kit.` : 'The kit is already empty.',
       });
     }
@@ -291,7 +297,7 @@ export default {
       draft.theme.textColor = parse(ctx.option('text'), 'Text / Accent Hex');
       draft.theme.preset = 'custom';
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', { notice: 'Custom hex colors saved. The live card updated.' });
+      return renderPanel({ notice: 'Custom hex colors saved. The live card updated.' });
     }
 
     if (action === 'upload-watermark' || action === 'upload-background') {
@@ -321,7 +327,7 @@ export default {
     if (action === 'save-default') {
       saveGuildKitTheme(ctx.guildId, draft.theme, ctx.userId);
       saveKitDraftPayload(ctx.guildId, ctx.userId, draft);
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice:
           'Saved as the guild default. Every future kit on this server starts with this frame, slot fill, text color, wonkiness and watermark position, plus the uploaded background and watermark.',
       });
@@ -368,7 +374,7 @@ export default {
           serverLabel: ctx.guild?.name ?? null,
         });
         const serverLabel = result.kit.deployedServer || connection.label || 'the Rust server';
-        return ctx.panel('kit-builder', {
+        return renderPanel({
           notice: `Deployed **${state.kitName}** to **${serverLabel}** with ${result.commands.length - 1} item command${
             result.commands.length - 1 === 1 ? '' : 's'
           }. ${
@@ -378,7 +384,7 @@ export default {
           }`,
         });
       } catch (error) {
-        return ctx.panel('kit-builder', {
+        return renderPanel({
           notice: error.message || 'The server did not accept the kit.',
           tone: 'warning',
         });
@@ -488,7 +494,7 @@ export default {
         access === 'role' || access === 'role_or_vip'
           ? `${EMOTE_BIND_ACCESS.find((entry) => entry.id === access).label}${role ? ` (<@&${role.id}>)` : ''}`
           : EMOTE_BIND_ACCESS.find((entry) => entry.id === access).label;
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: `Bind saved: **${kitEmoteLabel(emoteId)}** emote · cooldown **${
           cooldownMinutes > 0 ? `${cooldownMinutes} min` : 'none'
         }** · **${accessLabel}**.`,
@@ -559,7 +565,7 @@ export default {
       });
       const lockMinutes =
         deliveryLockMinutes === null ? Math.max(0, Number(settings.marketplace?.lockMinutes) || 0) : deliveryLockMinutes;
-      return ctx.panel('kit-builder', {
+      return renderPanel({
         notice: [
           `${result.updated ? 'Updated' : 'Published'} **${state.kitName}** as a Marketplace Kit Asset for ${formatCoins(
             price,
@@ -592,6 +598,6 @@ export default {
       );
     }
 
-    return ctx.panel('kit-builder');
+    return renderPanel();
   },
 };

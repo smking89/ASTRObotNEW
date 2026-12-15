@@ -33,6 +33,7 @@ import {
   listTrustedIds,
   parseActiveRfFrequencies,
   parseTrustedIds,
+  probeActiveRfFrequencies,
   pollRaidRadar,
   pollRfAlerts,
   setBaseRadar,
@@ -377,15 +378,65 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
     const code = generateRfCode(RAID_GUILD, { random: () => 3765 / 9000 });
     assert(!RESERVED_RF_FREQUENCIES.includes(code) && !(code >= 1000 && code <= 9999 && RESERVED_RF_FREQUENCIES.includes(code)), 'reserved RF code was assigned');
     assert(code >= 1000 && code <= 9999, 'RF code is not 4 digits');
-    assert(parseActiveRfFrequencies('RF status: broadcasting 4821').has(4821), 'RF text reply was not parsed');
-    assert(parseActiveRfFrequencies(JSON.stringify([{ frequency: 5123, broadcasting: true }])).has(5123), 'RF JSON reply was not parsed');
-    assert(parseActiveRfFrequencies(JSON.stringify([4821, 5123])).has(4821), 'RF number list was not parsed');
+    assert(parseActiveRfFrequencies('Broadcasters:\nTotal: 0\n').size === 0, 'empty broadcaster list was parsed as active');
+    const liveListeners = [
+      'Listeners:',
+      '[55 MHz] Position: (1421.11, 8.84, 1099.44), Range: Infinity',
+      '[4765 MHz] Position: (1421.11, 8.84, 1099.44), Range: Infinity',
+    ].join('\n');
+    const parsedListeners = parseActiveRfFrequencies(liveListeners);
+    assert(parsedListeners.has(55) && parsedListeners.has(4765), 'real RF listener frequencies were not parsed');
+    assert(!parsedListeners.has(1421) && !parsedListeners.has(1099) && parsedListeners.size === 2, 'RF parser read position values');
     assert(!parseActiveRfFrequencies('RF status: 4821 off').has(4821), 'inactive RF text was parsed as active');
     assert(!parseActiveRfFrequencies('RF status: 4821 inactive').has(4821), 'inactive RF text was parsed as active');
-    const config = updateRaidAlertConfig(RAID_GUILD, { rfCooldownMinutes: 10, radarCooldownMinutes: 10, panicCooldownMinutes: 5, kitCooldownMinutes: 30 });
+    const config = updateRaidAlertConfig(RAID_GUILD, {
+      rfCooldownMinutes: 10,
+      radarCooldownMinutes: 10,
+      panicCooldownMinutes: 5,
+      kitCooldownMinutes: 30,
+      rfPollSeconds: 12,
+      positionPollSeconds: 18,
+    });
+    const storedRaid = getGuildSettings(RAID_GUILD).raidAlerts;
     assert(getRaidAlertConfig(RAID_GUILD).rfCooldownMinutes === config.rfCooldownMinutes && config.lingerRadiusM === 40, 'raid config defaults wrong');
+    assert(
+      storedRaid.rfPollSeconds === 12 && storedRaid.positionPollSeconds === 18 && config.rfPollSeconds === 12 && config.positionPollSeconds === 18,
+      'raid poll interval settings were not saved in guild settings',
+    );
     assert(togglePanic({ guildId: RAID_GUILD, userId: RAID_OWNER, now: 4000 }).enabled === false, 'panic toggle off failed');
     assert(togglePanic({ guildId: RAID_GUILD, userId: RAID_OWNER, now: 5000 }).enabled === true, 'panic toggle on failed');
+  });
+
+  await okAsync('RF polling uses the official broadcaster command and parses listener lines', async () => {
+    const commands = [];
+    const connection = {
+      connected: true,
+      async request(command) {
+        commands.push(command);
+        return 'Broadcasters:\n[4821 MHz] Position: (1421.11, 8.84, 1099.44), Range: 30\nTotal: 1\n';
+      },
+    };
+    const active = await probeActiveRfFrequencies(connection, { codes: [4821, 5555] });
+    assert(commands.length === 1 && commands[0] === 'rf.listboardcaster', `RF probe command wrong: ${commands.join(', ')}`);
+    assert(active.has(4821) && !active.has(5555) && active.size === 1, 'RF probe did not filter to linked codes');
+    const none = await probeActiveRfFrequencies({ connected: true, request: async () => 'Broadcasters:\nTotal: 0\n' }, { codes: [4821] });
+    assert(none.size === 0, 'empty RF broadcaster list returned an active code');
+
+    // Saved poll intervals control the live loop. The first tick can run, a
+    // tick before 12 s is skipped, and a tick after 12 s polls again.
+    let probes = 0;
+    const countedProbe = async () => {
+      probes += 1;
+      return new Set();
+    };
+    const intervalBase = 2_000_000;
+    const rfManager = { connectionFor: () => connection };
+    await pollRfAlerts({ rconManager: rfManager, now: intervalBase, probe: countedProbe, respectIntervals: true });
+    const firstCount = probes;
+    await pollRfAlerts({ rconManager: rfManager, now: intervalBase + 5_000, probe: countedProbe, respectIntervals: true });
+    assert(probes === firstCount, 'RF poll ran before the saved interval elapsed');
+    await pollRfAlerts({ rconManager: rfManager, now: intervalBase + 12_000, probe: countedProbe, respectIntervals: true });
+    assert(probes === firstCount + 1, 'RF poll did not run after the saved interval elapsed');
   });
 
   await okAsync('raid alerts send distinct embeds with cooldowns', async () => {
@@ -509,6 +560,20 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
     });
     assert(streakReset.filter((alert) => alert.guildId === RAID_GUILD && alert.kind === 'radar').length === 0, 'radar streak did not reset after leaving');
 
+    // Saved position interval controls the radar loop.
+    let snapshots = 0;
+    const countedSnapshot = async () => {
+      snapshots += 1;
+      return [];
+    };
+    const radarBase = 5_000_000;
+    await pollRaidRadar({ snapshot: countedSnapshot, now: radarBase, respectIntervals: true });
+    const firstSnapshots = snapshots;
+    await pollRaidRadar({ snapshot: countedSnapshot, now: radarBase + 6_000, respectIntervals: true });
+    assert(snapshots === firstSnapshots, 'radar poll ran before the saved interval elapsed');
+    await pollRaidRadar({ snapshot: countedSnapshot, now: radarBase + 18_000, respectIntervals: true });
+    assert(snapshots === firstSnapshots + 1, 'radar poll did not run after the saved interval elapsed');
+
     const panicNow = 500_000;
     const panic = await handleRaidAlertChat({
       guildId: RAID_GUILD,
@@ -546,6 +611,16 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
     });
     assert(otherPhrase === null, 'non-panic quick chat fired the panic alert');
     assert(PANIC_PHRASES.includes("I'm sorry!"), 'panic phrase list missing default phrase');
+    assert(!PANIC_PHRASES.includes('Follow me'), 'Follow me is still a panic phrase');
+    const followMe = await handleRaidAlertChat({
+      guildId: RAID_GUILD,
+      gamertag: 'RaidOwnerSmoke',
+      message: 'Follow me',
+      client,
+      connection,
+      now: panicNow + 120_000,
+    });
+    assert(followMe === null, 'Follow me fired the panic alert');
 
     const kitCommands = [];
     const kitConnection = {

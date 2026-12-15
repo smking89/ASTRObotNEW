@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../core/logger.js';
@@ -41,6 +42,11 @@ const store = createJsonStore({
 export const ARENA_COLORS = Object.freeze({ open: '#ffffff', live: '#ff0064' });
 export const ARENA_LIMITS = Object.freeze({ minRadius: 2, maxRadius: 50, minPlayers: 2, maxPlayers: 16, minMinutes: 1, maxMinutes: 60 });
 export const DEFAULT_ARENA_PHRASES = Object.freeze({ start: 'move out', toggle: 'be careful', leave: 'retreat' });
+export const ARENA_CHAT_ALIASES = Object.freeze({
+  start: ['start', 'begin', 'go'],
+  toggle: ['public', 'private', 'toggle'],
+  leave: ['leave', 'exit', 'stop'],
+});
 /** Default match length in minutes when staff do not pick one. */
 export const DEFAULT_ARENA_MINUTES = 5;
 /** The console cuts a zone enter message at 100 characters. */
@@ -132,11 +138,7 @@ export function normaliseChat(value) {
     .trim();
 }
 
-const ACTION_ALIASES = Object.freeze({
-  start: ['start', 'begin', 'go'],
-  toggle: ['public', 'private', 'toggle'],
-  leave: ['leave', 'exit', 'stop'],
-});
+const ACTION_ALIASES = ARENA_CHAT_ALIASES;
 
 /** The arena action a chat line asks for, or null. Pure, so it is testable. */
 export function arenaChatAction(message, phrases = DEFAULT_ARENA_PHRASES) {
@@ -284,6 +286,26 @@ export function describeArena(arena) {
 
 async function read() {
   return store.read();
+}
+
+/** Every chat phrase an arena in this guild owns, including aliases. */
+export function arenaChatPhrasesForGuild(guildId) {
+  const phrases = new Set(Object.values(DEFAULT_ARENA_PHRASES));
+  for (const aliases of Object.values(ARENA_CHAT_ALIASES)) {
+    for (const alias of aliases) phrases.add(alias);
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(store.path(), 'utf8'));
+    for (const arena of Array.isArray(parsed?.arenas) ? parsed.arenas : []) {
+      if (!arena || String(arena.guildId) !== String(guildId)) continue;
+      for (const word of Object.values(arenaPhrases(arena.phrases))) {
+        if (word) phrases.add(word);
+      }
+    }
+  } catch {
+    // No arena file or unreadable file: the built-in phrases still count.
+  }
+  return [...phrases];
 }
 
 async function saveNext(mutator) {

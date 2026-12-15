@@ -3,12 +3,13 @@ import { COLORS } from '../config/constants.js';
 import {
   CUSTOM_EVENT_DEFS,
   CUSTOM_EVENT_TYPES,
-  activeCustomEvent,
+  activeCustomEvents,
   activeEventSummary,
   boothEventStatus,
   customEventProblems,
   eventConfigSummary,
   eventDef,
+  eventStartBlockProblem,
   getCustomEventConfig,
   isParticipant,
   isSignedUp,
@@ -30,12 +31,13 @@ export default {
     const def = eventDef(selected);
     const configs = listCustomEventConfigs(ctx.guildId);
     const config = configs.find((entry) => entry.type === selected) ?? getCustomEventConfig(ctx.guildId, selected);
-    const active = activeCustomEvent(ctx.guildId);
+    const activeEvents = activeCustomEvents(ctx.guildId);
+    const selectedActiveEvent = activeEvents.find((entry) => entry.event_type === selected) ?? null;
     const boothRound = activeTheBoothRound(ctx.guildId);
     const admin = isAdmin(ctx);
 
-    const selectedActive = active?.event_type === selected;
-    const participant = selectedActive ? isParticipant(active.id, ctx.userId) : false;
+    const selectedActive = Boolean(selectedActiveEvent);
+    const participant = selectedActiveEvent ? isParticipant(selectedActiveEvent.id, ctx.userId) : false;
     const signedUp = isSignedUp(ctx.guildId, selected, ctx.userId);
     const signups = listEventSignups(ctx.guildId, selected);
     const summary = activeEventSummary(ctx.guildId);
@@ -113,7 +115,7 @@ export default {
             ? 'off'
             : customEventProblems(type, entryConfig).length
               ? 'needs setup'
-              : active?.event_type === type
+              : activeEvents.some((entry) => entry.event_type === type)
                 ? 'running'
                 : 'ready';
         return `${entry.emoji} **${entry.label}** · ${status}`;
@@ -148,7 +150,7 @@ export default {
                 ? 'Off'
                 : customEventProblems(type, entryConfig).length
                   ? 'Needs setup'
-                  : active?.event_type === type
+                  : activeEvents.some((entry) => entry.event_type === type)
                     ? 'Running now'
                     : 'Ready to join';
             return {
@@ -163,11 +165,11 @@ export default {
       ),
     ];
 
-    if (params.pickWinner && active && admin) {
+    if (params.pickWinner && selectedActiveEvent && admin) {
       controls.push(
         row(
           userSelect({
-            id: customId('events', 'winnerpick', active.id),
+            id: customId('events', 'winnerpick', selected),
             placeholder: 'Pick the event winner',
           }),
         ),
@@ -190,7 +192,7 @@ export default {
       }),
     ];
 
-    if (active?.event_type === 'bridge_building' && participant) {
+    if (selectedActiveEvent?.event_type === 'bridge_building' && participant) {
       playerButtons.push(
         button({
           id: customId('events', 'finish', 'bridge_building'),
@@ -215,7 +217,7 @@ export default {
         }),
       ];
 
-      const busy = Boolean(active) || Boolean(boothRound);
+      const startProblem = def.booth ? (boothRound ? 'A round is running.' : null) : eventStartBlockProblem(ctx.guildId, selected, config);
       if (def.booth ? boothRound : selectedActive) {
         adminButtons.push(
           button({
@@ -232,12 +234,12 @@ export default {
             label: def.booth ? 'Start Booth' : 'Start event',
             emoji: '▶️',
             style: ButtonStyle.Success,
-            disabled: busy,
+            disabled: Boolean(startProblem),
           }),
         );
       }
 
-      if (selectedActive && active) {
+      if (selectedActiveEvent) {
         adminButtons.push(
           button({
             id: customId('events', 'winner', selected),

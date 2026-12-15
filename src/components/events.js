@@ -126,7 +126,7 @@ export default {
           notice: `⏹️ Booth round stopped: **${round.outcomes.length}** roll(s).`,
         });
       }
-      const active = activeCustomEvent(ctx.guildId, type) ?? activeCustomEvent(ctx.guildId);
+      const active = activeCustomEvent(ctx.guildId, type);
       if (active?.event_type === type && active.status === 'lobby_open') {
         const cancelled = await cancelEventLobby({
           guildId: ctx.guildId,
@@ -155,30 +155,35 @@ export default {
 
     if (action === 'winner') {
       requireAdmin(ctx);
-      const active = activeCustomEvent(ctx.guildId);
-      if (!active) throw new ValidationError('No custom event is running.');
+      const type = eventDef(arg)?.id;
+      if (!type) throw new ValidationError('Choose the event you want to end.');
+      const active = activeCustomEvent(ctx.guildId, type);
+      if (!active) throw new ValidationError('That custom event is not running.');
       return ctx.panel('events', {
-        event: active.event_type,
-        pickWinner: active.id,
+        event: type,
+        pickWinner: true,
       });
     }
 
     if (action === 'winnerpick') {
       requireAdmin(ctx);
-      const active = activeCustomEvent(ctx.guildId);
-      if (!active) throw new ValidationError('No custom event is running.');
+      const type = eventDef(arg)?.id;
+      if (!type) throw new ValidationError('Choose the event you want to end.');
+      const active = activeCustomEvent(ctx.guildId, type);
+      if (!active) throw new ValidationError('That custom event is not running.');
       const winnerId = String(ctx.values?.[0] ?? '').trim();
       if (!winnerId) throw new ValidationError('Pick the winner from the list.');
       await acknowledge(ctx);
       const result = await finishCustomEvent({
         guildId: ctx.guildId,
+        type,
         winnerId,
         actorId: ctx.userId,
         client: ctx.client,
       });
       return ctx.panel('events', {
-        event: active.event_type,
-        notice: `🏆 **${eventDef(active.event_type).label}** ended. Winner: <@${winnerId}>${
+        event: type,
+        notice: `🏆 **${eventDef(type).label}** ended. Winner: <@${winnerId}>${
           result.paid > 0 ? ` won **${result.paid}** coins.` : '.'
         }`,
       });

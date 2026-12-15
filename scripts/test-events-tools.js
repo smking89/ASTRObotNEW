@@ -3,9 +3,11 @@ import { upsertLink } from '../src/db/repositories/links.js';
 import { getKitClaim, recordKitClaim } from '../src/db/repositories/kit-claims.js';
 import { clearCooldown, getCooldown, setCooldown } from '../src/db/repositories/unified-actions.js';
 import { activeTheBoothRound } from '../src/services/the-booth-service.js';
+import { getDb } from '../src/db/index.js';
 import {
   CUSTOM_EVENT_TYPES,
   activeCustomEvent,
+  activeCustomEvents,
   addNodeHousePoint,
   buildNodeHouseCommands,
   buildNodePyramidCommands,
@@ -38,7 +40,7 @@ import {
   startConfiguredEvent,
 } from '../src/services/event-lobby-service.js';
 import { assertFeatureRole, roleGateError } from '../src/services/role-gate-service.js';
-import { PermissionError, userMessageFor } from '../src/core/errors.js';
+import { PermissionError, ValidationError, userMessageFor } from '../src/core/errors.js';
 import { CommandScheduler, RCON_COMMAND_DELAY_MS } from '../src/services/rcon/client.js';
 import { parseLine, parseQuickChatTrigger, weaponMatchesTier } from '../src/services/rcon/parser.js';
 import { balances } from '../src/services/economy-service.js';
@@ -340,6 +342,12 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     if (parseQuickChatTrigger('[QC] No', triggers) !== 'leave') throw new Error('[QC] Quick Chat leave phrase failed');
     if (parseQuickChatTrigger('join', triggers) !== 'join') throw new Error('global chat join failed');
     if (parseQuickChatTrigger('Nothing here', triggers) !== null) throw new Error('ordinary chat triggered an event');
+    const exactOnly = { joinPhrases: ['Good Job'], leavePhrases: ['Nice'] };
+    if (parseQuickChatTrigger('Nice shot', exactOnly) !== null) throw new Error('ordinary chat line matched the leave trigger');
+    if (parseQuickChatTrigger('Good Job everyone', exactOnly) !== null) throw new Error('ordinary chat line matched the join trigger');
+    if (parseQuickChatTrigger('Nice', exactOnly) !== 'leave' || parseQuickChatTrigger('Good Job', exactOnly) !== 'join') {
+      throw new Error('exact Quick Chat trigger did not match');
+    }
     if (!weaponMatchesTier('AK-47', 'rifle.ak')) throw new Error('AK-47 tier mismatch');
     if (!weaponMatchesTier('Hunting Bow', 'bow.hunting')) throw new Error('bow tier mismatch');
     if (weaponMatchesTier('Rock', 'rifle.ak')) throw new Error('wrong weapon matched a tier');
@@ -475,7 +483,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       '  prize: 75',
       '  duration_minutes: 12',
       '  repeat_minutes: 45',
-      '  quick_chat_join: "Let\'s go!"',
+      '  quick_chat_join: "Good Job"',
       '  houses:',
       '    - { x: 100.0, y: 20.0, z: -200.0 }',
       '    - { x: 140.0, y: 20.0, z: -200.0 }',
@@ -491,7 +499,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       yamlConfig.prize !== 75 ||
       yamlConfig.durationMinutes !== 12 ||
       yamlConfig.options.intervalMinutes !== 45 ||
-      yamlConfig.options.quickChatJoin !== "Let's go!" ||
+      yamlConfig.options.quickChatJoin !== 'Good Job' ||
       yamlConfig.options.houses.length !== 2 ||
       yamlConfig.options.houses[0].x !== 100 ||
       yamlConfig.options.oreRatio.metal !== 30 ||
@@ -571,13 +579,13 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       enabled: true,
       durationMinutes: 10,
       center: { x: 10, y: 20, z: 30 },
-      options: { quickChatJoin: "Let's go!", quickChatLeave: 'No', globalChatJoin: true, repeatMinutes: 0, minPlayers: 0 },
+      options: { quickChatJoin: 'Good Job', quickChatLeave: 'Nice', globalChatJoin: true, repeatMinutes: 0, minPlayers: 0 },
     });
     await startCustomEvent({ guildId: ENGINE_GUILD, type: 'node_pyramid', actorId: ALICE, connection: fake });
     const chatJoin = await handleEventChat({
       guildId: ENGINE_GUILD,
       gamertag: 'EventChatCarol',
-      message: "Let's go!",
+      message: 'Good Job',
       connection: fake,
     });
     if (chatJoin?.action !== 'join' || !chatJoin.joined) throw new Error(`Quick Chat join failed: ${JSON.stringify(chatJoin)}`);
@@ -585,12 +593,112 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     const chatLeave = await handleEventChat({
       guildId: ENGINE_GUILD,
       gamertag: 'EventChatCarol',
-      message: 'No',
+      message: 'Nice',
       connection: fake,
     });
     if (chatLeave?.action !== 'leave' || !chatLeave.removed) throw new Error(`Quick Chat leave failed: ${JSON.stringify(chatLeave)}`);
     if (activeCustomEvent(ENGINE_GUILD)?.participants.length !== 0) throw new Error('Quick Chat leave did not remove participant');
     await finishCustomEvent({ guildId: ENGINE_GUILD, actorId: ALICE, connection: fake });
+
+    // Concurrent non-major events share the guild only with allowConcurrent,
+    // distinct triggers and no open lobby/major event. One chat line still
+    // changes one event.
+    const CONCURRENT_GUILD = '920000000000000109';
+    ensureGuild({ id: CONCURRENT_GUILD, name: 'Concurrent Events Smoke' });
+    upsertLink({ guildId: CONCURRENT_GUILD, userId: CAROL, platform: 'xbox', gamertag: 'EventChatCarol' });
+    patchGuildSetting(CONCURRENT_GUILD, 'dialARide.quickChatTrigger', 'Ride Please');
+    patchGuildSetting(CONCURRENT_GUILD, 'misc.kits', [{ name: 'WaveKit', bind: '', emoteBind: { emote: 'wave' } }]);
+    saveCustomEventConfig(CONCURRENT_GUILD, 'docked_cargo', {
+      enabled: true,
+      durationMinutes: 15,
+      center: { x: 5, y: 10, z: 5 },
+      options: { allowConcurrent: true, quickChatJoin: 'Docked Ready', quickChatLeave: 'Docked Done' },
+    });
+    saveCustomEventConfig(CONCURRENT_GUILD, 'alpha_pack', {
+      enabled: true,
+      durationMinutes: 15,
+      center: { x: 15, y: 10, z: 15 },
+      options: { allowConcurrent: true, quickChatJoin: 'Alpha Ready', quickChatLeave: 'Alpha Done' },
+    });
+    await startCustomEvent({ guildId: CONCURRENT_GUILD, type: 'docked_cargo', actorId: ALICE, connection: fake });
+    await startCustomEvent({ guildId: CONCURRENT_GUILD, type: 'alpha_pack', actorId: ALICE, connection: fake });
+    if (activeCustomEvents(CONCURRENT_GUILD).length !== 2) throw new Error('two concurrent events did not stay active');
+    await joinEventPlayer({ guildId: CONCURRENT_GUILD, type: 'docked_cargo', userId: CAROL, client: null, connection: fake, source: 'discord' });
+
+    // Same type, major event and non-concurrent event are blocked.
+    const expectsBlocked = async (type, configPatch = {}) => {
+      saveCustomEventConfig(CONCURRENT_GUILD, type, { enabled: true, center: { x: 50, y: 10, z: 50 }, ...configPatch });
+      try {
+        await startCustomEvent({ guildId: CONCURRENT_GUILD, type, actorId: ALICE, connection: fake });
+        throw new Error(`${type} started while active events blocked it`);
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+      }
+    };
+    await expectsBlocked('docked_cargo', { options: { allowConcurrent: true } });
+    await expectsBlocked('gun_game', { options: { allowConcurrent: true } });
+    await expectsBlocked('shark_infestation', { options: { allowConcurrent: false } });
+    await expectsBlocked('most_wanted', { options: { allowConcurrent: true, quickChatJoin: 'Docked Ready', quickChatLeave: 'Most Done' } });
+
+    // Trigger collisions with system phrases and between join/leave fail on save.
+    for (const [join, leave, needle] of [
+      ["Let's go!", 'Fine', 'Dial-A-Ride'],
+      ['start', 'Fine', 'Arena control'],
+      ['orp set', 'Fine', 'ORP zone trigger'],
+      ['I need Wood', 'Fine', 'Link verification'],
+      ['Wave', 'Fine', 'Kit WaveKit emote'],
+      ['Sorry', 'Fine', 'Panic Button'],
+      ['Beta Ready', 'Beta Ready', 'must be different'],
+      ['Join', 'Fine', 'event chat alias'],
+    ]) {
+      let blocked = null;
+      try {
+        saveCustomEventConfig(CONCURRENT_GUILD, 'node_pyramid', { options: { quickChatJoin: join, quickChatLeave: leave } });
+      } catch (error) {
+        blocked = error;
+      }
+      if (!(blocked instanceof ValidationError) || !blocked.message.includes(needle)) {
+        throw new Error(`trigger collision was not rejected: ${join}/${leave} -> ${blocked?.message}`);
+      }
+    }
+
+    // A legacy colliding config can still be disabled without editing triggers.
+    saveCustomEventConfig(CONCURRENT_GUILD, 'node_pyramid', {
+      center: { x: 1, y: 2, z: 3 },
+      options: { quickChatJoin: 'Beta Join', quickChatLeave: 'Beta Leave' },
+    });
+    getDb()
+      .prepare(
+        "UPDATE custom_event_configs SET options = json_set(options, '$.quickChatJoin', 'Legacy Clash', '$.quickChatLeave', 'No') WHERE guild_id = ? AND event_type = 'node_pyramid'",
+      )
+      .run(CONCURRENT_GUILD);
+    if (customEventProblems('node_pyramid', getCustomEventConfig(CONCURRENT_GUILD, 'node_pyramid')).length === 0) {
+      throw new Error('legacy colliding config did not report a problem');
+    }
+    const disabledLegacy = saveCustomEventConfig(CONCURRENT_GUILD, 'node_pyramid', { enabled: false });
+    if (disabledLegacy.enabled !== false) throw new Error('legacy colliding config could not be disabled');
+
+    // Even with duplicate legacy triggers, one chat line runs one event action.
+    getDb()
+      .prepare(
+        "UPDATE custom_event_configs SET options = json_set(options, '$.quickChatJoin', 'Same Call') WHERE guild_id = ? AND event_type IN ('docked_cargo', 'alpha_pack')",
+      )
+      .run(CONCURRENT_GUILD);
+    const oneAction = await handleEventChat({
+      guildId: CONCURRENT_GUILD,
+      gamertag: 'EventChatCarol',
+      message: 'Same Call',
+      connection: fake,
+    });
+    const activeAfterOne = activeCustomEvents(CONCURRENT_GUILD);
+    const dockedAfter = activeAfterOne.find((entry) => entry.event_type === 'docked_cargo');
+    const alphaAfter = activeAfterOne.find((entry) => entry.event_type === 'alpha_pack');
+    if (oneAction?.eventType !== 'docked_cargo' || dockedAfter.participants.length !== 1 || alphaAfter.participants.length !== 0) {
+      throw new Error(`one chat line changed the wrong concurrent events: ${JSON.stringify({ oneAction, docked: dockedAfter.participants.length, alpha: alphaAfter.participants.length })}`);
+    }
+    await finishCustomEvent({ guildId: CONCURRENT_GUILD, type: 'docked_cargo', actorId: ALICE, connection: fake });
+    await finishCustomEvent({ guildId: CONCURRENT_GUILD, type: 'alpha_pack', actorId: ALICE, connection: fake });
+    if (activeCustomEvents(CONCURRENT_GUILD).length !== 0) throw new Error('concurrent events did not end by type');
 
     // Auto-start by player threshold and interval through the 60-second scheduler.
     const engineScheduler = new EventScheduler({ client: null, rconManager: manager });
@@ -661,7 +769,8 @@ export async function testEventsTools({ ok, okAsync, registry }) {
         triggerMode: 'AND',
         surgeCooldownMinutes: 15,
         lastAutoRunAt: 0,
-        quickChatJoin: "Let's go!",
+        quickChatJoin: 'Good Job',
+        quickChatLeave: 'Nice',
         gunLadder: ['rock', 'rifle.ak'],
       },
     });
@@ -723,7 +832,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     const quickJoin = await handleEventChat({
       guildId: SCHED_GUILD,
       gamertag: 'EventGunAlice',
-      message: "Let's go!",
+      message: 'Good Job',
       client,
       connection: fake,
     });
@@ -731,7 +840,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     const duplicate = await handleEventChat({
       guildId: SCHED_GUILD,
       gamertag: 'EventGunAlice',
-      message: "Let's go!",
+      message: 'Good Job',
       client,
       connection: fake,
     });
@@ -741,7 +850,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
     const unlinked = await handleEventChat({
       guildId: SCHED_GUILD,
       gamertag: 'StrangerNotLinked',
-      message: "Let's go!",
+      message: 'Good Job',
       client,
       connection: fake,
     });

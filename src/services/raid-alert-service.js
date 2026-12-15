@@ -2,7 +2,7 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { getDb, transaction } from '../db/index.js';
-import { getGuildSettings } from '../db/repositories/guilds.js';
+import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { getLink, getLinkByGamertag } from '../db/repositories/links.js';
 import { getTeamForUser } from '../db/repositories/teams.js';
 import { buildEmbed } from '../ui/embeds.js';
@@ -16,9 +16,11 @@ import { buildItemCommand } from './rust-items.js';
 const log = createLogger('raid-alerts');
 
 export const RESERVED_RF_FREQUENCIES = Object.freeze([4765, 4768]);
-export const PANIC_PHRASES = Object.freeze(["I'm sorry!", 'Sorry', 'Follow me']);
-export const RF_POLL_INTERVAL_MS = 30_000;
-export const POSITION_POLL_INTERVAL_MS = 45_000;
+// "Follow me" belongs to Dial-A-Ride Attack Heli, so panic must not also fire.
+export const PANIC_PHRASES = Object.freeze(["I'm sorry!", 'Sorry']);
+const POLL_TICK_MS = 5_000;
+const lastRfPollAt = new Map();
+const lastRadarPollAt = new Map();
 export const RAID_KIT_ITEMS = Object.freeze([
   'battery.small',
   'electric.seismicsensor',
@@ -84,61 +86,35 @@ function distance3d(a, b) {
 }
 
 export function getRaidAlertConfig(guildId) {
-  const row = getDb().prepare('SELECT * FROM raid_alert_config WHERE guild_id = ?').get(String(guildId));
-  if (!row) return { ...DEFAULT_RAID_CONFIG };
+  const raw = getGuildSettings(guildId)?.raidAlerts ?? {};
   return {
-    rfCooldownMinutes: Math.max(0, Number(row.rf_cooldown_minutes) || 0),
-    radarCooldownMinutes: Math.max(0, Number(row.radar_cooldown_minutes) || 0),
-    panicCooldownMinutes: Math.max(0, Number(row.panic_cooldown_minutes) || 0),
-    kitCooldownMinutes: Math.max(0, Number(row.kit_cooldown_minutes) || 0),
-    lingerRadiusM: Math.max(5, Number(row.linger_radius_m) || DEFAULT_RAID_CONFIG.lingerRadiusM),
-    lingerChecks: Math.max(1, Math.trunc(Number(row.linger_checks) || DEFAULT_RAID_CONFIG.lingerChecks)),
-    rfPollSeconds: Math.max(5, Number(row.rf_poll_seconds) || DEFAULT_RAID_CONFIG.rfPollSeconds),
-    positionPollSeconds: Math.max(5, Number(row.position_poll_seconds) || DEFAULT_RAID_CONFIG.positionPollSeconds),
+    rfCooldownMinutes: Math.max(0, Math.trunc(Number(raw.rfCooldownMinutes) || 0)),
+    radarCooldownMinutes: Math.max(0, Math.trunc(Number(raw.radarCooldownMinutes) || 0)),
+    panicCooldownMinutes: Math.max(0, Math.trunc(Number(raw.panicCooldownMinutes) || 0)),
+    kitCooldownMinutes: Math.max(0, Math.trunc(Number(raw.kitCooldownMinutes) || 0)),
+    lingerRadiusM: Math.max(5, Number(raw.lingerRadiusM) || DEFAULT_RAID_CONFIG.lingerRadiusM),
+    lingerChecks: Math.max(1, Math.trunc(Number(raw.lingerChecks) || DEFAULT_RAID_CONFIG.lingerChecks)),
+    rfPollSeconds: Math.max(5, Number(raw.rfPollSeconds) || DEFAULT_RAID_CONFIG.rfPollSeconds),
+    positionPollSeconds: Math.max(5, Number(raw.positionPollSeconds) || DEFAULT_RAID_CONFIG.positionPollSeconds),
   };
 }
 
 export function updateRaidAlertConfig(guildId, patch = {}, now = Date.now()) {
   const current = getRaidAlertConfig(guildId);
   const next = {
-    rfCooldownMinutes: patch.rfCooldownMinutes ?? current.rfCooldownMinutes,
-    radarCooldownMinutes: patch.radarCooldownMinutes ?? current.radarCooldownMinutes,
-    panicCooldownMinutes: patch.panicCooldownMinutes ?? current.panicCooldownMinutes,
-    kitCooldownMinutes: patch.kitCooldownMinutes ?? current.kitCooldownMinutes,
-    lingerRadiusM: patch.lingerRadiusM ?? current.lingerRadiusM,
-    lingerChecks: patch.lingerChecks ?? current.lingerChecks,
-    rfPollSeconds: patch.rfPollSeconds ?? current.rfPollSeconds,
-    positionPollSeconds: patch.positionPollSeconds ?? current.positionPollSeconds,
+    rfCooldownMinutes: Math.max(0, Math.trunc(Number(patch.rfCooldownMinutes ?? current.rfCooldownMinutes) || 0)),
+    radarCooldownMinutes: Math.max(0, Math.trunc(Number(patch.radarCooldownMinutes ?? current.radarCooldownMinutes) || 0)),
+    panicCooldownMinutes: Math.max(0, Math.trunc(Number(patch.panicCooldownMinutes ?? current.panicCooldownMinutes) || 0)),
+    kitCooldownMinutes: Math.max(0, Math.trunc(Number(patch.kitCooldownMinutes ?? current.kitCooldownMinutes) || 0)),
+    lingerRadiusM: Math.max(5, Number(patch.lingerRadiusM ?? current.lingerRadiusM) || DEFAULT_RAID_CONFIG.lingerRadiusM),
+    lingerChecks: Math.max(1, Math.trunc(Number(patch.lingerChecks ?? current.lingerChecks) || DEFAULT_RAID_CONFIG.lingerChecks)),
+    rfPollSeconds: Math.max(5, Number(patch.rfPollSeconds ?? current.rfPollSeconds) || DEFAULT_RAID_CONFIG.rfPollSeconds),
+    positionPollSeconds: Math.max(
+      5,
+      Number(patch.positionPollSeconds ?? current.positionPollSeconds) || DEFAULT_RAID_CONFIG.positionPollSeconds,
+    ),
   };
-  getDb()
-    .prepare(
-      `INSERT INTO raid_alert_config
-        (guild_id, rf_cooldown_minutes, radar_cooldown_minutes, panic_cooldown_minutes, kit_cooldown_minutes,
-         linger_radius_m, linger_checks, rf_poll_seconds, position_poll_seconds, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(guild_id) DO UPDATE SET
-         rf_cooldown_minutes = excluded.rf_cooldown_minutes,
-         radar_cooldown_minutes = excluded.radar_cooldown_minutes,
-         panic_cooldown_minutes = excluded.panic_cooldown_minutes,
-         kit_cooldown_minutes = excluded.kit_cooldown_minutes,
-         linger_radius_m = excluded.linger_radius_m,
-         linger_checks = excluded.linger_checks,
-         rf_poll_seconds = excluded.rf_poll_seconds,
-         position_poll_seconds = excluded.position_poll_seconds,
-         updated_at = excluded.updated_at`,
-    )
-    .run(
-      String(guildId),
-      Math.max(0, Math.trunc(Number(next.rfCooldownMinutes) || 0)),
-      Math.max(0, Math.trunc(Number(next.radarCooldownMinutes) || 0)),
-      Math.max(0, Math.trunc(Number(next.panicCooldownMinutes) || 0)),
-      Math.max(0, Math.trunc(Number(next.kitCooldownMinutes) || 0)),
-      Math.max(5, Number(next.lingerRadiusM) || 40),
-      Math.max(1, Math.trunc(Number(next.lingerChecks) || 2)),
-      Math.max(5, Math.trunc(Number(next.rfPollSeconds) || 30)),
-      Math.max(5, Math.trunc(Number(next.positionPollSeconds) || 45)),
-      Number(now),
-    );
+  patchGuildSetting(guildId, 'raidAlerts', next, { actorId: null });
   return getRaidAlertConfig(guildId);
 }
 
@@ -380,14 +356,20 @@ export function setRaidCooldown(guildId, userId, kind, minutes, now = Date.now()
   return until;
 }
 
-/** Extracts active RF frequencies from a console/JSON reply. */
+/**
+ * Extracts active RF frequencies from `rf.listboardcaster` or a JSON reply.
+ * Real console output looks like:
+ *   Broadcasters:
+ *   [4821 MHz] Position: (1421.11, 8.84, 1099.44), Range: 30
+ *   Total: 1
+ * Only the bracketed frequency or a labelled frequency counts; positions and
+ * ranges can contain 4-digit numbers and must never trigger an alert.
+ */
 export function parseActiveRfFrequencies(reply) {
   const active = new Set();
-  const addNumbers = (text) => {
-    for (const match of String(text ?? '').matchAll(/\b(\d{4})\b/g)) {
-      const value = Number(match[1]);
-      if (value >= 1000 && value <= 9999) active.add(value);
-    }
+  const addFrequency = (raw) => {
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 1 && value <= 9999) active.add(value);
   };
   const text = String(reply ?? '').trim();
   if (!text) return active;
@@ -397,11 +379,11 @@ export function parseActiveRfFrequencies(reply) {
     const walk = (value, activeContext = rootIsNumberList) => {
       if (value === null || value === undefined) return;
       if (typeof value === 'number') {
-        if (activeContext && value >= 1000 && value <= 9999) active.add(value);
+        if (activeContext) addFrequency(value);
         return;
       }
       if (typeof value === 'string') {
-        if (activeContext) addNumbers(value);
+        if (activeContext) addFrequency(value);
         return;
       }
       if (Array.isArray(value)) {
@@ -414,7 +396,7 @@ export function parseActiveRfFrequencies(reply) {
         const rawFrequency = value.frequency ?? value.freq ?? null;
         if (rawFrequency !== null && rawFrequency !== undefined) {
           if (activeContext || value.active === true || value.broadcasting === true || value.active === undefined) {
-            addNumbers(rawFrequency);
+            addFrequency(rawFrequency);
           }
         }
         for (const [childKey, childValue] of Object.entries(value)) {
@@ -428,17 +410,17 @@ export function parseActiveRfFrequencies(reply) {
   } catch {
     // Plain text reply; handled below.
   }
-  const lines = text.split(/\r?\n/);
-  for (const line of lines) {
-    if (/\b(?:inactive|off|disabled|stopped|idle|false)\b/i.test(line)) continue;
-    if (/broadcast|active|transmit|\bon\b/i.test(line)) addNumbers(line);
-  }
-  if (
-    active.size === 0 &&
-    !/\b(?:inactive|off|disabled|stopped|idle|false)\b/i.test(text) &&
-    /\brf\b|frequenc/i.test(text)
-  ) {
-    addNumbers(text);
+  for (const line of text.split(/\r?\n/)) {
+    if (/\b(?:inactive|off|disabled|stopped|idle|false|total:)\b/i.test(line)) continue;
+    // Rust Console: `[4821 MHz] Position: (...), Range: 30`.
+    for (const match of line.matchAll(/\[(\d{1,4})\s*mhz\]/gi)) addFrequency(match[1]);
+    const label = /(?:frequency|freq)\s*[:=]\s*(\d{1,4})\b/i.exec(line);
+    if (label) addFrequency(label[1]);
+    const broadcasting = /\bbroadcast(?:ing)?\s+(?:on\s+)?(\d{1,4})\b/i.exec(line);
+    if (broadcasting) addFrequency(broadcasting[1]);
+    // Other RCE builds print the frequency first: `4821: Position ...`.
+    const leading = /^(\d{1,4})\s*(?:mhz)?\s*[:|-]/i.exec(line.trim());
+    if (leading) addFrequency(leading[1]);
   }
   return active;
 }
@@ -450,17 +432,20 @@ export async function probeActiveRfFrequencies(connection, { codes = [] } = {}) 
     return new Set(values.map(Number).filter((value) => Number.isFinite(value)));
   }
   if (!connection?.request) return new Set();
-  const active = new Set();
-  for (const command of ['rf.status', 'rf.frequencies']) {
-    try {
-      const reply = await connection.request(command, 4000);
-      for (const frequency of parseActiveRfFrequencies(reply)) active.add(frequency);
-      if (active.size > 0) break;
-    } catch (error) {
-      log.debug(`${command} poll failed: ${error.message}`);
+  try {
+    // Official RCE command. `rf.status` and `rf.frequencies` do not exist and
+    // time out on a live server.
+    const reply = await connection.request('rf.listboardcaster', 4000);
+    const active = parseActiveRfFrequencies(reply);
+    if (codes.length > 0) {
+      const wanted = new Set(codes.map(Number));
+      for (const frequency of [...active]) if (!wanted.has(frequency)) active.delete(frequency);
     }
+    return active;
+  } catch (error) {
+    log.debug(`rf.listboardcaster poll failed: ${error.message}`);
+    return new Set();
   }
-  return active;
 }
 
 async function resolveRaidChannel(client, guildId, preferredId = null) {
@@ -546,8 +531,8 @@ async function sendRaidAlert({
   return { dmSent, channelSent };
 }
 
-/** 30-second RF poll: a broadcasting linked frequency sends RF Signal alerts. */
-export async function pollRfAlerts({ client = null, rconManager = null, now = Date.now(), probe = null } = {}) {
+/** RF poll: a broadcasting linked frequency sends RF Signal alerts. */
+export async function pollRfAlerts({ client = null, rconManager = null, now = Date.now(), probe = null, respectIntervals = false } = {}) {
   const alerts = [];
   const guilds = getDb()
     .prepare('SELECT DISTINCT guild_id FROM raid_alert_profiles WHERE rf_enabled = 1 AND rf_code IS NOT NULL')
@@ -556,6 +541,11 @@ export async function pollRfAlerts({ client = null, rconManager = null, now = Da
   for (const guildId of guilds) {
     const profiles = listRaidProfiles(guildId).filter((profile) => profile.rfEnabled && profile.rfCode);
     if (profiles.length === 0) continue;
+    const config = getRaidAlertConfig(guildId);
+    if (respectIntervals) {
+      const last = lastRfPollAt.get(guildId) ?? 0;
+      if (last > 0 && now - last < config.rfPollSeconds * 1000) continue;
+    }
     const connection = rconManager?.connectionFor?.(guildId) ?? null;
     if (!connection?.connected && !connection?.rfProbe) continue;
     const codes = profiles.map((profile) => profile.rfCode);
@@ -568,7 +558,7 @@ export async function pollRfAlerts({ client = null, rconManager = null, now = Da
       log.debug(`RF poll failed for ${guildId}: ${error.message}`);
       continue;
     }
-    const config = getRaidAlertConfig(guildId);
+    lastRfPollAt.set(guildId, now);
     for (const profile of profiles) {
       if (!active.has(Number(profile.rfCode))) continue;
       if (cooldownRemaining(guildId, profile.userId, 'rf', now) > 0) continue;
@@ -633,10 +623,10 @@ export async function onlinePlayerPositions({ guildId, connection, maxPrintPos =
 }
 
 /**
- * 45-second linger radar: two consecutive 40m checks by a non-trusted player
- * send the Perimeter Radar alert to the base owner.
+ * Linger radar: consecutive checks by a non-trusted player inside the saved
+ * radius send the Perimeter Radar alert to the base owner.
  */
-export async function pollRaidRadar({ client = null, rconManager = null, now = Date.now(), snapshot = null } = {}) {
+export async function pollRaidRadar({ client = null, rconManager = null, now = Date.now(), snapshot = null, respectIntervals = false } = {}) {
   const alerts = [];
   const guilds = getDb()
     .prepare('SELECT DISTINCT guild_id FROM raid_alert_profiles WHERE base_x IS NOT NULL')
@@ -646,6 +636,11 @@ export async function pollRaidRadar({ client = null, rconManager = null, now = D
   for (const guildId of guilds) {
     const bases = listRaidProfiles(guildId).filter((profile) => profile.base);
     if (bases.length === 0) continue;
+    const config = getRaidAlertConfig(guildId);
+    if (respectIntervals) {
+      const last = lastRadarPollAt.get(guildId) ?? 0;
+      if (last > 0 && now - last < config.positionPollSeconds * 1000) continue;
+    }
     const connection = rconManager?.connectionFor?.(guildId) ?? null;
     if (!connection?.connected && typeof snapshot !== 'function') continue;
     let positions;
@@ -657,7 +652,7 @@ export async function pollRaidRadar({ client = null, rconManager = null, now = D
     }
     // A failed poll is not an empty server: keep the current linger streaks.
     if (!Array.isArray(positions)) continue;
-    const config = getRaidAlertConfig(guildId);
+    lastRadarPollAt.set(guildId, now);
     const radius = config.lingerRadiusM;
     const checksNeeded = config.lingerChecks;
 
@@ -796,7 +791,7 @@ export async function handleRaidAlertChat({ guildId, gamertag, message, client =
   return { action: 'panic', alerted: true, userId: String(link.user_id), gamertag, grid, position, team, roleId, ...sent };
 }
 
-/** Starts the 30-second RF poller and the 45-second position radar poller. */
+/** Starts the RF and radar ticks. Each guild's saved poll interval sets its cadence. */
 export function startRaidAlertLoops({ client = null, rconManager = null, now = () => Date.now() } = {}) {
   let rfBusy = false;
   let radarBusy = false;
@@ -804,7 +799,7 @@ export function startRaidAlertLoops({ client = null, rconManager = null, now = (
     if (rfBusy) return;
     rfBusy = true;
     try {
-      await pollRfAlerts({ client, rconManager, now: now() });
+      await pollRfAlerts({ client, rconManager, now: now(), respectIntervals: true });
     } catch (error) {
       log.warn(`RF raid alert tick failed: ${error.message}`);
     } finally {
@@ -815,25 +810,20 @@ export function startRaidAlertLoops({ client = null, rconManager = null, now = (
     if (radarBusy) return;
     radarBusy = true;
     try {
-      await pollRaidRadar({ client, rconManager, now: now() });
+      await pollRaidRadar({ client, rconManager, now: now(), respectIntervals: true });
     } catch (error) {
       log.warn(`Radar raid alert tick failed: ${error.message}`);
     } finally {
       radarBusy = false;
     }
   };
-  const rfTimer = setInterval(rfTick, RF_POLL_INTERVAL_MS);
+  // Tick often and let each guild's saved poll interval decide when to poll.
+  const rfTimer = setInterval(rfTick, POLL_TICK_MS);
   rfTimer.unref?.();
-  const radarTimer = setInterval(radarTick, POSITION_POLL_INTERVAL_MS);
+  const radarTimer = setInterval(radarTick, POLL_TICK_MS);
   radarTimer.unref?.();
-  const firstRf = setTimeout(rfTick, 12_000);
-  firstRf.unref?.();
-  const firstRadar = setTimeout(radarTick, 18_000);
-  firstRadar.unref?.();
   return () => {
     clearInterval(rfTimer);
     clearInterval(radarTimer);
-    clearTimeout(firstRf);
-    clearTimeout(firstRadar);
   };
 }

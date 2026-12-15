@@ -12,6 +12,7 @@ import {
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
+import { normalizeDialARideConfig } from '../config/dial-a-ride.js';
 import { getDb } from '../db/index.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { getLink, getLinkByGamertag } from '../db/repositories/links.js';
@@ -23,10 +24,14 @@ import { uniqueId } from '../utils/random.js';
 import { sendGameSay } from './action-engine.js';
 import { credit } from './economy-service.js';
 import { recordEventWin } from './history-service.js';
-import { buildKitCommand } from './kit-service.js';
+import { buildKitCommand, kitEmoteLabel } from './kit-service.js';
+import { LINK_PHRASES } from './link-challenge-service.js';
+import { ORP_TRIGGER_PHRASES } from './orp-zones.js';
+import { arenaChatPhrasesForGuild } from './zones/arena-zones.js';
 import { positionForUser } from './player-pose.js';
 import { trackedPosition } from './position-tracker.js';
-import { parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
+import { normalizeChatText, parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
+import { PANIC_PHRASES } from './raid-alert-service.js';
 import { buildItemCommand } from './rust-items.js';
 import {
   activeTheBoothRound,
@@ -246,6 +251,13 @@ export function saveCustomEventConfig(guildId, type, patch = {}) {
     },
     type,
   );
+  const triggersChanged =
+    normalizeChatText(next.options.quickChatJoin) !== normalizeChatText(current.options.quickChatJoin) ||
+    normalizeChatText(next.options.quickChatLeave) !== normalizeChatText(current.options.quickChatLeave);
+  if (!eventDef(type)?.booth && next.enabled && triggersChanged) {
+    const triggerProblems = eventChatTriggerProblems(type, next);
+    if (triggerProblems.length > 0) throw new ValidationError(triggerProblems[0]);
+  }
 
   getDb()
     .prepare(
@@ -329,6 +341,66 @@ export function eventHouses(config) {
   return config?.center ? [{ ...config.center, label: 'Fallback center' }] : [];
 }
 
+/**
+ * Chat phrases another system owns. Event triggers must not reuse them, or one
+ * Quick Chat line would run two actions.
+ */
+export function reservedEventChatSystems(guildId = '') {
+  const settings = getGuildSettings(guildId);
+  const list = [];
+  const add = (label, phrase) => {
+    const key = normalizeChatText(phrase);
+    if (key) list.push({ label, phrase: String(phrase), key });
+  };
+  const dar = normalizeDialARideConfig(settings);
+  if (dar.enabled) {
+    add('Dial-A-Ride trigger', dar.quickChatTrigger);
+    add('Dial-A-Ride trigger', "Let's go!");
+    for (const vehicle of dar.vehicles ?? []) {
+      if (vehicle.enabled !== false) add(`Dial-A-Ride ${vehicle.name} reply`, vehicle.quickChat);
+    }
+  }
+  for (const phrase of PANIC_PHRASES) add('Panic Button', phrase);
+  add('Night skip vote', 'Wait Here');
+  for (const phrase of ORP_TRIGGER_PHRASES) add('ORP zone trigger', phrase);
+  for (const phrase of arenaChatPhrasesForGuild(guildId)) add('Arena control', phrase);
+  for (const phrase of LINK_PHRASES) add('Link verification', phrase);
+  for (const phrase of ['join', '!join', 'event join', 'leave', '!leave', 'event leave']) add('event chat alias', phrase);
+  for (const kit of settings?.misc?.kits ?? []) {
+    if (kit?.bind) add(`Kit ${kit.name ?? 'kit'} bind`, kit.bind);
+    const emoteLabel = kit?.emoteBind ? kitEmoteLabel(kit.emoteBind.emote) : null;
+    if (emoteLabel) add(`Kit ${kit.name ?? 'kit'} emote`, emoteLabel);
+    if (kit?.emoteBind?.combo) add(`Kit ${kit.name ?? 'kit'} emote combo`, kit.emoteBind.combo);
+  }
+  return list;
+}
+
+/** Problems that make an event's Quick Chat triggers collide with another system. */
+export function eventChatTriggerProblems(type, config) {
+  const def = eventDef(type);
+  if (!def || def.booth) return [];
+  const options = config?.options ?? {};
+  const problems = [];
+  const join = normalizeChatText(options.quickChatJoin);
+  const leave = normalizeChatText(options.quickChatLeave);
+  if (join && leave && join === leave) {
+    problems.push('Quick Chat join and leave triggers must be different.');
+  }
+  const reserved = reservedEventChatSystems(config?.guildId ?? '');
+  for (const [kind, raw] of [
+    ['join', options.quickChatJoin],
+    ['leave', options.quickChatLeave],
+  ]) {
+    const key = normalizeChatText(raw);
+    if (!key) continue;
+    const hit = reserved.find((entry) => entry.key === key);
+    if (hit) {
+      problems.push(`Quick Chat ${kind} trigger "${String(raw).trim()}" is used by ${hit.label}. Pick a different phrase.`);
+    }
+  }
+  return problems;
+}
+
 /** Why a custom event cannot start. Empty means ready. */
 export function customEventProblems(type, config) {
   const def = eventDef(type);
@@ -344,6 +416,7 @@ export function customEventProblems(type, config) {
       if (!config?.[point.key]) problems.push(`Set the ${point.label} point with the Gather POS button.`);
     }
   }
+  problems.push(...eventChatTriggerProblems(type, { ...config, guildId: config?.guildId ?? '' }));
   return problems;
 }
 
@@ -369,6 +442,7 @@ export function eventConfigSummary(config, type) {
     );
   }
   lines.push(`Quick Chat: join **${options.quickChatJoin}** · leave **${options.quickChatLeave}**`);
+  lines.push(`Concurrent events: **${options.allowConcurrent ? 'allowed' : 'blocked'}**`);
   if (options.reactionsEnabled !== false) {
     lines.push(`Emotes: join ${options.joinEmoji} · leave ${options.leaveEmoji}`);
   }
@@ -455,6 +529,16 @@ export function isMajorEvent(type, config = null) {
   return MAJOR_EVENT_TYPES.has(String(type ?? '')) || Boolean(config?.options?.requiresLobby);
 }
 
+function hydrateActiveEvent(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    prize: Number(row.prize) || 0,
+    state: parseJson(row.state_json, {}),
+    participants: customEventParticipants(row.id),
+  };
+}
+
 export function activeCustomEvent(guildId, type = null) {
   const row = type
     ? getDb()
@@ -467,13 +551,69 @@ export function activeCustomEvent(guildId, type = null) {
           "SELECT * FROM custom_events WHERE guild_id = ? AND status IN ('running', 'lobby_open') ORDER BY CASE status WHEN 'lobby_open' THEN 0 ELSE 1 END, started_at DESC LIMIT 1",
         )
         .get(String(guildId));
-  if (!row) return null;
-  return {
-    ...row,
-    prize: Number(row.prize) || 0,
-    state: parseJson(row.state_json, {}),
-    participants: customEventParticipants(row.id),
-  };
+  return hydrateActiveEvent(row);
+}
+
+/** Every active event in a guild, lobby first and then newest start first. */
+export function activeCustomEvents(guildId) {
+  return getDb()
+    .prepare(
+      "SELECT * FROM custom_events WHERE guild_id = ? AND status IN ('running', 'lobby_open') ORDER BY CASE status WHEN 'lobby_open' THEN 0 ELSE 1 END, started_at DESC",
+    )
+    .all(String(guildId))
+    .map(hydrateActiveEvent);
+}
+
+/**
+ * Why a new event cannot start beside the active events, or null when it can.
+ * A major event or an open lobby never overlaps any other event. A non-major
+ * event can overlap only when it has allowConcurrent on.
+ */
+function otherEventBlockProblem(guildId, type, config, actives) {
+  if (actives.length === 0) return null;
+  const label = eventDef(type)?.label ?? 'This event';
+  if (isMajorEvent(type, config)) {
+    return `**${label}** is a major event and cannot overlap another active event.`;
+  }
+  const other = actives[0];
+  const otherLabel = eventDef(other.event_type)?.label ?? 'Another event';
+  const status = other.status === 'lobby_open' ? 'has an open lobby' : 'is already running';
+  if (!config?.options?.allowConcurrent) {
+    return `**${otherLabel}** ${status}. End it before you start another event, or turn on Allow concurrent.`;
+  }
+  const candidateJoin = normalizeChatText(config?.options?.quickChatJoin);
+  const candidateLeave = normalizeChatText(config?.options?.quickChatLeave);
+  for (const active of actives) {
+    const activeLabel = eventDef(active.event_type)?.label ?? 'Another event';
+    if (active.status === 'lobby_open') {
+      return `**${activeLabel}** has an open lobby. Wait for it to end or cancel it first.`;
+    }
+    const activeConfig = getCustomEventConfig(guildId, active.event_type);
+    if (isMajorEvent(active.event_type, activeConfig)) {
+      return `**${activeLabel}** is a major event and cannot overlap another event.`;
+    }
+    const activeJoin = normalizeChatText(activeConfig?.options?.quickChatJoin);
+    const activeLeave = normalizeChatText(activeConfig?.options?.quickChatLeave);
+    for (const own of [candidateJoin, candidateLeave]) {
+      if (own && (own === activeJoin || own === activeLeave)) {
+        return `Quick Chat trigger "${own}" is also used by active event **${activeLabel}**. Change one event's Quick Chat phrase before running both.`;
+      }
+    }
+  }
+  return null;
+}
+
+export function eventStartBlockProblem(guildId, type, config = getCustomEventConfig(guildId, type)) {
+  const actives = activeCustomEvents(guildId);
+  if (actives.length === 0) return null;
+  const label = eventDef(type)?.label ?? 'This event';
+  const same = actives.find((entry) => entry.event_type === type);
+  if (same) {
+    const sameLabel = eventDef(same.event_type)?.label ?? label;
+    const status = same.status === 'lobby_open' ? 'already has an open lobby' : 'is already running';
+    return `**${sameLabel}** ${status}. End it before you start another event.`;
+  }
+  return otherEventBlockProblem(guildId, type, config, actives);
 }
 
 function withParticipants(event) {
@@ -513,17 +653,12 @@ export function joinCustomEvent({ guildId, type, userId, now = Date.now() }) {
     if (!config.enabled) throw new ValidationError(`${def.label} is turned off on this server.`);
   }
   const config = def.booth ? null : getCustomEventConfig(guildId, type);
-  const running = def.booth ? null : activeCustomEvent(guildId);
-  if (running && running.event_type !== type) {
-    const runningConfig = getCustomEventConfig(guildId, running.event_type);
-    const blocked = !config?.options?.allowConcurrent || isMajorEvent(running.event_type, runningConfig) || running.status === 'lobby_open';
-    if (blocked) {
-      const runningLabel = eventDef(running.event_type)?.label ?? 'Another event';
-      const status = running.status === 'lobby_open' ? 'has an open lobby' : 'is already running';
-      throw new ValidationError(`**${runningLabel}** ${status}. End it before you start another event.`);
-    }
+  const active = def.booth ? null : activeCustomEvent(guildId, type);
+  const others = def.booth ? [] : activeCustomEvents(guildId).filter((entry) => entry.event_type !== type);
+  if (others.length > 0) {
+    const blocked = otherEventBlockProblem(guildId, type, config, others);
+    if (blocked) throw new ValidationError(blocked);
   }
-  const active = running?.event_type === type ? running : activeCustomEvent(guildId, type);
   const maxPlayers = Number(config?.options?.maxPlayers) || 0;
   if (active) {
     if (maxPlayers > 0 && active.participants.length >= maxPlayers && !isParticipant(active.id, userId)) {
@@ -544,7 +679,7 @@ export function joinCustomEvent({ guildId, type, userId, now = Date.now() }) {
 }
 
 export function leaveCustomEvent({ guildId, type, userId }) {
-  const active = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, type);
   let removed = 0;
   if (active?.event_type === type) {
     removed += Number(
@@ -940,7 +1075,7 @@ function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0
   }
   if (running) {
     lines.push(
-      `Join: Quick Chat **${options.quickChatJoin ?? "Let's go!"}**, global chat **join**, or the button below. Leave: **${options.quickChatLeave ?? 'No'}** / **leave**.`,
+      `Join: Quick Chat **${options.quickChatJoin ?? EVENT_OPTION_DEFAULTS.quickChatJoin}**, global chat **join**, or the button below. Leave: **${options.quickChatLeave ?? EVENT_OPTION_DEFAULTS.quickChatLeave}** / **leave**.`,
     );
     if (options.reactionsEnabled !== false) {
       lines.push(`React ${options.joinEmoji ?? '✅'} to join or ${options.leaveEmoji ?? '❌'} to leave.`);
@@ -1176,21 +1311,8 @@ export async function startCustomEvent({
   if (def.booth) return startBoothEvent({ guildId, connection: conn, now });
 
   const config = getCustomEventConfig(guildId, type);
-  const running = activeCustomEvent(guildId);
-  if (running) {
-    const runningConfig = getCustomEventConfig(guildId, running.event_type);
-    const blocked =
-      running.event_type !== type &&
-      (!config.options?.allowConcurrent || isMajorEvent(running.event_type, runningConfig) || running.status === 'lobby_open');
-    if (blocked) {
-      const runningDef = eventDef(running.event_type);
-      throw new ValidationError(`**${runningDef?.label ?? 'An event'}** is already running. End it before you start another event.`);
-    }
-    if (running.event_type === type) {
-      const runningDef = eventDef(running.event_type);
-      throw new ValidationError(`**${runningDef?.label ?? 'An event'}** is already running. End it before you start another event.`);
-    }
-  }
+  const blocked = eventStartBlockProblem(guildId, type, config);
+  if (blocked) throw new ValidationError(blocked);
 
   const problems = customEventProblems(type, config);
   if (problems.length > 0) throw new ValidationError(problems[0]);
@@ -1323,7 +1445,7 @@ export async function joinEventPlayer({
 }) {
   const def = eventDef(type);
   if (!def) throw new ValidationError('Unknown event type.');
-  const activeBefore = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
+  const activeBefore = activeCustomEvent(guildId, type);
   if (activeBefore?.event_type === type && isParticipant(activeBefore.id, userId)) {
     return { joined: false, alreadyJoined: true, active: true, event: activeBefore, moved: false };
   }
@@ -1350,7 +1472,7 @@ export async function joinEventPlayer({
     return { ...result, moved: false, gamertag: name || null, values };
   }
 
-  const active = activeCustomEvent(guildId, type) ?? activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, type);
   if (active?.event_type === type && active.status === 'lobby_open') {
     const count = active.participants.length;
     const max = Number(config.options.maxParticipants ?? config.options.maxPlayers) || 0;
@@ -1409,7 +1531,7 @@ export async function joinEventPlayer({
     }
   }
 
-  const fresh = activeCustomEvent(guildId) ?? active;
+  const fresh = activeCustomEvent(guildId, type) ?? active;
   const count = fresh?.participants?.length ?? 1;
   const values = eventMessageValues({ def, config, event: fresh, count });
   const gameName = name || 'A player';
@@ -1459,7 +1581,7 @@ export async function leaveEventPlayer({
   if (!resolvedType && eventId) resolvedType = getCustomEvent(eventId)?.event_type ?? null;
   const def = eventDef(resolvedType);
   if (!def) throw new ValidationError('Unknown event type.');
-  const active = activeCustomEvent(guildId, resolvedType) ?? activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, resolvedType);
   const link = getLink(guildId, userId);
   const name = sanitizeGamertag(gamertag ?? link?.gamertag ?? '');
   const wasParticipant = active?.event_type === resolvedType && isParticipant(active.id, userId);
@@ -1485,7 +1607,7 @@ export async function leaveEventPlayer({
 
   if (wasParticipant && active) {
     const config = getCustomEventConfig(guildId, resolvedType);
-    const fresh = activeCustomEvent(guildId);
+    const fresh = activeCustomEvent(guildId, resolvedType) ?? active;
     const count = fresh?.participants?.length ?? 0;
     const values = eventMessageValues({ def, config, event: active, count });
     const gameName = name || 'A player';
@@ -1508,7 +1630,7 @@ export async function leaveEventPlayer({
 
 /** Teleports a player who joins an event that is already running. */
 export async function teleportEventJoin({ guildId, type, userId, connection = null }) {
-  const active = activeCustomEvent(guildId);
+  const active = activeCustomEvent(guildId, type);
   if (!active || active.event_type !== type) return false;
   const def = eventDef(type);
   if (!def || def.booth) return false;
@@ -1537,7 +1659,7 @@ export async function finishCustomEvent({
   connection = null,
   type = null,
 } = {}) {
-  const active = (type ? activeCustomEvent(guildId, type) : null) ?? activeCustomEvent(guildId);
+  const active = type ? activeCustomEvent(guildId, type) : activeCustomEvent(guildId);
   if (!active) throw new ValidationError('No custom event is running.');
   if (type && active.event_type !== type) {
     const def = eventDef(active.event_type);
@@ -1689,8 +1811,25 @@ export async function handleEventKill({
   now = Date.now(),
 }) {
   if (!guildId || !event) return null;
-  const active = activeCustomEvent(guildId);
-  if (!active || active.status !== 'running') return null;
+  for (const active of activeCustomEvents(guildId)) {
+    if (active.status !== 'running') continue;
+    const result = await handleEventKillForActive({ guildId, event, killer, victim, client, connection, now, active });
+    if (result) return result;
+  }
+  return null;
+}
+
+async function handleEventKillForActive({
+  guildId,
+  event,
+  killer = null,
+  victim = null,
+  client = null,
+  connection = null,
+  now = Date.now(),
+  active,
+}) {
+  if (!active) return null;
   const config = getCustomEventConfig(guildId, active.event_type);
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
 
@@ -1808,25 +1947,42 @@ export async function handleEventKill({
 
 export async function handleEventChat({ guildId, gamertag, message, client = null, connection = null }) {
   if (!guildId || !gamertag || !message) return null;
-  const active = activeCustomEvent(guildId);
-  if (!active) return null;
-  const def = eventDef(active.event_type);
-  if (!def) return null;
-  const config = getCustomEventConfig(guildId, active.event_type);
-  const options = config.options ?? {};
-  const joinPhrases = [
-    options.quickChatJoin,
-    ...(options.globalChatJoin !== false ? ['join', '!join', 'event join'] : []),
-  ];
-  const leavePhrases = [
-    options.quickChatLeave,
-    ...(options.globalChatJoin !== false ? ['leave', '!leave', 'event leave'] : []),
-  ];
-  const action = parseQuickChatTrigger(message, { joinPhrases, leavePhrases });
-  if (!action) return null;
+  const actives = activeCustomEvents(guildId);
+  if (actives.length === 0) return null;
+  const matches = [];
+  for (const active of actives) {
+    const def = eventDef(active.event_type);
+    if (!def) continue;
+    const config = getCustomEventConfig(guildId, active.event_type);
+    const options = config.options ?? {};
+    const joinPhrases = [
+      options.quickChatJoin,
+      ...(options.globalChatJoin !== false ? ['join', '!join', 'event join'] : []),
+    ];
+    const leavePhrases = [
+      options.quickChatLeave,
+      ...(options.globalChatJoin !== false ? ['leave', '!leave', 'event leave'] : []),
+    ];
+    const action = parseQuickChatTrigger(message, { joinPhrases, leavePhrases });
+    if (action) matches.push({ active, def, config, action });
+  }
+  if (matches.length === 0) return null;
 
   const link = getLinkByGamertag(guildId, gamertag);
-  if (!link?.user_id) return { action, ignored: 'no-link' };
+  // One line runs one event action. Prefer the event the player already
+  // belongs to, then a signup for that event, then the lobby/newest order.
+  let chosen = matches[0];
+  if (matches.length > 1 && link?.user_id) {
+    const participantMatch = matches.find((entry) => isParticipant(entry.active.id, link.user_id));
+    const signupMatch = matches.find((entry) => isSignedUp(guildId, entry.active.event_type, link.user_id));
+    if (participantMatch) chosen = participantMatch;
+    else if (signupMatch) chosen = signupMatch;
+  }
+  if (matches.length > 1) {
+    log.debug(`Event chat "${message}" matched ${matches.length} active events; running ${chosen.active.event_type} only.`);
+  }
+  const { active, action } = chosen;
+  if (!link?.user_id) return { action, ignored: 'no-link', eventType: active.event_type };
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
   try {
     if (action === 'join') {
@@ -1839,7 +1995,7 @@ export async function handleEventChat({ guildId, gamertag, message, client = nul
         source: 'game',
         gamertag,
       });
-      return { action, ...result };
+      return { action, eventType: active.event_type, ...result };
     }
     const result = await leaveEventPlayer({
       guildId,
@@ -1850,10 +2006,10 @@ export async function handleEventChat({ guildId, gamertag, message, client = nul
       gamertag,
       source: 'game',
     });
-    return { action, ...result };
+    return { action, eventType: active.event_type, ...result };
   } catch (error) {
     if (conn) sendGameSay(conn, error.message || 'Could not update event entry.');
-    return { action, error: error.message };
+    return { action, eventType: active.event_type, error: error.message };
   }
 }
 
@@ -1912,8 +2068,8 @@ export async function handleEventReaction({
 /* ── Bridge, Booth, status and tick ───────────────────────────────────────── */
 
 export async function finishBridgeEvent({ guildId, userId, connection = null, client = null, now = Date.now() }) {
-  const active = activeCustomEvent(guildId, 'bridge_building') ?? activeCustomEvent(guildId);
-  if (!active || active.event_type !== 'bridge_building') throw new ValidationError('No Bridge Building event is running.');
+  const active = activeCustomEvent(guildId, 'bridge_building');
+  if (!active) throw new ValidationError('No Bridge Building event is running.');
   if (!isParticipant(active.id, userId)) throw new ValidationError('Join the Bridge Building event first.');
   const config = getCustomEventConfig(guildId, 'bridge_building');
   if (!config.finish) throw new ValidationError('The finish point is not set.');
@@ -1962,24 +2118,21 @@ export function boothEventStatus(guildId) {
 }
 
 export function activeEventSummary(guildId) {
-  const active = activeCustomEvent(guildId);
-  if (active) {
-    const def = eventDef(active.event_type);
-    const config = getCustomEventConfig(guildId, active.event_type);
-    const left = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 60_000));
-    if (active.status === 'lobby_open') {
-      const max = Number(config.options?.maxParticipants ?? config.options?.maxPlayers) || 0;
-      const min = Math.max(1, Number(config.options?.minParticipants) || 1);
-      const seconds = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 1000));
-      return {
-        active: true,
-        line: `**${def?.label ?? active.event_type}** lobby is open · **${active.participants.length}/${max > 0 ? max : '∞'}** joined (min **${min}**) · closes in **${seconds}s**.`,
-      };
-    }
-    return {
-      active: true,
-      line: `**${def?.label ?? active.event_type}** is running · **${active.participants.length}** joined · about **${left} min** left.`,
-    };
+  const actives = activeCustomEvents(guildId);
+  if (actives.length > 0) {
+    const lines = actives.map((active) => {
+      const def = eventDef(active.event_type);
+      const config = getCustomEventConfig(guildId, active.event_type);
+      const left = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 60_000));
+      if (active.status === 'lobby_open') {
+        const max = Number(config.options?.maxParticipants ?? config.options?.maxPlayers) || 0;
+        const min = Math.max(1, Number(config.options?.minParticipants) || 1);
+        const seconds = Math.max(0, Math.ceil((Number(active.ends_at) - Date.now()) / 1000));
+        return `**${def?.label ?? active.event_type}** lobby is open · **${active.participants.length}/${max > 0 ? max : '∞'}** joined (min **${min}**) · closes in **${seconds}s**.`;
+      }
+      return `**${def?.label ?? active.event_type}** is running · **${active.participants.length}** joined · about **${left} min** left.`;
+    });
+    return { active: true, count: actives.length, line: lines.join('\n') };
   }
   const booth = boothEventStatus(guildId);
   if (booth.active) return { active: true, line: booth.text };

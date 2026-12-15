@@ -396,7 +396,7 @@ export async function claimKitFromChatUnified({ guildId, gamertag, message, conn
   const legacySay = (line) => {
     if (!connection?.connected) return;
     const safe = String(line).replaceAll('"', "'").replace(/\s+/g, ' ').slice(0, 220);
-    connection.request(`say ${safe}`, 5000).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
+    sendGameSay(connection, safe, { global: true }).catch((error) => log.warn(`Kit bind say failed: ${error.message}`));
   };
 
   const result = await executeKitClaim({
@@ -1144,6 +1144,7 @@ export async function handleDialARideQuickChat({
   if (!gamertag || !message) return null;
   const settings = getGuildSettings(guildId);
   const cfg = normalizeDialARideConfig(settings);
+  if (!cfg.enabled) return null;
   const link = getLinkByGamertag(guildId, gamertag);
   if (!link?.user_id) return null;
 

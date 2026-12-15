@@ -12,7 +12,7 @@ const log = createLogger('neon-signs');
  * Neon signs built from small Sphere custom zones.
  *
  * The console refuses a sixth zone near five others, so a dot cannot be created
- * in its letter position. Each dot is created 40 m away and then moved into the
+ * in its letter position. Each dot is created 120 m away and then moved into the
  * letter with `position`, which the console does not check. Live test on
  * Astro 3X: 12 dots created 4 m apart and moved into a 2.05 m grid, all
  * accepted, and `zones.customzoneinfo` showed the new positions.
@@ -28,8 +28,12 @@ export const DOT_OVERLAP = 0.8;
 export const DOT_SPACING = DOT_RADIUS * 2 * DOT_OVERLAP;
 /** Rows of dots between the upper and the lower line. */
 export const LINE_GAP_ROWS = 2;
-/** How far from the sign a dot is created before it is moved into place. */
-export const STAGING_DISTANCE = 40;
+/**
+ * How far from the sign a dot is created before it is moved into place.
+ * Keep it well outside the console's "5 zones nearby" radius for the finished
+ * sign, so a wide sign does not block its own later dots.
+ */
+export const STAGING_DISTANCE = 120;
 export const MIN_COLORS = 2;
 export const MAX_COLORS = 5;
 export const MAX_DOTS = 200;
