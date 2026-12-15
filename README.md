@@ -698,8 +698,8 @@ logo, but the AstroBot wordmark stays on the card.
 - A finished link adds **Linked** and the console role. `/unlink` swaps them for **Unlinked** in every
   server. The role service caps this fan-out at three servers at a time. The bot applies the same roles
   when a linked member joins the server.
-- `/server-name name:Astro 3X` sets the display name for this server. The welcome card and developer
-  commands use it, so an owner with several servers can tell them apart. A blank name uses the
+- `/server-name name:Astro 3X` sets the display name for this server. The welcome card and server
+  messages use it, so an owner with several servers can tell them apart. A blank name uses the
   Discord server name.
 - Put the bot role above these five roles, or it cannot give them.
 

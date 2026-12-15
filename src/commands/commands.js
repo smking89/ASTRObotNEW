@@ -10,7 +10,14 @@ import { truncate } from '../utils/format.js';
 import { commandIdsFor, commandLink } from '../services/command-links.js';
 import { customId, row, stringSelect } from '../ui/components.js';
 
-const TIER_ORDER = ['player', 'team', 'staff', 'admin', 'restricted', 'developer', 'official'];
+const TIER_ORDER = ['player', 'team', 'staff', 'admin', 'restricted'];
+const PUBLIC_HIDDEN_TIERS = new Set(['developer', 'official']);
+const PUBLIC_HIDDEN_COMMANDS = new Set(['dev', 'white-label', 'superadmin-panel']);
+
+/** Developer and operator tools stay off public command embeds. */
+function isPublicCommand(command) {
+  return !PUBLIC_HIDDEN_TIERS.has(command.access) && !PUBLIC_HIDDEN_COMMANDS.has(command.name);
+}
 
 /** New tools shown in their own field when the member can use them. */
 export const COMMAND_HIGHLIGHTS = Object.freeze([
@@ -57,8 +64,8 @@ export const COMMAND_CATEGORIES = Object.freeze([
   {
     value: 'restricted',
     label: 'Restricted',
-    description: 'Restricted, developer and official commands',
-    tiers: ['restricted', 'developer', 'official'],
+    description: 'Restricted staff commands',
+    tiers: ['restricted'],
     detailed: true,
   },
 ]);
@@ -112,12 +119,12 @@ export async function buildCommandsPayload({
   const byTier = new Map();
 
   for (const command of registry.commands.values()) {
-    if (command.name === 'commands') continue;
+    if (command.name === 'commands' || !isPublicCommand(command)) continue;
     const tier = command.access ?? 'player';
     if (selected.tiers && !selected.tiers.includes(tier)) continue;
 
     const subcommands = command.subcommands
-      ? [...command.subcommands.values()].filter((sub) => hasAccess(grants, sub.access))
+      ? [...command.subcommands.values()].filter((sub) => isPublicCommand(sub) && hasAccess(grants, sub.access))
       : [];
     if (!hasAccess(grants, command.access) && subcommands.length === 0) continue;
 

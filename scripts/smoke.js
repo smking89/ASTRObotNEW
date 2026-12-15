@@ -7630,7 +7630,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v7') &&
+    footerHas(featureData.footer.text, 'v8') &&
       /QR broadcast/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
@@ -7642,12 +7642,11 @@ async function main() {
     featureText.slice(0, 300),
   );
   ok(
-    'white-label card text matches real URL and reset controls, with no upload claims',
-    /white-label/i.test(featureText) &&
-      /favicon and wordmark URLs/i.test(featureText) &&
-      /reset-to-default/i.test(featureText) &&
-      /developer only/i.test(featureText) &&
-      !/asset library|uploads/i.test(featureText),
+    'public features guide hides white-label and developer commands',
+    !/white-label/i.test(featureText) &&
+      !/\/dev\b/i.test(featureText) &&
+      !/\/superadmin-panel\b/i.test(featureText) &&
+      !/developer only/i.test(featureText),
     featureText.slice(-600),
   );
   const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
@@ -7655,6 +7654,9 @@ async function main() {
   ok(
     'wiki guide lists features, QR broadcasts, signs, placeholders, Combat Lock and teleports',
     footerHas(wikiData.footer.text, 'v4') &&
+      !/white-label/i.test(wikiText) &&
+      !/\/dev\b/i.test(wikiText) &&
+      !/\/superadmin-panel\b/i.test(wikiText) &&
       /\/features/.test(wikiText) &&
       /QR broadcast/i.test(wikiText) &&
       /entity and neon signs/i.test(wikiText) &&
@@ -7669,7 +7671,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 7 && panelDefinitions.wiki.revision === 4,
+    panelDefinitions.features.revision === 8 && panelDefinitions.wiki.revision === 4,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -7716,17 +7718,59 @@ async function main() {
     JSON.stringify(commandsMenu),
   );
   const compactFields = commandsReplies[0]?.embeds?.[0]?.data?.fields ?? [];
-  const developerText = compactFields
-    .filter((field) => /^Developer(?: \(\d+\/\d+\))?$/.test(field.name))
-    .map((field) => field.value)
-    .join('\n');
-  const wordCount = (text, word) => (text.match(new RegExp(`\\b${word}\\b`, 'g')) ?? []).length;
+  const compactText = compactFields.map((field) => `${field.name}\n${field.value}`).join('\n');
+  const commandMenuText = JSON.stringify(commandsMenu ?? {});
   ok(
-    '/dev lists repeated subcommands only once',
-    wordCount(developerText, 'list') === 1 &&
-      wordCount(developerText, 'revoke') === 1 &&
-      wordCount(developerText, 'grant') === 1,
-    developerText,
+    'public commands embed hides white-label and all developer commands',
+    !/\/dev\b/.test(compactText) &&
+      !/\/white-label\b/.test(compactText) &&
+      !/\/superadmin-panel\b/.test(compactText) &&
+      !/developer|Official Guild/i.test(compactText) &&
+      !/developer|official commands/i.test(commandMenuText) &&
+      !compactFields.some((field) => /^Developer|^Official/.test(field.name)),
+    compactText.slice(0, 1000),
+  );
+  const restrictedCtx = makeCtx();
+  restrictedCtx.member = commandsMember;
+  restrictedCtx.grants = allTierGrants;
+  restrictedCtx.isComponent = true;
+  restrictedCtx.args = ['filter', ALICE];
+  restrictedCtx.values = ['restricted'];
+  const restrictedReplies = [];
+  restrictedCtx.update = async (payload) => restrictedReplies.push(payload);
+  await registry.components.get('commands').execute(restrictedCtx);
+  const restrictedText = (restrictedReplies[0]?.embeds?.[0]?.data?.fields ?? [])
+    .map((field) => `${field.name}\n${field.value}`)
+    .join('\n');
+  ok(
+    'Restricted command filter keeps developer commands hidden',
+    !/\/dev\b/.test(restrictedText) &&
+      !/\/white-label\b/.test(restrictedText) &&
+      !/\/superadmin-panel\b/.test(restrictedText),
+    restrictedText.slice(0, 800),
+  );
+
+  const colorsReply = [];
+  const colorsCtx = makeCtx();
+  colorsCtx.reply = async (payload) => colorsReply.push(payload);
+  await registry.commands.get('colors').execute(colorsCtx);
+  const colorsEmbed = colorsReply[0]?.embeds?.[0]?.data ?? colorsReply[0]?.embeds?.[0] ?? {};
+  const colorsText = String(colorsEmbed.description ?? '');
+  ok(
+    'colors embed hides white-label and developer commands',
+    !/white-label/i.test(colorsText) && !/\/dev\b/i.test(colorsText),
+    colorsText.slice(0, 500),
+  );
+  const serverNameReply = [];
+  const serverNameCtx = makeCtx();
+  serverNameCtx.reply = async (payload) => serverNameReply.push(payload);
+  await registry.commands.get('server-name').execute(serverNameCtx);
+  const serverNameEmbed = serverNameReply[0]?.embeds?.[0]?.data ?? serverNameReply[0]?.embeds?.[0] ?? {};
+  const serverNameText = String(serverNameEmbed.description ?? '');
+  ok(
+    'server name embed hides developer command mentions',
+    !/developer|white-label|\/dev\b/i.test(serverNameText),
+    serverNameText.slice(0, 500),
   );
 
   const filteredCommands = [];

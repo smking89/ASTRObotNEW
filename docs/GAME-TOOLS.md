@@ -214,7 +214,7 @@ The **Kit Builder** panel sets a kit up without a command string:
 - Colour is a word: `red`, `green`, `lime`, `blue`, `cyan`, `yellow`, `gold`,
   `orange`, `purple`, `pink`, `magenta`, `white`, `black`, `teal`. A hex code
   still works, but nobody has to type one. The same list serves `/dome`,
-  `/team config`, `/white-label` and every other colour field.
+  `/team config` and every other colour field.
 - The size is exact metres: width × depth × height, for example `2.7x3x2.7`.
   The inside of a built room is smaller than its foundation, because the walls
   take space, so a 2.7 m glow fits where a 3 m one cuts through the wall.
@@ -423,7 +423,7 @@ entity of that type on the map, such as all stone nodes.
 ## Colors
 
 - Every colour option uses one shared resolver: `/sign colors:`, `/dome create
-  colors:`, `/booth create color:`, `/team config color:`, `/white-label`,
+  colors:`, `/booth create color:`, `/team config color:`,
   settings with colour fields, templates and custom zones.
 - Type a name or a hex code. Spaces, hyphens and underscores do not matter:
   `Red Orange`, `red-orange`, `redorange`, `LIME GREEN` and `lime_green` all

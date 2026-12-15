@@ -26,7 +26,7 @@ export default {
         buildEmbed({
           title: query ? `Colors matching "${String(ctx.option('search')).trim()}" (${names.length})` : `Colors (${names.length})`,
           description: [
-            'Use a name or a hex code anywhere a colour is asked for: `/sign colors:`, `/dome create colors:`, `/booth create color:`, `/team config color:`, `/white-label`, settings and templates.',
+            'Use a name or a hex code anywhere a colour is asked for: `/sign colors:`, `/dome create colors:`, `/booth create color:`, `/team config color:`, settings and templates.',
             'Spaces, hyphens and underscores do not matter: `Red Orange`, `red-orange` and `lime_green` all work. Any `#RRGGBB` or `RRGGBB` code also works.',
             `Example: \`red orange\` gives ${example.hex} and RCON \`${example.rgb}\`.`,
             '',

@@ -28,7 +28,7 @@ export default {
             title: '🏷️ Server name',
             color: COLORS.brand,
             description:
-              'Give this server a name. The welcome card and developer commands show it, so you can tell your servers apart.\nUse `/server-name name:Astro 3X`. Send a blank name to use the Discord server name again.',
+              'Give this server a name. The welcome card and server messages show it, so you can tell your servers apart.\nUse `/server-name name:Astro 3X`. Send a blank name to use the Discord server name again.',
           }),
         ],
         flags: MessageFlags.Ephemeral,
