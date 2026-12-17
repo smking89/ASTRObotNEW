@@ -1,14 +1,9 @@
-import { MessageFlags } from 'discord.js';
-import { buildEmbed } from '../../ui/embeds.js';
+import { button, customId, row } from '../../ui/components.js';
 import { COLORS } from '../../config/constants.js';
 import { runtime } from '../../core/runtime.js';
 import { createQrBroadcast, qrBroadcastLayout, qrBroadcastSummary } from '../../services/qr-broadcast-service.js';
+import { buildQrPreviewPayload } from '../../services/qr-preview-image.js';
 import { truncate } from '../../utils/format.js';
-
-function previewBlock(layout) {
-  const lines = (layout.compactPreview ?? layout.preview).join('\n').replaceAll('`', "'");
-  return `\`\`\`\n${lines}\n\`\`\``;
-}
 
 /** /qrbroadcast create: save a repeating QR broadcast and show its preview. */
 export default {
@@ -126,24 +121,30 @@ export default {
     });
     const layout = qrBroadcastLayout(broadcast);
 
-    await ctx.reply({
-      embeds: [
-        buildEmbed({
-          title: `QR broadcast "${broadcast.name}" saved`,
-          description: truncate(
-            [
-              qrBroadcastSummary(broadcast),
-              previewBlock(layout),
-              `Next send: <t:${Math.floor(Number(broadcast.next_run_at) / 1000)}:R>`,
-              'Test it now with `/qrbroadcast test`, or open `/qrbroadcast panel`.'
-            ].join('\n'),
-            3900,
+    await ctx.reply(
+      buildQrPreviewPayload({
+        url: broadcast.url,
+        layout,
+        title: `QR broadcast "${broadcast.name}" saved`,
+        description: truncate(
+          [
+            qrBroadcastSummary(broadcast),
+            `Next send: <t:${Math.floor(Number(broadcast.next_run_at) / 1000)}:R>`,
+            'Test it now with `/qrbroadcast test`, or open `/qrbroadcast panel`.'
+          ].join('\n'),
+          3900,
+        ),
+        color: COLORS.success,
+        components: [
+          row(
+            button({
+              id: customId('qrbroadcast', 'preview', broadcast.id),
+              label: 'Preview QR',
+              emoji: '👁️',
+            }),
           ),
-          color: COLORS.success,
-          footer: 'AstroBot · QR broadcasts',
-        }),
-      ],
-      flags: MessageFlags.Ephemeral,
-    });
+        ],
+      }),
+    );
   },
 };

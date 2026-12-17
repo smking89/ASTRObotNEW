@@ -2,6 +2,7 @@ import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { resolveColor } from '../config/colour-words.js';
 import {
+  buildQrBroadcastCommand,
   buildQrBroadcastLayout,
   buildQrZoneText,
   clampQrFontSize,
@@ -142,6 +143,7 @@ export function buildQrBroadcastPreset(input = {}) {
     hudMode === 'zone'
       ? null
       : buildQrBroadcastLayout({ url, topText, sideText, bottomText, qrPosition, color, size, bold });
+  if (layout) buildQrBroadcastCommand(layout.lines);
 
   return {
     name,

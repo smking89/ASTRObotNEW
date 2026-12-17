@@ -1,5 +1,3 @@
-import { MessageFlags } from 'discord.js';
-import { buildEmbed } from '../../ui/embeds.js';
 import { COLORS } from '../../config/constants.js';
 import { runtime } from '../../core/runtime.js';
 import {
@@ -8,6 +6,7 @@ import {
   qrBroadcastSummary,
   testQrBroadcast,
 } from '../../services/qr-broadcast-service.js';
+import { buildQrPreviewPayload } from '../../services/qr-preview-image.js';
 import { truncate } from '../../utils/format.js';
 
 /** /qrbroadcast test: send one preset immediately to check the game look. */
@@ -45,25 +44,20 @@ export default {
       connection,
       id: saved.id,
     });
-    const preview = result.layout.preview.join('\n').replaceAll('`', "'");
-
-    await ctx.reply({
-      embeds: [
-        buildEmbed({
-          title: `QR broadcast "${result.broadcast.name}" test sent`,
-          description: truncate(
-            [
-              qrBroadcastSummary(result.broadcast),
-              `\`\`\`\n${preview}\n\`\`\``,
-              `Console: \`${String(result.reply ?? '').slice(0, 160) || 'no reply'}\``,
-            ].join('\n'),
-            3900,
-          ),
-          color: COLORS.success,
-          footer: 'AstroBot · QR broadcasts',
-        }),
-      ],
-      flags: MessageFlags.Ephemeral,
-    });
+    await ctx.reply(
+      buildQrPreviewPayload({
+        url: result.broadcast.url,
+        layout: result.layout,
+        title: `QR broadcast "${result.broadcast.name}" test sent`,
+        description: truncate(
+          [
+            qrBroadcastSummary(result.broadcast),
+            `Console: \`${String(result.reply ?? '').slice(0, 160) || 'no reply'}\``,
+          ].join('\n'),
+          3900,
+        ),
+        color: COLORS.success,
+      }),
+    );
   },
 };

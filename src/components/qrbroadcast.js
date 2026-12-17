@@ -1,11 +1,16 @@
 import { TextInputStyle } from 'discord.js';
+import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { customId, modal } from '../ui/components.js';
+import { truncate } from '../utils/format.js';
+import { buildQrPreviewPayload } from '../services/qr-preview-image.js';
 import {
   createQrBroadcast,
   deleteQrBroadcast,
   getQrBroadcast,
+  qrBroadcastLayout,
+  qrBroadcastSummary,
   testQrBroadcast,
   toggleQrBroadcast,
 } from '../services/qr-broadcast-service.js';
@@ -26,6 +31,21 @@ export default {
 
     if (action === 'select') {
       return ctx.panel('qrbroadcast', { selected: ctx.values?.[0] });
+    }
+
+    if (action === 'preview') {
+      const saved = selectedPreset(ctx, id);
+      const layout = qrBroadcastLayout(saved);
+      return ctx.reply(
+        buildQrPreviewPayload({
+          url: saved.url,
+          layout,
+          title: `QR preview · ${truncate(saved.name, 80)}`,
+          description: truncate(qrBroadcastSummary(saved), 3900),
+          color: COLORS.brand,
+          footer: 'AstroBot · QR broadcasts · preview only',
+        }),
+      );
     }
 
     if (action === 'new') {

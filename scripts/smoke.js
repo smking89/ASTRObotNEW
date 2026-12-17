@@ -243,7 +243,7 @@ import {
   buildQrLines,
   buildQrBroadcastLayout,
   clampQrFontSize,
-  matrixToMarkupRows,
+  matrixToBlockRows,
   qrTextMarkup,
 } from '../src/services/qr-code.js';
 import {
@@ -259,6 +259,7 @@ import {
   testQrBroadcast,
   toggleQrBroadcast,
 } from '../src/services/qr-broadcast-service.js';
+import { renderQrPreview } from '../src/services/qr-preview-image.js';
 import { scanGuildLayout } from '../src/services/repair-service.js';
 import {
   announceServerOnline,
@@ -592,6 +593,31 @@ function makeCtx() {
     async modal() {},
     async defer() {},
     async deferUpdate() {},
+  };
+}
+
+async function pngPixels(buffer) {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const image = await loadImage(buffer);
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const data = context.getImageData(0, 0, image.width, image.height).data;
+  return {
+    width: image.width,
+    height: image.height,
+    data,
+    pixel(x, y) {
+      const i = (Math.floor(y) * image.width + Math.floor(x)) * 4;
+      return [data[i], data[i + 1], data[i + 2], data[i + 3]];
+    },
+    countColor(r, g, b) {
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] === r && data[i + 1] === g && data[i + 2] === b) count += 1;
+      }
+      return count;
+    },
   };
 }
 
@@ -9233,30 +9259,34 @@ async function main() {
   {
     const command = buildQrBroadcastCommand(qr.lines);
     ok(
-      'qr code uses mark cells in a quoted serverbroadcastmessage',
+      'qr code uses compact block rows in a quoted serverbroadcastmessage under 4000 chars',
       qr.modules === 25 &&
         qr.width === 27 &&
-        qr.rows === 27 &&
-        qr.plain.every((line) => line.length === 54) &&
-        qr.plain.some((line) => line.includes('██')) &&
-        qr.lines.some((line) => line.includes('<mark=#000000>')) &&
-        qr.lines.some((line) => /<mark=#FFFFFF> +<\/mark>/.test(line)) &&
+        qr.rows === 14 &&
+        qr.plain.every((line) => line.length === 27) &&
+        qr.plain.some((line) => /[█▀▄]/.test(line)) &&
         qr.lines.some((line) => line.includes('<color=#FFD700><b>JOIN</b></color>')) &&
         command.startsWith('serverbroadcastmessage "') &&
         command.endsWith('"') &&
         !command.includes('global.say') &&
-        !command.includes('<line-height') &&
+        !command.includes('<mark=') &&
+        command.includes('<line-height=55%><size=16><mspace=0.5em>') &&
         command.includes(String.fromCharCode(10)) &&
-        (command.match(/<size=16><mspace=0.5em>/g) ?? []).length === qr.rows,
-      command.slice(0, 160),
+        command.length < 4000,
+      `length=${command.length} ${command.slice(0, 120)}`,
     );
   }
 
   ok(
-    'qr modules share mark tags by colour and keep equal cell width',
-    matrixToMarkupRows([[true, false, false, true]])[0] ===
-      '<mark=#000000>██</mark><mark=#FFFFFF>  </mark><mark=#000000>██</mark>',
-    matrixToMarkupRows([[true, false, false, true]])[0],
+    'qr block rows pair two module rows with half blocks and spaces',
+    matrixToBlockRows([
+      [true, false, false, true],
+      [true, false, true, false],
+    ])[0] === ' █▀▄',
+    matrixToBlockRows([
+      [true, false, false, true],
+      [true, false, true, false],
+    ])[0],
   );
 
   ok(
@@ -9283,7 +9313,7 @@ async function main() {
         wrapped.promos.join('|') === 'Join The Discord|for Free VIP Kit' &&
         wrapped.lines.some((line) => line.includes('Join The Discord')) &&
         wrapped.lines.some((line) => line.includes('for Free VIP Kit')) &&
-        wrapped.plain.every((line) => line.length === wrapped.width * 2) &&
+        wrapped.plain.every((line) => line.length === wrapped.width) &&
         tooMany.includes('needs 5 lines') &&
         longWord.includes('longer than 32 characters')
       );
@@ -9337,9 +9367,10 @@ async function main() {
         layout.preview[0].trimEnd() === 'FREE VIP+' &&
         layout.preview.at(-1).trimEnd() === 'Join now' &&
         layout.lines.some((line) => line.includes('<color=#00FFFF><size=150%><b>CODE FREE</b></size></color>')) &&
-        layout.lines.some((line) => line.startsWith('<size=16><mspace=0.5em>')) &&
+        layout.lines.some((line) => line.startsWith('<line-height=55%><size=16>')) &&
+        layout.lines.some((line) => line.includes('<mspace=0.5em>')) &&
         new Set(layout.preview.map((line) => [...line].length)).size === 1 &&
-        layout.qrRows.every((row) => row.length === layout.width * 2) &&
+        layout.qrRows.every((row) => row.length === layout.width) &&
         !layout.qrRows.some((row) => /CODE|FREE/.test(row)) &&
         topAligned.preview[0].trimEnd() === topAligned.qrRows[0].trimEnd() &&
         topAligned.preview[1].trimEnd().includes('SIDE') &&
@@ -9425,13 +9456,14 @@ async function main() {
     };
     const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
     if (
-      !commands[0]?.startsWith('serverbroadcastmessage "<size=16><mspace=0.5em>') ||
+      !commands[0]?.startsWith('serverbroadcastmessage "<line-height=55%><size=16>') ||
       !commands[0].includes(String.fromCharCode(10)) ||
-      !commands[0].includes('<mark=#000000>██</mark>') ||
-      !/<mark=#FFFFFF> +<\/mark>/.test(commands[0]) ||
+      !/[█▀▄]/.test(commands[0]) ||
+      commands[0].includes('<mark=') ||
       commands[0].includes('global.say') ||
       !commands[0].includes('<color=#FF0000><size=80%><b>FREE VIP+</b></size></color>') ||
       !commands[0].endsWith('"') ||
+      commands[0].length >= 4000 ||
       !tested.reply.includes('Command executed')
     ) {
       throw new Error(`test command is wrong: ${commands[0]}`);
@@ -9457,6 +9489,360 @@ async function main() {
     }
     if (!gone) throw new Error('preset was not deleted');
     return true;
+  });
+
+  await okAsync('qr broadcast limit is enforced at save and on the command', async () => {
+    const guildId = `${GUILD}qrlim`;
+    ensureGuild({ id: guildId, name: 'QR Limit Smoke' });
+    const prefix = 'https://koba.games/';
+    const longUrl = `${prefix}${'a'.repeat(300 - prefix.length)}`;
+    const lines = Array.from({ length: 4 }, () => 'W'.repeat(40)).join('|');
+    let saveError = null;
+    try {
+      await createQrBroadcast({
+        guildId,
+        input: { name: 'Too Big', url: longUrl, top_text: lines, side_text: lines, bottom_text: lines },
+        now: 1_000_000,
+      });
+    } catch (error) {
+      saveError = error;
+    }
+    if (!(saveError instanceof ValidationError) || !/under 4000 characters/.test(saveError.message)) {
+      throw new Error(`long QR preset was not refused: ${saveError?.message ?? 'accepted'}`);
+    }
+    let commandError = null;
+    try {
+      buildQrBroadcastCommand(['x'.repeat(5000)]);
+    } catch (error) {
+      commandError = error;
+    }
+    if (!(commandError instanceof ValidationError) || !/under 4000 characters/.test(commandError.message)) {
+      throw new Error('oversized broadcast command was not refused');
+    }
+    let saved = null;
+    try {
+      saved = getQrBroadcastByName(guildId, 'Too Big');
+    } catch {
+      saved = null;
+    }
+    if (saved) throw new Error('refused long preset was saved');
+
+    const commandPrefix = 'serverbroadcastmessage "';
+    const fill = 3999 - commandPrefix.length - 1;
+    if (buildQrBroadcastCommand(['x'.repeat(fill)]).length !== 3999) {
+      throw new Error('3,999-character broadcast command was refused');
+    }
+    let boundaryError = null;
+    try {
+      buildQrBroadcastCommand(['x'.repeat(fill + 1)]);
+    } catch (error) {
+      boundaryError = error;
+    }
+    if (!(boundaryError instanceof ValidationError) || !/under 4000 characters/.test(boundaryError.message)) {
+      throw new Error('4,000-character broadcast command was not refused');
+    }
+
+    const small = await createQrBroadcast({
+      guildId,
+      input: { name: 'Saved Too Big', url: 'https://koba.games/link' },
+      now: 1_000_000,
+    });
+    getDb()
+      .prepare('UPDATE qr_broadcasts SET url = ?, top_text = ?, side_text = ?, bottom_text = ? WHERE guild_id = ? AND id = ?')
+      .run(longUrl, lines, lines, lines, guildId, small.id);
+    const sentCommands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        sentCommands.push(command);
+        return 'Command executed';
+      },
+    };
+    let sendError = null;
+    try {
+      await testQrBroadcast({ guildId, connection: fake, id: small.id });
+    } catch (error) {
+      sendError = error;
+    }
+    if (!(sendError instanceof ValidationError) || !/under 4000 characters/.test(sendError.message)) {
+      throw new Error(`oversized saved preset was not refused on send: ${sendError?.message ?? 'sent'}`);
+    }
+    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, small.id);
+    const swept = await sweepQrBroadcasts({
+      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
+      now: 4_000_000,
+    });
+    const afterSweep = getQrBroadcast(guildId, small.id);
+    deleteQrBroadcast({ guildId, id: small.id });
+    if (sentCommands.length !== 0 || swept !== 0 || !String(afterSweep.last_reply).startsWith('failed:')) {
+      throw new Error(`oversized saved preset was not refused by the sweep: sent=${sentCommands.length} swept=${swept} reply=${afterSweep.last_reply}`);
+    }
+    return true;
+  });
+
+  await okAsync('qrbroadcast create reply has a working Preview QR button', async () => {
+    const guildId = `${GUILD}qrcb`;
+    ensureGuild({ id: guildId, name: 'QR Create Smoke' });
+    const sub = registry.commands.get('qrbroadcast').subcommands.get('create');
+    const ctx = makeCtx();
+    ctx.guildId = guildId;
+    const options = { name: 'Created VIP', url: 'https://koba.games/link', side_text: 'SCAN TO CONNECT' };
+    ctx.option = (name) => options[name] ?? null;
+    ctx.defer = async () => {};
+    let payload = null;
+    ctx.reply = async (value) => {
+      payload = value;
+    };
+    await sub.execute(ctx);
+    const saved = getQrBroadcastByName(guildId, 'Created VIP');
+    const embed = payload?.embeds?.[0];
+    const title = embed?.data?.title ?? embed?.toJSON?.().title ?? '';
+    const description = embed?.data?.description ?? embed?.toJSON?.().description ?? '';
+    const image = embed?.data?.image?.url ?? embed?.toJSON?.().image?.url ?? '';
+    const buttons = (payload?.components ?? [])
+      .flatMap((component) => {
+        const row = component.toJSON?.() ?? component;
+        return row.components ?? [];
+      })
+      .map((component) => component.custom_id ?? component.data?.custom_id ?? '');
+    const file = payload?.files?.[0];
+    const png = file?.attachment;
+    const previewId = customId('qrbroadcast', 'preview', saved.id);
+
+    const previewCtx = makeCtx();
+    previewCtx.guildId = guildId;
+    previewCtx.args = ['preview', String(saved.id)];
+    let previewPayload = null;
+    previewCtx.reply = async (value) => {
+      previewPayload = value;
+    };
+    await registry.components.get('qrbroadcast').execute(previewCtx);
+    deleteQrBroadcast({ guildId, id: saved.id });
+
+    if (
+      !title.includes('Created VIP') ||
+      !description.includes('Top-right SERVER BROADCAST') ||
+      image !== 'attachment://qr-preview.png' ||
+      !buttons.includes(previewId)
+    ) {
+      throw new Error(`create reply or Preview QR button is wrong: title=${title} buttons=${buttons.join(',')}`);
+    }
+    if (!file || file.name !== 'qr-preview.png' || !Buffer.isBuffer(png) || png.subarray(1, 4).toString() !== 'PNG') {
+      throw new Error('create reply has no PNG preview');
+    }
+    if (previewPayload?.embeds?.[0]?.data?.image?.url !== 'attachment://qr-preview.png') {
+      throw new Error('Preview QR button did not render the PNG preview');
+    }
+    return true;
+  });
+
+  await okAsync('qr broadcast preview button renders a HUD-style PNG', async () => {
+    const guildId = `${GUILD}qrp`;
+    ensureGuild({ id: guildId, name: 'QR Preview Smoke' });
+    const created = await createQrBroadcast({
+      guildId,
+      input: { name: 'Preview VIP', url: 'https://koba.games/link', side_text: 'SCAN TO CONNECT' },
+      now: 1_000_000,
+    });
+    const ctx = makeCtx();
+    ctx.guildId = guildId;
+    ctx.args = ['preview', String(created.id)];
+    let payload = null;
+    ctx.reply = async (value) => {
+      payload = value;
+    };
+    await registry.components.get('qrbroadcast').execute(ctx);
+    const embed = payload?.embeds?.[0];
+    const title = embed?.data?.title ?? embed?.toJSON?.().title ?? '';
+    const description = embed?.data?.description ?? embed?.toJSON?.().description ?? '';
+    const image = embed?.data?.image?.url ?? embed?.toJSON?.().image?.url ?? '';
+    const file = payload?.files?.[0];
+    const png = file?.attachment;
+    const layout = qrBroadcastLayout(created);
+    const frames = layout.framed;
+    let darkModule = null;
+    for (let r = 0; r < frames.length && !darkModule; r += 1) {
+      for (let c = 0; c < frames[r].length; c += 1) {
+        if (frames[r][c]) {
+          darkModule = { r, c };
+          break;
+        }
+      }
+    }
+    const panelCtx = makeCtx();
+    panelCtx.guildId = guildId;
+    const panel = await registry.panels.get('qrbroadcast').render({
+      ctx: panelCtx,
+      params: { selected: String(created.id) },
+    });
+    const panelButtons = (panel.components ?? [])
+      .flatMap((component) => {
+        const row = component.toJSON?.() ?? component;
+        return row.components ?? [];
+      })
+      .map((component) => component.custom_id ?? component.data?.custom_id ?? '');
+    deleteQrBroadcast({ guildId, id: created.id });
+    if (
+      !title.includes('QR preview') ||
+      !description.includes('Top-right SERVER BROADCAST') ||
+      description.includes('```') ||
+      image !== 'attachment://qr-preview.png'
+    ) {
+      throw new Error(`preview reply is wrong: title=${title} image=${image} description=${description}`);
+    }
+    if (
+      !file ||
+      file.name !== 'qr-preview.png' ||
+      !Buffer.isBuffer(png) ||
+      png.length < 1000 ||
+      png.subarray(1, 4).toString() !== 'PNG'
+    ) {
+      throw new Error('preview reply has no PNG image');
+    }
+    const decoded = await pngPixels(png);
+    const qrPx = frames.length * 8;
+    const quiet = decoded.pixel(24 + 4, 24 + 4);
+    if (decoded.height !== qrPx + 48 || decoded.width <= qrPx + 48) {
+      throw new Error(`preview PNG size is wrong: ${decoded.width}x${decoded.height}`);
+    }
+    if (quiet[0] !== 245 || quiet[1] !== 247 || quiet[2] !== 250) {
+      throw new Error(`preview QR quiet zone is wrong: ${quiet.join(',')}`);
+    }
+    if (!darkModule) throw new Error('preview QR has no dark modules');
+    const dark = decoded.pixel(24 + darkModule.c * 8 + 4, 24 + darkModule.r * 8 + 4);
+    if (dark[0] !== 11 || dark[1] !== 16 || dark[2] !== 21) {
+      throw new Error(`preview QR module is wrong: ${dark.join(',')}`);
+    }
+    if (decoded.countColor(255, 215, 0) < 20) {
+      throw new Error('preview PNG has no gold promo text');
+    }
+    if (!panelButtons.includes(customId('qrbroadcast', 'preview', created.id))) {
+      throw new Error('QR panel has no Preview button');
+    }
+    return true;
+  });
+
+  await okAsync('qr broadcast test reply and zone preview render PNG images', async () => {
+    const guildId = `${GUILD}qrzp`;
+    ensureGuild({ id: guildId, name: 'QR Zone Preview Smoke' });
+    const created = await createQrBroadcast({
+      guildId,
+      input: { name: 'PNG Test', url: 'https://koba.games/link', side_text: 'SCAN TO CONNECT' },
+      now: 1_000_000,
+    });
+    const previous = runtime.rconManager;
+    runtime.rconManager = {
+      connectionFor: (id) =>
+        id === guildId
+          ? { connected: true, request: async () => 'Command executed' }
+          : null,
+    };
+    let testPayload = null;
+    try {
+      const sub = registry.commands.get('qrbroadcast').subcommands.get('test');
+      const ctx = makeCtx();
+      ctx.guildId = guildId;
+      ctx.option = (name) => (name === 'name' ? 'PNG Test' : null);
+      ctx.defer = async () => {};
+      ctx.reply = async (value) => {
+        testPayload = value;
+      };
+      await sub.execute(ctx);
+    } finally {
+      runtime.rconManager = previous;
+    }
+    const embed = testPayload?.embeds?.[0];
+    const image = embed?.data?.image?.url ?? embed?.toJSON?.().image?.url ?? '';
+    const file = testPayload?.files?.[0];
+    const png = file?.attachment;
+    deleteQrBroadcast({ guildId, id: created.id });
+    if (
+      image !== 'attachment://qr-preview.png' ||
+      !file ||
+      file.name !== 'qr-preview.png' ||
+      !Buffer.isBuffer(png) ||
+      png.subarray(1, 4).toString() !== 'PNG'
+    ) {
+      throw new Error('qrbroadcast test reply has no PNG preview');
+    }
+    const decoded = await pngPixels(png);
+    if (decoded.width < 200 || decoded.height <= 0) {
+      throw new Error(`qrbroadcast test preview has wrong size: ${decoded.width}x${decoded.height}`);
+    }
+
+    const zoneLayout = qrBroadcastLayout({
+      hud_mode: 'zone',
+      zone_name: 'probe',
+      url: 'https://koba.games/link',
+      top_text: 'TARGETS',
+      side_text: 'YOUR MAP',
+    });
+    const zonePng = renderQrPreview({ url: 'https://koba.games/link', layout: zoneLayout });
+    const zone = await pngPixels(zonePng);
+    if (zone.width < 240 || zone.height < 80 || zone.countColor(255, 215, 0) < 20) {
+      throw new Error(`zone preview PNG is blank or wrong: ${zone.width}x${zone.height}`);
+    }
+    return true;
+  });
+
+  await okAsync('qr command path sends one compact serverbroadcastmessage', async () => {
+    const previous = runtime.rconManager;
+    const commands = [];
+    runtime.rconManager = {
+      connectionFor: (guildId) =>
+        guildId === GUILD
+          ? {
+              connected: true,
+              request: async (command) => {
+                commands.push(command);
+                return 'Command executed';
+              },
+            }
+          : null,
+    };
+    try {
+      const ctx = makeCtx();
+      const options = { url: 'https://koba.games/link', promo: 'KOBA QR TEST', version: 2, send: true };
+      ctx.option = (name) => options[name] ?? null;
+      ctx.defer = async () => {};
+      let replyPayload = null;
+      ctx.reply = async (payload) => {
+        replyPayload = payload;
+      };
+      await registry.commands.get('qr').execute(ctx);
+      const command = commands[0] ?? '';
+      const embed = replyPayload?.embeds?.[0];
+      const description = embed?.data?.description ?? embed?.toJSON?.().description ?? '';
+      const image = embed?.data?.image?.url ?? embed?.toJSON?.().image?.url ?? '';
+      const file = replyPayload?.files?.[0];
+      const png = file?.attachment;
+      if (!command.startsWith('serverbroadcastmessage "<line-height=55%><size=16><mspace=0.5em>')) {
+        throw new Error(`qr command did not use the compact broadcast: ${command.slice(0, 120)}`);
+      }
+      if (
+        !command.endsWith('"') ||
+        command.includes('global.say') ||
+        command.includes('<mark=') ||
+        !command.includes(String.fromCharCode(10)) ||
+        command.length >= 4000
+      ) {
+        throw new Error(`qr command payload is wrong: length=${command.length}`);
+      }
+      if (
+        !description.includes('Sent to server broadcast') ||
+        description.includes('```') ||
+        image !== 'attachment://qr-preview.png' ||
+        !file ||
+        file.name !== 'qr-preview.png' ||
+        !Buffer.isBuffer(png) ||
+        png.subarray(1, 4).toString() !== 'PNG'
+      ) {
+        throw new Error(`qr command reply is wrong: ${description}`);
+      }
+      return true;
+    } finally {
+      runtime.rconManager = previous;
+    }
   });
 
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });

@@ -79,6 +79,12 @@ export default {
           style: ButtonStyle.Success,
         }),
         button({
+          id: customId('qrbroadcast', 'preview', targetId),
+          label: 'Preview',
+          emoji: '👁️',
+          disabled: !selected,
+        }),
+        button({
           id: customId('qrbroadcast', 'test', targetId),
           label: 'Test now',
           emoji: '📨',

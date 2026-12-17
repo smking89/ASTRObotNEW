@@ -119,10 +119,13 @@ The **Kit Manager** panel (`/kit-panel`) sets a kit up without a command string:
 `/qr url:<link> [promo:<words>] [version:1|2] [send:true]`
 
 - The link becomes a QR code with a one-module light quiet zone, inside
-  `<size=16><mspace=0.5em>`.
-- Dark modules are `<mark=#000000>██</mark>`; light modules are
-  `<mark=#FFFFFF> </mark>`, matching the tested command. Neighbouring modules
-  of the same colour share one mark tag to keep the command shorter.
+  `<line-height=55%><size=16><mspace=0.5em>`.
+- Two module rows become one text row. Light modules are visible blocks
+  (`█`, `▀`, `▄`); dark modules are spaces. This keeps the whole command well
+  under the 4,000-character broadcast limit.
+- The bot checks the full command length. If it reaches 4,000 characters, the
+  bot refuses the preset or send and says how many characters it needs.
+  Shorten the link or the words.
 - Rows use real newline bytes. The whole QR block goes out as one quoted
   `serverbroadcastmessage "..."` command, never `global.say`.
 - Error correction is L. Version 1 is 21×21 and version 2 is 25×25. A longer
@@ -130,24 +133,26 @@ The **Kit Manager** panel (`/kit-panel`) sets a kit up without a command string:
   a short link such as `https://koba.games/link`.
 - `promo` holds up to 4 lines split by `|`. The first two lines are gold and
   bold, the third is 80% size, and the fourth is 80% size and bold.
-- The Markdown preview uses `[QR]` beside the words. Discord's code block shows
-  the plain block grid for a quick check.
+- The `/qr` reply, the **Preview** buttons and the `/qrbroadcast create` and
+  `/qrbroadcast test` replies attach a PNG image of the HUD block: the QR with
+  its words, colour and size in place. The image cannot wrap on a phone. The QR
+  Broadcast panel shows a short `[QR]` layout sketch.
 
 ## Repeating QR broadcasts
 
 `/qrbroadcast create name:<preset name> url:<link> [qr_position:left|right|top|bottom] [top_text:<words>] [side_text:<words>] [bottom_text:<words>] [color:<name or #RRGGBB>] [size:40-150] [bold:true|false] [interval_minutes:1-1440] [hud_mode:top-right|zone] [zone:<Custom Zone>]`
 
-`/qrbroadcast panel` opens the QR Broadcast panel. It lists each preset by name and has buttons to create, test, pause or resume, and delete. Users never type a row id.
+`/qrbroadcast panel` opens the QR Broadcast panel. It lists each preset by name and has buttons to create, preview, test, pause or resume, and delete. Users never type a row id. `/qrbroadcast create` also adds a **Preview QR** button to its reply.
 
 - `top_text`, `side_text` and `bottom_text` take up to 4 lines split by `|`.
   `color`, `size` and `bold` style these promo lines. The QR grid itself uses
-  the fixed `<size=16><mspace=0.5em>` marks.
+  the fixed compact block rows inside `<line-height=55%><size=16><mspace=0.5em>`.
 - `qr_position` puts the QR left or right of `side_text`, or above or below it.
   Side text starts on the second QR row, so it sits beside the top of the QR.
 - Every line is padded to the same visible width, so the centered server
   broadcast keeps the QR columns straight.
 - `hud_mode:top-right` sends one quoted `serverbroadcastmessage` command with
-  the marked QR rows. `hud_mode:zone` edits an existing Custom Zone
+  the compact QR rows. `hud_mode:zone` edits an existing Custom Zone
   `entermessage` with plain text and the URL last, with no QR, because the
   console cuts zone entry messages at 100 characters. Before saving, the bot
   checks that the zone exists and refuses game monument zones, arena zones and

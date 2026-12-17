@@ -1,9 +1,9 @@
-import { MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { buildEmbed } from '../ui/embeds.js';
+import { SlashCommandBuilder } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { buildQrLines, sendQrBroadcast } from '../services/qr-code.js';
+import { QR_PROMO_GOLD, buildQrLines, sendQrBroadcast } from '../services/qr-code.js';
+import { buildQrPreviewPayload } from '../services/qr-preview-image.js';
 
 /**
  * /qr turns a link into a rich-text block QR code and sends it to the game
@@ -55,24 +55,35 @@ export default {
       note = reply ? `Sent to server broadcast. Console: \`${reply.slice(0, 120)}\`` : 'Sent to server broadcast.';
     }
 
-    await ctx.reply({
-      embeds: [
-        buildEmbed({
-          title: `QR code: ${qr.modules}×${qr.modules} (version ${qr.version})`,
-          description: [
-            `\`\`\`\n${qr.plain.join('\n')}\n\`\`\``,
-            qr.promos.length > 0 ? `Promo lines:\n${qr.promos.map((line) => `• ${line}`).join('\n')}` : null,
-            `${qr.rows} text rows · ${qr.width} modules wide · error correction L · ${url}`,
-            note,
-            'The command uses `serverbroadcastmessage "<size=16><mspace=0.5em>...` with `<mark>` cells.',
-            'A custom zone message holds only 100 characters, so the code goes to server broadcast.',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          color: COLORS.brand,
-        }),
-      ],
-      flags: MessageFlags.Ephemeral,
-    });
+    const layout = {
+      hud_mode: 'top-right',
+      version: qr.version,
+      position: 'left',
+      top: [],
+      side: qr.promos,
+      bottom: [],
+      color: QR_PROMO_GOLD,
+      size: 80,
+      bold: false,
+      framed: qr.framed,
+    };
+    await ctx.reply(
+      buildQrPreviewPayload({
+        url,
+        layout,
+        title: `QR code: ${qr.modules}×${qr.modules} (version ${qr.version})`,
+        description: [
+          qr.promos.length > 0 ? `Promo lines:\n${qr.promos.map((line) => `• ${line}`).join('\n')}` : null,
+          `${qr.rows} text rows · ${qr.width} modules wide · error correction L · ${url}`,
+          note,
+          'The command uses `serverbroadcastmessage` with compact block rows inside `<line-height=55%><size=16><mspace=0.5em>`.',
+          'A custom zone message holds only 100 characters, so the code goes to server broadcast.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        color: COLORS.brand,
+        footer: null,
+      }),
+    );
   },
 };
