@@ -1,5 +1,6 @@
 import { gridRef } from '../../utils/format.js';
 import { chatTriggerKey, matchesAnyChatPhrase, matchesChatPhrase, normalizeChatText } from '../../utils/chat-text.js';
+import { allRceWeapons, resolveWeapon as resolveRceWeapon } from '../game-intelligence/rce-weapons.js';
 
 export { chatTriggerKey, matchesAnyChatPhrase, matchesChatPhrase, normalizeChatText };
 
@@ -33,6 +34,7 @@ const ID_SUFFIX = /^(?<name>.+?)\s*\[(?<externalId>\d{6,20})\]$/;
 
 export function splitPlayer(raw) {
   const cleaned = String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g, '')
     .trim()
     .replace(/^["']|["']$/g, '')
     .replace(/\s+/g, ' ');
@@ -51,93 +53,31 @@ export function extractCoordinates(line) {
 }
 
 /**
- * Item shortnames from the console, with the name a player knows.
- * The death line may carry `rifle.ak`, `rifle.ak.item` or `AssaultRifle`.
+ * Compatibility view derived from the shared RCE catalogue. Do not add
+ * weapon names here; extend `src/data/rce-weapons.json` instead.
  */
-export const WEAPON_NAMES = new Map([
-  ['rifle.ak', 'AK-47'],
-  ['rifle.l96', 'L96'],
-  ['knife.combat', 'Combat Knife'],
-  ['knife.bone', 'Bone Knife'],
-  ['rifle.lr300', 'LR-300'],
-  ['rifle.bolt', 'Bolt Action Rifle'],
-  ['rifle.semiauto', 'Semi-Automatic Rifle'],
-  ['rifle.m39', 'M39 Rifle'],
-  ['rifle.semiauto.item', 'Semi-Automatic Rifle'],
-  ['lmg.m249', 'M249'],
-  ['hmlmg', 'HMLMG'],
-  ['smg.thompson', 'Thompson'],
-  ['smg.mp5', 'MP5'],
-  ['smg.2', 'Custom SMG'],
-  ['smg.ins', 'Vector'],
-  ['shotgun.pump', 'Pump Shotgun'],
-  ['shotgun.waterpipe', 'Waterpipe Shotgun'],
-  ['shotgun.doublebarrel', 'Double Barrel Shotgun'],
-  ['shotgun.spas12', 'SPAS-12'],
-  ['pistol.python', 'Python'],
-  ['pistol.semiauto', 'Semi-Automatic Pistol'],
-  ['pistol.revolver', 'Revolver'],
-  ['pistol.m92', 'M92 Pistol'],
-  ['pistol.eoka', 'Eoka'],
-  ['bow.hunting', 'Hunting Bow'],
-  ['bow.compound', 'Compound Bow'],
-  ['crossbow', 'Crossbow'],
-  ['spear.wooden', 'Wooden Spear'],
-  ['spear.stone', 'Stone Spear'],
-  ['spear.salvaged', 'Salvaged Spear'],
-  ['salvaged.sword', 'Salvaged Sword'],
-  ['salvaged.cleaver', 'Salvaged Cleaver'],
-  ['mace', 'Mace'],
-  ['rock', 'Rock'],
-  ['torch', 'Torch'],
-  ['snowballgun', 'Snowball Gun'],
-  ['grenade.beancan', 'Beancan Grenade'],
-  ['grenade.f1', 'F1 Grenade'],
-  ['explosive.satchel', 'Satchel Charge'],
-  ['explosive.timed', 'Timed Explosive'],
-  ['ammo.rocket.basic', 'Rocket'],
-  ['autoturret', 'Auto Turret'],
-  ['guntrap', 'Shotgun Trap'],
-  ['flameturret', 'Flame Turret'],
-  ['samsite', 'SAM Site'],
-]);
+export const WEAPON_NAMES = new Map(
+  allRceWeapons().map((entry) => [String(entry.shortname).toLowerCase(), entry.display_name]),
+);
 
-/** Reads a shortname such as `rifle.ak` and returns `AK-47`. */
+/** Reads a weapon token and returns its RCE catalogue display name, or null. */
 export function weaponDisplayName(raw) {
-  const value = String(raw ?? '').trim().toLowerCase();
+  const value = String(raw ?? '').trim();
   if (!value) return null;
-  const direct = WEAPON_NAMES.get(value);
-  if (direct) return direct;
-  // Some builds append `.item`, `.world` or a skin suffix.
-  const parts = value.split('.');
-  for (let take = parts.length; take >= 2; take -= 1) {
-    const hit = WEAPON_NAMES.get(parts.slice(0, take).join('.'));
-    if (hit) return hit;
-  }
-  return null;
+  return resolveRceWeapon(value)?.display_name ?? null;
 }
 
 export function prettyWeapon(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return 'Unknown';
-  const known = weaponDisplayName(value);
-  if (known) return known;
+  const resolved = resolveRceWeapon(value);
+  if (resolved?.display_name) return resolved.display_name;
   const cleaned = value
-    .replace(/^.*\./, '')
+    .replace(/\.(?:item|entity|world)$/i, '')
+    .replace(/[._]+/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replaceAll('_', ' ')
     .trim();
-  const aliases = {
-    'Assault Rifle': 'Assault Rifle',
-    AssaultRifle: 'Assault Rifle',
-    BoltActionRifle: 'Bolt Action Rifle',
-    SemiAutomaticRifle: 'Semi-Automatic Rifle',
-    HuntingBow: 'Hunting Bow',
-    Crossbow: 'Crossbow',
-    Rock: 'Rock',
-    SalvagedSword: 'Salvaged Sword',
-  };
-  return aliases[cleaned] ?? cleaned;
+  return cleaned || 'Unknown';
 }
 
 export function isNpc(name) {
@@ -196,23 +136,28 @@ const KILL_PATTERNS = [
   // victim-first (Rust dedicated)
   {
     regex:
-      /^(?<victim>.+?)\s+was killed by\s+(?<killer>.+?)(?:\s+using\s+(?<weapon>[^()\[]+?))?(?:\s+at\s+\(?-?\d.*)?$/i,
+      /^(?<victim>.+?)\s+was killed by\s+(?<killer>.+?)(?:\s+using\s+(?<weapon>[^()\[\s][^()\[]*?))?(?:\s+from\s+(?<distance>\d+(?:\.\d+)?)\s*m)?(?:\s+at\s+\(?-?\d.*)?$/i,
     build: (groups, line) => ({
       kind: 'kill',
       victim: splitPlayer(groups.victim),
       killer: splitPlayer(groups.killer),
       weapon: prettyWeapon(groups.weapon),
+      weapon_raw: groups.weapon?.trim() || null,
+      distance: groups.distance == null ? null : Number(groups.distance),
       coordinates: extractCoordinates(line),
     }),
   },
   // killer-first (console builds / plugins)
   {
-    regex: /^(?<killer>.+?)\s+killed\s+(?<victim>.+?)(?:\s+with\s+(?<weapon>[^()\[]+?))?(?:\s+at\s+\(?-?\d.*)?$/i,
+    regex:
+      /^(?<killer>.+?)\s+killed\s+(?<victim>.+?)(?:\s+with\s+(?<weapon>[^()\[]+?))?(?:\s+from\s+(?<distance>\d+(?:\.\d+)?)\s*m)?(?:\s+at\s+\(?-?\d.*)?$/i,
     build: (groups, line) => ({
       kind: 'kill',
       victim: splitPlayer(groups.victim),
       killer: splitPlayer(groups.killer),
       weapon: prettyWeapon(groups.weapon),
+      weapon_raw: groups.weapon?.trim() || null,
+      distance: groups.distance == null ? null : Number(groups.distance),
       coordinates: extractCoordinates(line),
     }),
   },
@@ -241,6 +186,7 @@ const LEAVE_PATTERNS = [
 ];
 
 const CHAT_PATTERNS = [
+  /^\[CHAT LOCAL\]\s*(?<name>[^:]+?)\s*:\s*(?<message>.+)$/i,
   /^\[CHAT\]\s*(?<name>[^:]+):\s*(?<message>.+)$/i,
   /^CHAT:\s*(?<name>[^:]+):\s*(?<message>.+)$/i,
   /^(?<name>[A-Za-z0-9_ .\-[\]]{2,32}):\s*(?<message>.+)$/,
@@ -266,8 +212,15 @@ const NOTE_PATTERNS = [
 const ADMIN_PATTERN = /^(?:ADMIN|OWNER|MOD)\b|\b(?:banned|kicked|muted|teleported|granted|spawned)\b/i;
 
 export function parseLine(rawLine, context = {}) {
-  const line = String(rawLine ?? '').replaceAll(/\u0000/g, '').trim();
-  if (!line) return null;
+  const originalLine = String(rawLine ?? '').replaceAll(/\u0000/g, '').trim();
+  if (!originalLine) return null;
+  let line = originalLine;
+  let tagFormat = null;
+  const tagged = /^\[(?:Combat|Kill)\]\s+(.+)$/i.exec(originalLine);
+  if (tagged) {
+    line = tagged[1].trim();
+    tagFormat = 'combat_tag';
+  }
 
   for (const pattern of KILL_PATTERNS) {
     const match = pattern.regex.exec(line);
@@ -295,11 +248,13 @@ export function parseLine(rawLine, context = {}) {
       event.suicide = event.kind === 'suicide';
       event.serverId = context.serverId ?? null;
       event.guildId = context.guildId ?? null;
-      event.raw = line;
+      event.raw = tagFormat ? originalLine : line;
+      if (tagFormat) event.format = tagFormat;
       event.at = Date.now();
       return event;
     }
   }
+  if (tagFormat) return null;
 
   const damage = DAMAGE_PATTERN.exec(line);
   if (damage?.groups) {
@@ -411,8 +366,8 @@ export function parseLine(rawLine, context = {}) {
  */
 export function parseChatFrame(frame, context = {}) {
   const raw = frame?.raw ?? {};
-  let text = String(frame?.message ?? '');
-  let name = String(frame?.username ?? raw.Username ?? raw.Name ?? '').trim();
+  let text = String(frame?.message ?? '').replaceAll('\u0000', '');
+  let name = String(frame?.username ?? raw.Username ?? raw.Name ?? '').replaceAll('\u0000', '').trim();
   let steamId = String(raw.SteamId ?? raw.SteamID ?? '').trim() || null;
 
   if (text.trim().startsWith('{')) {
@@ -620,37 +575,34 @@ export function parseQuickChatTrigger(message, { joinPhrases = [], leavePhrases 
   return null;
 }
 
-const WEAPON_TIER_ALIASES = Object.freeze({
-  'rifle.ak': ['ak47', 'ak 47', 'assault rifle', 'assaultrifle'],
-  'rifle.l96': ['l96', 'l96 rifle', 'l96rifle'],
-  'smg.thompson': ['thompson', 'custom smg'],
-  'smg.mp5': ['mp5'],
-  'pistol.revolver': ['revolver'],
-  'bow.hunting': ['hunting bow', 'bow', 'huntingbow'],
-  'rock': ['rock'],
-  'knife.combat': ['combat knife', 'knife', 'combatknife'],
-});
-
-/** True when a parsed kill weapon belongs to a configured ladder tier. */
+/**
+ * True when a parsed kill weapon belongs to a configured ladder tier.
+ * Uses the shared RCE catalogue so shortnames, item IDs, display names and
+ * aliases all compare through one resolver.
+ */
 export function weaponMatchesTier(weapon, tierShortname) {
   const incoming = String(weapon ?? '').trim();
   // RCE often omits the weapon; parseLine() stores the sentinel "Unknown".
   if (!incoming || /^(?:unknown|none|n\/?a)$/i.test(incoming)) return true;
   const tier = String(tierShortname ?? '').trim();
   if (!tier) return false;
+
+  const incomingResolved = resolveRceWeapon(incoming);
+  const tierResolved = resolveRceWeapon(tier);
+  if (incomingResolved?.shortname && tierResolved?.shortname) {
+    const incomingShort = incomingResolved.shortname.toLowerCase();
+    const tierShort = tierResolved.shortname.toLowerCase();
+    return incomingShort === tierShort || incomingShort.startsWith(`${tierShort}.`);
+  }
+
   const canon = (value) =>
     String(value ?? '')
       .toLowerCase()
-      .replace(/\.item$/i, '')
+      .replace(/\.(?:item|entity|world)$/i, '')
       .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
       .trim();
   const seen = new Set([canon(incoming), canon(prettyWeapon(incoming)), canon(incoming.replace(/^.*\./, ''))]);
-  const candidates = [
-    tier,
-    tier.replace(/^.*\./, ''),
-    weaponDisplayName(tier),
-    prettyWeapon(tier),
-    ...(WEAPON_TIER_ALIASES[tier] ?? []),
-  ];
+  const candidates = [tier, tier.replace(/^.*\./, ''), weaponDisplayName(tier), prettyWeapon(tier)];
   return candidates.filter(Boolean).some((candidate) => seen.has(canon(candidate)));
 }

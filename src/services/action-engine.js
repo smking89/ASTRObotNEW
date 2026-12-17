@@ -134,7 +134,7 @@ function accessAllowed(value, member, settings) {
   return true;
 }
 
-export function sendGameSay(connection, message, { global = true } = {}) {
+export function sendGameSay(connection, message, { global = true, sleep = null } = {}) {
   if (!connection || typeof connection.request !== 'function') return Promise.resolve(false);
   const safe = String(message ?? '')
     .replace(/\*\*/g, '')
@@ -146,12 +146,25 @@ export function sendGameSay(connection, message, { global = true } = {}) {
     .slice(0, 220);
   if (!safe) return Promise.resolve(false);
   const command = `${global ? 'global.say' : 'say'} ${safe}`;
-  return Promise.resolve(connection.request(command, 5000))
-    .then(() => true)
-    .catch((error) => {
-      log.warn(`Game say failed: ${error.message}`);
-      return false;
-    });
+  const send = async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const reply = String((await connection.request(command, 5000)) ?? '');
+        // Rust Console allows one public chat message every 3 seconds and
+        // rejects extras with this reply instead of throwing.
+        const wait = /please wait:?\s*(\d+)\s+second/i.exec(reply);
+        if (!wait) return true;
+        if (attempt === 1) return false;
+        const waitMs = Math.max(1000, Number(wait[1]) * 1000 + 150);
+        await (typeof sleep === 'function' ? sleep(waitMs) : new Promise((resolve) => setTimeout(resolve, waitMs)));
+      } catch (error) {
+        log.warn(`Game say failed: ${error.message}`);
+        return false;
+      }
+    }
+    return false;
+  };
+  return send();
 }
 
 function teleportAccessMessage(value) {
@@ -441,7 +454,9 @@ export async function claimKitFromChatUnified({ guildId, gamertag, message, conn
     return { claimed: false, reason: 'refused' };
   }
 
-  if (result.claimMessage) legacySay(result.claimMessage);
+  if (result.claimMessage && result.delivery?.delivered === true && result.delivery?.confirmed !== false) {
+    legacySay(result.claimMessage);
+  }
   return { claimed: true, result: result.delivery };
 }
 

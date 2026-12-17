@@ -5,6 +5,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { truncate } from '../utils/format.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 import {
   CONTAINER_CAPS,
   CONTAINER_ICONS,
@@ -59,6 +60,7 @@ export default {
   id: 'kit-builder',
   ephemeral: true,
   async render({ ctx, params = {} }) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Kit Card Studio.');
     const draft = loadKitDraft(ctx.guildId, ctx.userId);
     const { state, ui, theme } = draft;
     const counts = containerCounts(state.items);

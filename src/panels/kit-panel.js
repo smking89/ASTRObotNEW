@@ -6,6 +6,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, roleSelect, row, stringSelect } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
 import { serverKitNames } from '../services/kit-service.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 
 const findKit = (kits, name) =>
   kits.find((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase()) ?? null;
@@ -41,6 +42,7 @@ export function kitTriggerOptions(kit) {
 export default {
   id: 'kit-panel',
   async render({ ctx, params }) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Kit Card Studio.');
     const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
 
     if (params.pick) {

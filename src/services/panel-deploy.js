@@ -60,7 +60,7 @@ export function featuresPayload(ids = null) {
           { name: '🎪 Event Engine', value: 'Open `/events` to join or leave events and `/events-config` to configure each event. Every event has its own announcement channel, in-game and Discord join/leave messages, Quick Chat/global-chat triggers, optional Discord reaction emojis, and manual, repeat-every-X-minutes or X-players-online triggers. Event types: Node Pyramid, Node Houses, Bridge Building, Gun Game, Docked Cargo, Alpha Pack, Shark Infestation, Boss Madness, Most Wanted, Fallout Nuke and The Booth. The RCON queue sends one command every 200ms.', inline: false },
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
-          { name: '📺 QR broadcasts, signs and placeholders', value: 'Repeating QR broadcast presets from `/qrbroadcast`, entity and neon signs from `/sign`, and the `/placeholders` guide for every killfeed and game feed token. It covers PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
+          { name: '📺 QR broadcasts, signs and placeholders', value: 'QR codes from `/qr` and repeating QR broadcast presets from `/qrbroadcast` use `serverbroadcastmessage` with rich-text marks. Entity and neon signs come from `/sign`, and `/placeholders` lists every killfeed and game feed token with PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, and an Admin Panel for every admin tool.', inline: false },
           {
             name: '⌨️ Command list',
@@ -68,7 +68,7 @@ export function featuresPayload(ids = null) {
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v10',
+        footer: 'AstroBot panel · astro features · v13',
       }),
     ],
     components: [
@@ -101,13 +101,13 @@ export function wikiPayload() {
           { name: '🛡️ Teams, wars and events', value: 'Use `/team` to create a clan and set an ORP zone. Use `/challenge` for a 1v1 wager. Use `/bounty` to place a bounty. Use `/battle-pass` and `/progression` to see your rewards.', inline: false },
           { name: '🎪 Event Engine', value: 'Use `/events` to join or leave custom events. Players can join with Quick Chat (for example `Let\'s go!`) or global chat `join`, or from the event post buttons and reaction emojis. Staff use `/events-config` to pick the event post channel, edit join/leave messages, set a recurring interval or a minimum online player count, configure Gun Game weapon ladders, Node House ore ratios and RF frequencies, and create real Rust zones.', inline: false },
           { name: '👋 Community', value: 'Use `/freeroles` to pick roles. Use `/poll` to start a vote. Use `/lfg` to find teammates. Use `/referral` to invite friends.', inline: false },
-          { name: '📺 QR broadcasts and signs', value: 'Use `/qrbroadcast panel` to create, test, pause or delete repeating QR broadcast presets by name. Use `/sign` or `/sign panel:true` for entity and neon signs; staff manage saved signs by name in the Signs panel.', inline: false },
+          { name: '📺 QR broadcasts and signs', value: 'Use `/qr` for a one-off QR code, or `/qrbroadcast panel` to create, test, pause or delete repeating QR broadcast presets by name. Both use `serverbroadcastmessage` with rich-text marks. Use `/sign` or `/sign panel:true` for entity and neon signs; staff manage saved signs by name in the Signs panel.', inline: false },
           { name: '📋 Killfeed placeholders', value: 'Run `/placeholders` to see every token and formatting rule. General tokens cover names, kills, deaths, streaks, K/D, wallets, XP, levels, ranks, rival points, clan and team tags, badges, currency, stolen coins and distance. PvP and PvE tokens use their own kills and deaths. K/D rounds to 2 decimals, and `{Distance}` shows Mystery Box when no position is tracked. Use the tokens in `/config` → Killfeed.', inline: false },
           { name: '🎭 Roles & feature gates', value: 'Use `/config` → **Feature roles** to choose which roles unlock each feature. Empty means everyone, and staff and admins always pass. Dial-A-Ride has Rider, Pilot and Driver roles plus per-vehicle role lists; teleports take extra role gates. Role settings use native Discord role pickers in `/config` and `/set`.', inline: false },
           { name: '🧱 Server setup (staff only)', value: 'Use `/config` for settings. Use `/support-setup` for the ticket area. Use `/deploy-panels` to post the panels. Use `/onboarding` for welcome tools. The Staff Panel holds moderation, staff, wipes and status. The Admin Panel opens QR broadcasts and signs.', inline: false },
           { name: '❓ Still stuck?', value: 'Open a ticket from #player-support. Give your server name, your gamertag and a short description of the problem.', inline: false },
         ],
-        footer: 'AstroBot panel · astro wiki · v6',
+        footer: 'AstroBot panel · astro wiki · v9',
       }),
     ],
     components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: '✨', style: ButtonStyle.Success }))],
@@ -165,6 +165,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   // nobody has to remember slash commands.
   hub: {
     marker: 'AstroBot panel · hub',
+    revision: 1,
     payload: () => hubPayload(),
   },
   support: {
@@ -191,16 +192,41 @@ export const PANEL_DEFINITIONS = Object.freeze({
     revision: 5,
     payload: () => staffHubPayload(),
   },
+  'admin-hub': {
+    marker: 'AstroBot panel · admin hub',
+    revision: 2,
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '🛡️ Admin Panel',
+          color: COLORS.gold,
+          description:
+            'Administrator and owner tools: server management, announcements, events, QR broadcasts, signs, configuration, features, VIP store, shop, kits, templates, licenses and analytics. Press **Open Admin Panel** to choose a destination.',
+          footer: 'AstroBot panel · admin hub · v2',
+        }),
+      ],
+      components: [
+        row(
+          button({
+            id: customId('openpanel-admin', 'admin-hub'),
+            label: 'Open Admin Panel',
+            emoji: '🛡️',
+            style: ButtonStyle.Success,
+          }),
+        ),
+      ],
+    }),
+  },
   qrbroadcast: {
     marker: 'AstroBot panel · qr broadcast',
-    revision: 1,
+    revision: 2,
     payload: () => ({
       embeds: [
         buildEmbed({
           title: 'QR Broadcasts',
           color: COLORS.brand,
           description: 'Create, test, pause and delete repeating QR broadcasts in game. Press **Open QR Broadcasts** to pick a preset by name.',
-          footer: 'AstroBot panel · qr broadcast · v1',
+          footer: 'AstroBot panel · qr broadcast · v2',
         }),
       ],
       components: [row(button({ id: customId('qrbroadcast', 'open'), label: 'Open QR Broadcasts', emoji: '📺', style: ButtonStyle.Success }))],
@@ -400,13 +426,13 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 10,
+    revision: 13,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },
   wiki: {
     marker: 'AstroBot panel · astro wiki',
-    revision: 6,
+    revision: 9,
     payload: () => wikiPayload(),
   },
 });
@@ -432,6 +458,7 @@ const RULES = Object.freeze([
   { type: 'features', pattern: /astro.?features|bot-features|features/i },
   { type: 'wiki', pattern: /\bwiki\b/i },
   { type: 'staff-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
+  { type: 'admin-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'qrbroadcast', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'signs', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'hub', pattern: /astrobot.panel|control.panel|bot.panel/i },

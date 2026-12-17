@@ -1,5 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 import {
   kitBrandingFile,
   loadKitDraft,
@@ -46,8 +47,9 @@ export default {
           { name: 'Background', value: 'background' },
         ),
     ),
-  access: 'restricted',
+  access: 'admin',
   async execute(ctx) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Kit Card Studio.');
     const watermark = ctx.option('watermark');
     const background = ctx.option('background');
     const remove = String(ctx.option('remove') ?? '').trim();

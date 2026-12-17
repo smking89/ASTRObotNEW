@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-12T21:22:30.484Z",
-  "source": "https://www.corrosionhour.com/rust-item-list/",
+  "generatedAt": "2026-12-16T15:19:24.848Z",
+  "source": "src/data/rust-items.json",
   "note": "PC item baseline. The Console scan decides which entries exist on the server.",
-  "totalItems": 1333,
+  "totalItems": 1331,
   "items": [
     {
       "name": "Sandbag Barricade (Half)",
@@ -171,7 +171,7 @@
       "shortname": "weapon.mod.small.scope",
       "itemId": 567235583,
       "stackSize": 1,
-      "description": "A small 8x zoom scope.",
+      "description": "A small 4x zoom scope.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-weapon-mod-small-scope.png"
     },
@@ -1233,7 +1233,7 @@
       "shortname": "seed.black.berry",
       "itemId": 1911552868,
       "stackSize": 50,
-      "description": "These black berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
+      "description": "These black berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-black-berry.png"
     },
@@ -1305,7 +1305,7 @@
       "shortname": "seed.blue.berry",
       "itemId": 803954639,
       "stackSize": 50,
-      "description": "These blue berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
+      "description": "These blue berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-blue-berry.png"
     },
@@ -1485,7 +1485,7 @@
       "shortname": "bone.fragments",
       "itemId": 1719978075,
       "stackSize": 1000,
-      "description": "Extracted from animal carcass. Used as a raw material to make bone weapons and armour.",
+      "description": "Extracted from animal carcass.  Used as a raw material to make bone weapons and armour.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-bone-fragments.png"
     },
@@ -1890,7 +1890,7 @@
       "shortname": "charity.plushy.04",
       "itemId": 2130820927,
       "stackSize": 1,
-      "description": "A soft and squishy plush that provides comfort in your base. Cancer Research UK (reg charity nos. 1089464, SC041666, 1103 and 247) will get 100% of the net sales of the Cancer Research UK Plushie*. *Net sales being gross sales less refunds and after Steam platform fees (20%) and sales tax typically around 10-11%.",
+      "description": "A soft and squishy plush that provides comfort in your base.\nCancer Research UK (reg charity nos. 1089464, SC041666, 1103 and 247)\nwill get 100% of the net sales of the Cancer Research UK Plushie*. \n*Net sales being gross sales less refunds and after Steam platform fees (20%) and sales tax typically around 10-11%.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2026/06/rust-charity-plushy-04.png"
     },
@@ -1899,7 +1899,7 @@
       "shortname": "charity.plushy.01",
       "itemId": 2130820932,
       "stackSize": 1,
-      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in October 2025 to support Cancer Research UK, each purchase helped fund real-world cancer research. www.cancerresearchuk.org",
+      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in October 2025 to support Cancer Research UK, each purchase helped fund real-world cancer research.\nwww.cancerresearchuk.org",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2025/09/rust-charity-plushy-01.png"
     },
@@ -2682,7 +2682,7 @@
       "shortname": "seed.corn",
       "itemId": 998894949,
       "stackSize": 50,
-      "description": "Corn seeds can be found when picking wild Corn plants. These seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more corn and faster growth.",
+      "description": "Corn seeds can be found when picking wild Corn plants. These seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more corn and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-corn.png"
     },
@@ -3501,7 +3501,7 @@
       "shortname": "xmas.door.garland",
       "itemId": 674734128,
       "stackSize": 10,
-      "description": "A Festive decoration to spruce up your doorway during the holdiays!",
+      "description": "A Festive decoration to spruce up your  doorway during the holdiays!",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-xmas-door-garland.png"
     },
@@ -4131,7 +4131,7 @@
       "shortname": "seed.green.berry",
       "itemId": -1776128552,
       "stackSize": 50,
-      "description": "These green berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more Corn and faster groth.",
+      "description": "These green berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more Corn and faster groth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-green-berry.png"
     },
@@ -4383,7 +4383,7 @@
       "shortname": "frankensteins.monster.03.head",
       "itemId": -297099594,
       "stackSize": 1,
-      "description": "Slightly slower, slightly stronger. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly slower, slightly stronger.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-03-head.png"
     },
@@ -4392,7 +4392,7 @@
       "shortname": "frankensteins.monster.03.legs",
       "itemId": -2024549027,
       "stackSize": 1,
-      "description": "Slightly slower, slightly stronger. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly slower, slightly stronger.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-03-legs.png"
     },
@@ -4401,7 +4401,7 @@
       "shortname": "frankensteins.monster.03.torso",
       "itemId": 1614528785,
       "stackSize": 1,
-      "description": "Slightly slower, slightly stronger. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly slower, slightly stronger.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-03-torso.png"
     },
@@ -4482,7 +4482,7 @@
       "shortname": "seed.hemp",
       "itemId": -237809779,
       "stackSize": 50,
-      "description": "Hemp seeds can be found when picking wild Hemp. These seeds can be planted in the ground and grown to collect additional cloth. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more cloth and faster growth.",
+      "description": "Hemp seeds can be found when picking wild Hemp. These seeds can be planted in the ground and grown to collect additional cloth.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more cloth and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-hemp.png"
     },
@@ -5616,7 +5616,7 @@
       "shortname": "largemedkit",
       "itemId": 254522515,
       "stackSize": 1,
-      "description": "A large medkit that heals you to max health over time and stops any bleeding instantly. Guarantees 100% recovery from the wounded state if placed in your toolbar.",
+      "description": "A large medkit that heals you to max health over time and stops any bleeding instantly.\nGuarantees 100% recovery from the wounded state if placed in your toolbar.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-largemedkit.png"
     },
@@ -5805,7 +5805,7 @@
       "shortname": "frankensteins.monster.01.head",
       "itemId": -134959124,
       "stackSize": 1,
-      "description": "Slightly faster, slightly weaker. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly faster, slightly weaker.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-01-head.png"
     },
@@ -5814,7 +5814,7 @@
       "shortname": "frankensteins.monster.01.legs",
       "itemId": 106959911,
       "stackSize": 1,
-      "description": "Slightly faster, slightly weaker. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly faster, slightly weaker.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-01-legs.png"
     },
@@ -5823,7 +5823,7 @@
       "shortname": "frankensteins.monster.01.torso",
       "itemId": -1624770297,
       "stackSize": 1,
-      "description": "Slightly faster, slightly weaker. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "Slightly faster, slightly weaker.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-01-torso.png"
     },
@@ -6246,7 +6246,7 @@
       "shortname": "frankensteins.monster.02.head",
       "itemId": -1732475823,
       "stackSize": 1,
-      "description": "A balanced head. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "A balanced head.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-02-head.png"
     },
@@ -6255,7 +6255,7 @@
       "shortname": "frankensteins.monster.02.legs",
       "itemId": 835042040,
       "stackSize": 1,
-      "description": "A balanced set of legs. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "A balanced set of legs.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-02-legs.png"
     },
@@ -6264,7 +6264,7 @@
       "shortname": "frankensteins.monster.02.torso",
       "itemId": 1491753484,
       "stackSize": 1,
-      "description": "A balanced torso. Combined at a Frankenstein Table to create your very own monster.",
+      "description": "A balanced torso.\nCombined at a Frankenstein Table to create your very own monster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/10/rust-frankensteins-monster-02-torso.png"
     },
@@ -7326,7 +7326,7 @@
       "shortname": "map",
       "itemId": 696029452,
       "stackSize": 1,
-      "description": "Helps you figure out where you are. You can annotate the map by right-clicking and drawing on it. Drag the map into your belt bar to make it active. You will then be able to view the map by holding down the map button (G by default).",
+      "description": "Helps you figure out where you are. You can annotate the map by right-clicking and drawing on it.  Drag the map into your belt bar to make it active. You will then be able to view the map by holding down the map button (G by default).",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-map.png"
     },
@@ -7596,7 +7596,7 @@
       "shortname": "seed.potato",
       "itemId": -2084071424,
       "stackSize": 50,
-      "description": "These potato seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more potatoes and faster growth.",
+      "description": "These potato seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more potatoes and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-potato.png"
     },
@@ -7767,7 +7767,7 @@
       "shortname": "seed.pumpkin",
       "itemId": -1511285251,
       "stackSize": 50,
-      "description": "Pumpkin Seeds can be found when picking wild Pumpkin plants. These seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more pumpkins and faster growth.",
+      "description": "Pumpkin Seeds can be found when picking wild Pumpkin plants. These seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more pumpkins and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-pumpkin.png"
     },
@@ -8136,7 +8136,7 @@
       "shortname": "seed.red.berry",
       "itemId": 830839496,
       "stackSize": 50,
-      "description": "These red berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
+      "description": "These red berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-red-berry.png"
     },
@@ -8532,7 +8532,7 @@
       "shortname": "charity.plushy.03",
       "itemId": 2130820934,
       "stackSize": 1,
-      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in July 2026 to support Ronald McDonald House Charities UK, helping ease the burden on families by providing free ‘home away from home’ accommodation near hospitals. www.rmhc.org.uk",
+      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in July 2026 to support Ronald McDonald House Charities UK, helping ease the burden on families by providing free ‘home away from home’ accommodation near hospitals.\nwww.rmhc.org.uk",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2026/06/rust-charity-plushy-03.png"
     },
@@ -8541,7 +8541,7 @@
       "shortname": "charity.plushy.02",
       "itemId": 2130820933,
       "stackSize": 1,
-      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in October 2025 to support Ronald McDonald House Charities UK, helping ease the burden on families by providing free ‘home away from home’ accommodation near hospitals. www.rmhc.org.uk",
+      "description": "A soft and squishy plush that provides comfort in your base. First sold on the Rust store in October 2025 to support Ronald McDonald House Charities UK, helping ease the burden on families by providing free ‘home away from home’ accommodation near hospitals.\nwww.rmhc.org.uk",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2025/09/rust-charity-plushy-02.png"
     },
@@ -10503,7 +10503,7 @@
       "shortname": "supertea",
       "itemId": -1003665711,
       "stackSize": 1,
-      "description": "Super Serum, more ore, more wood, more scrap",
+      "description": "Super Serum,  more ore, more wood, more scrap",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2023/05/rust-supertea.png"
     },
@@ -11043,7 +11043,7 @@
       "shortname": "vending.machine",
       "itemId": 198438816,
       "stackSize": 1,
-      "description": "Trade your goods with other players safely by creating sell and buy orders. If a raider gains access to the rear panel, they will have free reign over all of your goodies. Keep it safe.",
+      "description": "Trade your goods with other players safely by creating sell and buy orders. \nIf a raider gains access to the rear panel, they will have free reign over all of your goodies. Keep it safe.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-vending-machine.png"
     },
@@ -11142,7 +11142,7 @@
       "shortname": "wallpaper.tool",
       "itemId": 1629564540,
       "stackSize": 1,
-      "description": "Transform your base from a rusty shack to a cozy hideout! This tool lets you apply wallpaper on walls, floors and ceilings. A nice touch of style - until the next raid, at least. Press [+attack2] to select your skin.",
+      "description": "Transform your base from a rusty shack to a cozy hideout! This tool lets you apply wallpaper on walls, floors and ceilings. A nice touch of style - until the next raid, at least.\nPress [+attack2] to select your skin.",
       "pageUrl": "",
       "iconUrl": ""
     },
@@ -11376,7 +11376,7 @@
       "shortname": "seed.wheat",
       "itemId": -1790885730,
       "stackSize": 50,
-      "description": "Wheat seeds, found when eating wheat or harvesting wild crops. Plant in the ground or a planter to grow more. Seeds grown in good conditions will have higher yields and grow faster.",
+      "description": "Wheat seeds, found when eating wheat or harvesting wild crops. Plant in the ground or a planter to grow more.  Seeds grown in good conditions will have higher yields and grow faster.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2025/03/rust-seed-wheat.png"
     },
@@ -11412,7 +11412,7 @@
       "shortname": "seed.white.berry",
       "itemId": -992286106,
       "stackSize": 50,
-      "description": "These white berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
+      "description": "These white berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-white-berry.png"
     },
@@ -11556,7 +11556,7 @@
       "shortname": "door.double.hinged.wood",
       "itemId": -1336109173,
       "stackSize": 1,
-      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal. The Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
+      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal.\nThe Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-door-double-hinged-wood.png"
     },
@@ -11736,7 +11736,7 @@
       "shortname": "door.hinged.wood",
       "itemId": 1729120840,
       "stackSize": 1,
-      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal. The Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
+      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal.\nThe Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-door-hinged-wood.png"
     },
@@ -11754,7 +11754,7 @@
       "shortname": "door.double.hinged.bardoors",
       "itemId": -1151332840,
       "stackSize": 1,
-      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal. The Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
+      "description": "A Cheap door to secure your base. Its vulnerability to fire and weak explosive resistance makes the door a temporary solution to securing your base. Due to its flaws you should look at upgrading to a higher tier door such as Sheet Metal.\nThe Wooden Door can take two kinds of locks the basic Key Lock and the Code Lock. To pick up the door, remove any locks and open, hold down the E (USE) key and select 'Pickup'.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2023/11/rust-door-double-hinged-bardoors.png"
     },
@@ -11952,7 +11952,7 @@
       "shortname": "seed.yellow.berry",
       "itemId": -520133715,
       "stackSize": 50,
-      "description": "These yellow berry seeds can be planted in the ground and grown to collect additional food. Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
+      "description": "These yellow berry seeds can be planted in the ground and grown to collect additional food.  Planting these seeds in a planter, and then watering them with large quantities of water yields significantly more berries and faster growth.",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2021/06/rust-seed-yellow-berry.png"
     },
@@ -11982,24 +11982,6 @@
       "description": "Exclusive to the Rust Shop on Discord!",
       "pageUrl": "",
       "iconUrl": "https://www.corrosionhour.com/wp-content/uploads/2026/11/rust-discord-zombie-plushie.png"
-    },
-    {
-      "name": "Blueprint Fragment",
-      "shortname": "blueprintfragment",
-      "itemId": -143481979,
-      "stackSize": 100,
-      "description": "Damaged diagrams containing partial information, used to research Workbench Level 1 items on the tech tree. 10 Blueprint Fragments can be pieced together to make a Blueprint Page.",
-      "pageUrl": "",
-      "iconUrl": ""
-    },
-    {
-      "name": "Military Flame Thrower",
-      "shortname": "703057617",
-      "itemId": 1,
-      "stackSize": 1,
-      "description": "A Military grade flamethrower. Uses low grade fuel as ammunition.",
-      "pageUrl": "",
-      "iconUrl": ""
     }
   ]
 }

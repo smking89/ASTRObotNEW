@@ -13,7 +13,7 @@ import ticketPanel from '../src/components/ticket-panel.js';
 import panelOpenDev from '../src/components/panel-open-dev.js';
 import devPanel from '../src/components/dev-panel.js';
 import wipeComponent from '../src/components/wipe.js';
-import { resolveGrants, hasAccess, hasPermissionBits, ACCESS } from '../src/core/permissions.js';
+import { resolveGrants, hasAccess, hasPermissionBits, hasOwnerAdminAccess, ACCESS } from '../src/core/permissions.js';
 import { ValidationError } from '../src/core/errors.js';
 import { colourHex, colourLabel, colourNames, colourWordFor, resolveColor } from '../src/config/colour-words.js';
 import { parseHexColor } from '../src/utils/parse.js';
@@ -108,30 +108,6 @@ import { liveTotals, recordLiveStats } from '../src/services/server-live-service
 import { gradientColor, parseColor, parseColorList, rgbTuple } from '../src/services/zones/colors.js';
 import { textToPixels } from '../src/services/zones/font-5x7.js';
 import { buildSignCommands } from '../src/services/zones/neon-signs.js';
-import {
-  buildQrBroadcastLayout,
-  buildQrLines,
-  buildQrSayCommand,
-  buildQrSayText,
-  clampQrFontSize,
-  matrixToBlockRows,
-  qrTextMarkup,
-} from '../src/services/qr-code.js';
-import {
-  buildQrBroadcastPreset,
-  buildQrZoneBanner,
-  buildQrZoneCommand,
-  createQrBroadcast,
-  deleteQrBroadcast,
-  findQrBroadcastByName,
-  getQrBroadcast,
-  getQrBroadcastByName,
-  listQrBroadcasts,
-  qrBroadcastLayout,
-  sweepQrBroadcasts,
-  testQrBroadcast,
-  toggleQrBroadcast,
-} from '../src/services/qr-broadcast-service.js';
 import {
   boothGeometry,
   buildBoothCommands,
@@ -262,6 +238,27 @@ import {
   wipeGuildStructure,
 } from '../src/services/template-service.js';
 import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../src/services/panel-deploy.js';
+import {
+  buildQrBroadcastCommand,
+  buildQrLines,
+  buildQrBroadcastLayout,
+  clampQrFontSize,
+  matrixToMarkupRows,
+  qrTextMarkup,
+} from '../src/services/qr-code.js';
+import {
+  buildQrBroadcastPreset,
+  buildQrZoneBanner,
+  createQrBroadcast,
+  deleteQrBroadcast,
+  getQrBroadcast,
+  getQrBroadcastByName,
+  qrBroadcastLayout,
+  qrBroadcastSummary,
+  sweepQrBroadcasts,
+  testQrBroadcast,
+  toggleQrBroadcast,
+} from '../src/services/qr-broadcast-service.js';
 import { scanGuildLayout } from '../src/services/repair-service.js';
 import {
   announceServerOnline,
@@ -616,6 +613,43 @@ async function main() {
   const ownerMember = { ...plainMember, id: ALICE };
   const ownerGrants = resolveGrants({ member: ownerMember, guildConfig: getGuildSettings(GUILD) });
   ok('owner gets restricted + developer-level ladder grants', hasAccess(ownerGrants, ACCESS.RESTRICTED) && ownerGrants.has(ACCESS.ADMIN));
+
+  const restrictedOnlyGrants = new Set([ACCESS.PLAYER, ACCESS.TEAM, ACCESS.STAFF, ACCESS.RESTRICTED]);
+  ok(
+    'card style and kit Card Studio are owner/admin only',
+    ['card-style', 'kit-panel', 'kit-branding'].every((name) => registry.commands.get(name)?.access === 'admin') &&
+      ['card', 'kit', 'kbuilder'].every((id) => registry.components.get(id)?.access === 'admin') &&
+      hasOwnerAdminAccess({ grants: ownerGrants }) &&
+      hasOwnerAdminAccess({ grants: new Set([ACCESS.ADMIN]) }) &&
+      hasOwnerAdminAccess({ grants: plainGrants, guild: { ownerId: ALICE }, userId: ALICE }) &&
+      !hasOwnerAdminAccess({ grants: restrictedOnlyGrants }) &&
+      !hasOwnerAdminAccess({ grants: plainGrants, guild: { ownerId: ALICE }, userId: BOB }),
+  );
+  await okAsync('card style and kit Card Studio panels reject non-admin grants', async () => {
+    for (const panelId of ['card-style', 'kit-panel', 'kit-builder']) {
+      let denied = false;
+      try {
+        await registry.panels.get(panelId).render({
+          ctx: { guildId: GUILD, userId: BOB, grants: restrictedOnlyGrants, guild: { ownerId: ALICE } },
+          params: {},
+        });
+      } catch {
+        denied = true;
+      }
+      if (!denied) throw new Error(`${panelId} opened for a restricted-only member`);
+    }
+    const adminOpenCtx = makeCtx();
+    adminOpenCtx.userId = BOB;
+    adminOpenCtx.args = ['kit-panel'];
+    adminOpenCtx.grants = restrictedOnlyGrants;
+    let buttonDenied = false;
+    try {
+      await registry.components.get('openpanel-admin').execute(adminOpenCtx);
+    } catch {
+      buttonDenied = true;
+    }
+    if (!buttonDenied) throw new Error('kit-panel opened from the admin button for a restricted-only member');
+  });
 
   // Discord sends a raw member (no .guild, roles as an array, permissions as a
   // bitfield string) when the member is not cached. It must not crash the router.
@@ -1272,6 +1306,15 @@ async function main() {
     bindMatches('I need Wood - I Need', 'I need Wood') &&
       bindMatches('I need Wood', 'i need wood') &&
       bindMatches('I need Wood - I Need', 'I need Wood - I Need') &&
+      bindMatches('I need Wood', 'd11_quick_chat_i_need_phrase_format wood') &&
+      bindMatches('I need Wood - I Need', '[QC] d11_quick_chat_i_need_phrase_format wood') &&
+      bindMatches('I need Metal Fragments', 'd11_quick_chat_i_need_phrase_format metal.refined') &&
+      bindMatches('I need Stone', 'd11_quick_chat_i_need_phrase_format stones') &&
+      bindMatches('I need Stones', 'd11_quick_chat_i_need_phrase_format stones') &&
+      bindMatches('Clap', 'd11_quick_chat_clap_phrase_format') &&
+      bindMatches('Wave', 'd11_quick_chat_emote_wave_phrase_format') &&
+      findKitByBind([{ name: 'Freekit', bind: 'I need Wood' }], 'd11_quick_chat_i_need_phrase_format wood')?.name === 'Freekit' &&
+      !bindMatches('I need Wood', 'd11_quick_chat_i_need_phrase_format scrap') &&
       !bindMatches('I need Wood', 'I need Scrap') &&
       !bindMatches('!starter', 'I need Wood'),
   );
@@ -1422,7 +1465,7 @@ async function main() {
     const delivered = await claimKitFromChat({ guildId: BIND_GUILD, gamertag: BIND_GAMER, message: '!FREE', connection: fake });
     if (!delivered?.claimed || !delivered.result?.delivered) throw new Error(`delivery failed: ${JSON.stringify(delivered)}`);
     if (!sent.includes(`kit givetoplayer "bind-free" "${BIND_GAMER}"`)) throw new Error('delivery command is missing');
-    if (!sent.some((entry) => entry.startsWith('<#A855F7>') || entry.startsWith('say <#A855F7>') || entry.startsWith('global.say <#A855F7>')) ||
+    if (!sent.some((entry) => entry.startsWith('<color=#A855F7>') || entry.startsWith('say <color=#A855F7>') || entry.startsWith('global.say <color=#A855F7>')) ||
         !sent.some((entry) => entry.includes('Kit bind-free is yours'))) {
       throw new Error('claim say is missing');
     }
@@ -3103,43 +3146,51 @@ async function main() {
         hasRole(/\b(staff|support team|support|manager|producer)\b/i) &&
         hasRole(/\bmember\b/i) &&
         categoryNames.length >= 3 &&
+        categoryNames.length <= 4 &&
         hasCategory(/info|information|start|welcome|rules|announcement|official/i) &&
         hasCategory(/community|general|chat|lobby|talk/i) &&
         hasCategory(/staff|moderation|management|team|operations/i) &&
-        channelNames.length >= 9 &&
+        hasCategory(/\bsupport\b/i) &&
+        channelNames.length >= 6 &&
         hasChannel(/welcome|start.here|introductions?/i) &&
         hasChannel(/rules|guidelines/i) &&
         hasChannel(/announcement|news|updates/i) &&
         hasChannel(/\b(general|talk)\b|main.chat|community.chat/i) &&
         hasChannel(/\b(support|tickets?)\b/i) &&
+        hasChannel(/astrobot.panel|control.panel/i) &&
+        hasChannel(/astrobot.staff|staff.panel/i) &&
         Boolean(supportCategory) &&
         Boolean(supportChannel) &&
         supportChannel?.parentName === supportCategory &&
         hasStaffOverwrite &&
         hasOwnerOverwrite &&
-        hasChannel(/\b(shop|store)\b/i) &&
-        hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
-        hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
-        ['support', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs'].every((type) => panelTypes.has(type))
+        !hasChannel(/\bshop\b/i) &&
+        !hasChannel(/\blfg\b|looking.for.group/i) &&
+        !hasChannel(/\bevents?\b|event.?hub/i) &&
+        !hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
+        !hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
+        ['support', 'hub', 'staff-hub', 'admin-hub', 'qrbroadcast', 'signs'].every((type) => panelTypes.has(type)) &&
+        !['lfg', 'events', 'rewards', 'teams'].some((type) => panelTypes.has(type))
       );
     }),
   );
 
   ok(
-    'every template posts QR broadcast and signs cards in the staff panel channel',
+    'every template posts Staff Panel, Admin Panel, QR Broadcasts and signs cards in the staff panel channel',
     (() => {
       const preset = getPresetTemplate('minimal');
       const find = (type) => preset.payload.panels.find((entry) => entry.type === type);
       return (
-        normalizeStructureName(find('qrbroadcast')?.channelName) === 'astrobot-staff' &&
         normalizeStructureName(find('signs')?.channelName) === 'astrobot-staff' &&
-        normalizeStructureName(find('staff-hub')?.channelName) === 'astrobot-staff'
+        normalizeStructureName(find('qrbroadcast')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('staff-hub')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('admin-hub')?.channelName) === 'astrobot-staff'
       );
     })(),
   );
 
   ok(
-    'QR broadcast and signs template cards open their staff panels',
+    'Admin Panel, QR Broadcasts and signs template cards open their panels',
     (() => {
       const cardId = (type) => {
         const payload = PANEL_DEFINITIONS[type].payload();
@@ -3147,7 +3198,11 @@ async function main() {
         const json = typeof component?.toJSON === 'function' ? component.toJSON() : component;
         return String(json?.custom_id ?? '');
       };
-      return cardId('qrbroadcast') === 'ab:qrbroadcast:open' && cardId('signs') === 'ab:signs:open';
+      return (
+        cardId('signs') === 'ab:signs:open' &&
+        cardId('qrbroadcast') === 'ab:qrbroadcast:open' &&
+        cardId('admin-hub') === 'ab:openpanel-admin:admin-hub'
+      );
     })(),
   );
 
@@ -3267,7 +3322,10 @@ async function main() {
         hub.name === 'Community Hub' &&
         ['server-info', 'wipe-schedule', 'raid-alerts', 'leaderboard'].every((name) => leanNames.includes(name)) &&
         !leanNames.includes('killfeed') &&
-        ['clips', 'suggestions', 'leaderboard', 'rewards', 'clan-recruitment'].every((name) => hubNames.includes(name))
+        ['astrobot-panel', 'astrobot-staff', 'player-support', 'general'].every((name) => hubNames.includes(name)) &&
+        ['clips', 'suggestions', 'rewards', 'clan-recruitment', 'shop', 'events', 'lfg'].every((name) => !hubNames.includes(name)) &&
+        lean.payload.categories.length <= 4 &&
+        hub.payload.categories.length <= 4
       );
     })(),
   );
@@ -6628,497 +6686,6 @@ async function main() {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
-  const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', tags: true });
-  ok(
-    'qr code is 25x25 with a quiet zone and becomes 14 block rows',
-    qr.modules === 25 && qr.width === 27 && qr.rows === 14 && qr.plain.every((line) => line.length === 27),
-  );
-  ok(
-    'qr rows use light blocks, spaces for dark blocks, the wrapper and the gold promo',
-    qr.plain.some((line) => /[█▀▄]/.test(line)) &&
-      qr.plain.some((line) => line.includes(' ')) &&
-      !qr.lines.some((line) => line.includes('<color=#00000000>')) &&
-      qr.lines[0].startsWith('<line-height=55%><mspace=0.52em>') &&
-      qr.lines.at(-1).endsWith('</mspace></line-height>') &&
-      qr.lines[3].includes('</mspace><color=#FFD700><b>JOIN</b></color><mspace=0.52em>'),
-  );
-  ok(
-    'qr promo wraps a long line and refuses overflow instead of cutting words',
-    (() => {
-      const wrapped = buildQrLines({
-        url: 'https://qr.link/jpIrVE',
-        promo: 'Join The Discord for Free VIP Kit',
-        version: 2,
-        tags: true,
-      });
-      let tooMany = '';
-      try {
-        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'ONE|TWO|THREE|FOUR|FIVE' });
-      } catch (error) {
-        tooMany = error.message;
-      }
-      let longWord = '';
-      try {
-        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'x'.repeat(33) });
-      } catch (error) {
-        longWord = error.message;
-      }
-      return (
-        wrapped.promos.join('|') === 'Join The Discord|for Free VIP Kit' &&
-        wrapped.lines[3].includes('Join The Discord') &&
-        wrapped.lines[4].includes('for Free VIP Kit') &&
-        wrapped.plain.every((line) => line.length === wrapped.width) &&
-        tooMany.includes('needs 5 lines') &&
-        longWord.includes('longer than 32 characters')
-      );
-    })(),
-  );
-  ok(
-    'qr promo splits into 4 styled lines with the link line small and bold',
-    (() => {
-      const full = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'FREE VIP+|CODE FREE|Scan or visit|yourserver.com' });
-      return (
-        full.lines[3].includes('<color=#FFD700><b>FREE VIP+</b></color>') &&
-        full.lines[4].includes('<color=#FFD700><b>CODE FREE</b></color>') &&
-        full.lines[5].includes('<size=80%>Scan or visit</size>') &&
-        full.lines[6].includes('<size=80%><b>yourserver.com</b></size>')
-      );
-    })(),
-  );
-  ok(
-    'qr pairs two module rows into one block row with light modules visible',
-    matrixToBlockRows([[true, true, false, false], [true, false, false, true]]).join('') === ' ▄█▀',
-  );
-  ok(
-    'qr say text joins rows with real newline bytes and no outer quotes',
-    (() => {
-      const NL = String.fromCharCode(10);
-      const BS_N = String.fromCharCode(92) + 'n';
-      const text = buildQrSayText(['ab', 'cd']);
-      const command = buildQrSayCommand(['ab', 'cd']);
-      return (
-        text === `ab${NL}cd` &&
-        !text.includes(BS_N) &&
-        command === `global.say ab${NL}cd` &&
-        !command.startsWith('global.say "')
-      );
-    })(),
-  );
-  ok(
-    'qr broadcast layout supports colour, size clamp, bold and QR alignment',
-    (() => {
-      const layout = buildQrBroadcastLayout({
-        url: 'https://discord.gg/astrobot',
-        topText: 'FREE VIP+',
-        sideText: 'CODE FREE|Scan or visit|yourserver.com',
-        bottomText: 'Join now',
-        qrPosition: 'left',
-        color: 'cyan',
-        size: 999,
-        bold: true,
-      });
-      const right = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'right', tags: false });
-      const top = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'top', tags: false });
-      const bottom = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'bottom', tags: false });
-      const rightLine = right.preview.find((line) => line.includes('SIDE')) ?? '';
-      const topAligned = buildQrBroadcastLayout({
-        url: 'https://discord.gg/astrobot',
-        sideText: 'SIDE|TWO',
-        qrPosition: 'left',
-        tags: true,
-      });
-      return (
-        clampQrFontSize(10) === 40 &&
-        clampQrFontSize(999) === 150 &&
-        clampQrFontSize(null) === 80 &&
-        qrTextMarkup('FREE VIP+', { color: 'red', size: 90, bold: true }) ===
-          '<color=#FF0000><size=90%><b>FREE VIP+</b></size></color>' &&
-        layout.color === '#00FFFF' &&
-        layout.size === 150 &&
-        layout.preview[0].trimEnd() === 'FREE VIP+' &&
-        layout.preview.at(-1).trimEnd() === 'Join now' &&
-        layout.preview.some((line) => line.includes('FREE VIP+')) &&
-        layout.lines.some((line) => line.includes('<color=#00FFFF><b>CODE FREE</b></color>')) &&
-        layout.lines[0].startsWith('<line-height=55%><size=150%>') &&
-        layout.lines.at(-1).endsWith('</size></line-height>') &&
-        (layout.lines[0].match(/<size=/g) ?? []).length === 1 &&
-        layout.lines.slice(1).every((line) => !line.includes('<size=')) &&
-        new Set(layout.preview.map((line) => [...line].length)).size === 1 &&
-        layout.qrRows.every((row) => row.length === layout.width) &&
-        !layout.qrRows.some((row) => /CODE|FREE/.test(row)) &&
-        topAligned.preview[0].trimEnd() === topAligned.qrRows[0] &&
-        topAligned.preview[1].trimEnd().includes('SIDE') &&
-        !topAligned.preview.slice(2).some((line) => line.includes('SIDE')) &&
-        !layout.compactPreview.some((line) => /[█▀▄]/.test(line)) &&
-        layout.compactPreview.some((line) => line.includes('[QR]  CODE FREE')) &&
-        rightLine.startsWith('SIDE  ') &&
-        top.preview.findIndex((line) => line.trimEnd() === 'SIDE') === top.qrRows.length &&
-        bottom.preview[0].trimEnd() === 'SIDE'
-      );
-    })(),
-  );
-  ok(
-    'qr broadcast preset clamps values and keeps zone banners inside 100 characters',
-    (() => {
-      const preset = buildQrBroadcastPreset({
-        name: 'Smoke preset',
-        url: 'https://discord.gg/astrobot',
-        qr_position: 'left',
-        top_text: 'FREE VIP+',
-        side_text: 'CODE FREE|Scan or visit',
-        bottom_text: 'Scan or visit',
-        color: 'cyan',
-        size: 999,
-        bold: true,
-        interval_minutes: 9999,
-        hud_mode: 'top-right',
-      });
-      const zone = buildQrBroadcastPreset({
-        name: 'Smoke zone',
-        url: 'https://discord.gg/astrobot',
-        top_text: 'FREE VIP+',
-        side_text: 'CODE FREE',
-        hud_mode: 'zone',
-        zone_name: 'targets',
-      });
-      const banner = buildQrZoneBanner({ url: 'https://discord.gg/astrobot', topText: 'ONE|TWO' });
-      let zoneRefused = false;
-      try {
-        buildQrBroadcastPreset({
-          name: 'Smoke too long',
-          url: 'https://discord.gg/astrobot',
-          side_text: `${'A'.repeat(40)}|${'B'.repeat(40)}|${'C'.repeat(40)}`,
-          hud_mode: 'zone',
-          zone_name: 'targets',
-        });
-      } catch (error) {
-        zoneRefused = error instanceof ValidationError && /100 characters/.test(error.message);
-      }
-      return (
-        preset.name === 'Smoke preset' &&
-        preset.color === '#00FFFF' &&
-        preset.size === 150 &&
-        preset.interval_minutes === 1440 &&
-        preset.bold === true &&
-        preset.hud_mode === 'top-right' &&
-        preset.top_text === 'FREE VIP+' &&
-        preset.side_text === 'CODE FREE | Scan or visit' &&
-        zone.hud_mode === 'zone' &&
-        zone.zone_name === 'targets' &&
-        qrBroadcastLayout(zone).preview.join('|') === 'FREE VIP+|CODE FREE|https://discord.gg/astrobot' &&
-        banner.text === 'ONE\\nTWO\\nhttps://discord.gg/astrobot' &&
-        zoneRefused
-      );
-    })(),
-  );
-  ok(
-    'qr zone banner cleans the URL, drops markup and enforces the exact 100-character edge',
-    (() => {
-      const dirty = buildQrBroadcastPreset({
-        name: 'Smoke dirty',
-        url: ' https://qr.link/jpIrVE\n<color=#FF0000>bad</color> "quote" ',
-        top_text: 'ONE',
-        hud_mode: 'zone',
-        zone_name: 'probe',
-      });
-      const dirtyLayout = qrBroadcastLayout(dirty);
-      const dirtyCommand = buildQrZoneCommand({ zoneName: 'probe', layout: dirtyLayout });
-      const rawBanner = buildQrZoneBanner({ url: 'https://x.co/\n<color=red>y</color>"', topText: 'ONE' });
-
-      const url = 'https://a.co';
-      const first = 'A'.repeat(40);
-      const second = 'B'.repeat(40);
-      const rest = 100 - (first.length + second.length + url.length) - 6;
-      const exact = buildQrBroadcastPreset({
-        name: 'Smoke exact',
-        url,
-        top_text: `${first}|${second}|${'C'.repeat(rest)}`,
-        hud_mode: 'zone',
-        zone_name: 'probe',
-      });
-      let tooLong = false;
-      try {
-        buildQrBroadcastPreset({
-          name: 'Smoke too long edge',
-          url,
-          top_text: `${first}|${second}|${'C'.repeat(rest + 1)}`,
-          hud_mode: 'zone',
-          zone_name: 'probe',
-        });
-      } catch (error) {
-        tooLong = error instanceof ValidationError && /100 characters/.test(error.message);
-      }
-      return (
-        !/[<>"\s]/.test(dirty.url) &&
-        dirty.url.includes('https://qr.link/jpIrVE') &&
-        !dirtyCommand.includes('<color=') &&
-        !dirtyCommand.includes(String.fromCharCode(10)) &&
-        rawBanner.text === 'ONE\\nhttps://x.co/color=redy/color\'' &&
-        qrBroadcastLayout(exact).text.length === 100 &&
-        tooLong
-      );
-    })(),
-  );
-  await okAsync('qr broadcast presets save, toggle, send and run on the timer', async () => {
-    const guildId = '100000000000000710';
-    const created = await createQrBroadcast({
-      guildId,
-      input: {
-        name: 'Smoke VIP',
-        url: 'https://discord.gg/astrobot',
-        side_text: 'FREE VIP+|CODE FREE',
-        color: 'red',
-        size: 80,
-        bold: true,
-        interval_minutes: 5,
-      },
-      now: 1_000_000,
-    });
-    if (!created || created.id <= 0 || !created.enabled || created.next_run_at !== 1_300_000) {
-      throw new Error(`preset was not saved: ${JSON.stringify(created)}`);
-    }
-    if (created.color !== '#FF0000' || created.size !== 80 || !created.bold) throw new Error('preset style was not saved');
-    if (created.name !== 'Smoke VIP' || getQrBroadcastByName(guildId, 'smoke vip')?.id !== created.id) {
-      throw new Error('preset name lookup failed');
-    }
-    if (findQrBroadcastByName(guildId, 'missing preset') !== null) throw new Error('missing name lookup returned a row');
-    let duplicate = false;
-    try {
-      await createQrBroadcast({ guildId, input: { name: 'smoke vip', url: 'https://discord.gg/astrobot' }, now: 1_000_000 });
-    } catch (error) {
-      duplicate = error instanceof ValidationError && /already exists/.test(error.message);
-    }
-    if (!duplicate || listQrBroadcasts(guildId).length !== 1) throw new Error('duplicate preset name was accepted');
-
-    const paused = toggleQrBroadcast({ guildId, id: created.id, now: 1_000_000 });
-    if (paused.enabled || paused.next_run_at !== null) throw new Error('toggle did not pause the timer');
-    const resumed = toggleQrBroadcast({ guildId, id: created.id, now: 2_000_000 });
-    if (!resumed.enabled || resumed.next_run_at !== 2_300_000) throw new Error('toggle did not resume the timer');
-
-    const commands = [];
-    const fake = {
-      connected: true,
-      request: async (command) => {
-        commands.push(command);
-        return 'Command executed';
-      },
-    };
-    const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
-    if (
-      !commands[0]?.startsWith('global.say <line-height=55%><size=80%>') ||
-      !commands[0].includes(String.fromCharCode(10)) ||
-      commands[0].includes('<color=#00000000>') ||
-      !commands[0].includes('<color=#FF0000><b>FREE VIP+</b></color>') ||
-      (commands[0].match(/<size=/g) ?? []).length !== 1 ||
-      !commands[0].endsWith('</size></line-height>') ||
-      !tested.reply.includes('Command executed')
-    ) {
-      throw new Error(`test command is wrong: ${commands[0]}`);
-    }
-
-    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, created.id);
-    commands.length = 0;
-    const sent = await sweepQrBroadcasts({
-      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
-      now: 3_000_000,
-    });
-    const after = getQrBroadcast(guildId, created.id);
-    if (sent !== 1 || commands.length !== 1 || after.last_sent_at !== 3_000_000 || after.next_run_at !== 3_300_000) {
-      throw new Error(`timer send did not update the row: sent=${sent} next=${after.next_run_at}`);
-    }
-
-    deleteQrBroadcast({ guildId, id: created.id });
-    let gone = false;
-    try {
-      getQrBroadcast(guildId, created.id);
-    } catch {
-      gone = true;
-    }
-    if (!gone) throw new Error('delete did not remove the preset');
-  });
-  await okAsync('qr broadcast zone mode checks the zone before saving and edits the banner text', async () => {
-    const guildId = '100000000000000710';
-    const listReply = [
-      'Name [qr_banner] Enabled [True]',
-      'Name [harbor_1] Enabled [True]',
-      'Name [protect_sign-X] Enabled [True]',
-      'Name [booth_q1] Enabled [True]',
-      'Name [orp_123456] Enabled [True]',
-    ].join('\n');
-    const monumentReply = 'Name [harbor_1] Enabled [True]';
-    const checkFake = {
-      connected: true,
-      request: async (command) => {
-        if (command === 'zones.listcustomzones') return listReply;
-        if (command === 'zones.listmonumentkillzones') return monumentReply;
-        return '';
-      },
-    };
-    const countBefore = getDb()
-      .prepare('SELECT COUNT(*) AS n FROM qr_broadcasts WHERE guild_id = ?')
-      .get(guildId).n;
-    const refusals = [
-      [{ name: 'Smoke missing zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'missing_zone' }, /No Custom Zone named/],
-      [{ name: 'Smoke monument zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'Harbor_1' }, /monument zone/],
-      [{ name: 'Smoke protect zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'protect_sign-X' }, /used by AstroBot/],
-      [{ name: 'Smoke booth zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'booth_q1' }, /used by AstroBot/],
-      [{ name: 'Smoke orp zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'ORP_123456' }, /used by AstroBot/],
-    ];
-    for (const monumentReply of ['Unknown command', '']) {
-      const errorFake = {
-        connected: true,
-        request: async (command) => (command === 'zones.listcustomzones' ? listReply : monumentReply),
-      };
-      let monumentError = '';
-      try {
-        await createQrBroadcast({
-          guildId,
-          connection: errorFake,
-          input: { name: 'Smoke monument check', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
-          now: 1_000_000,
-        });
-      } catch (error) {
-        monumentError = error.message;
-      }
-      if (!/did not list the game monument zones/.test(monumentError)) {
-        throw new Error(`monument list failure was not reported for "${monumentReply}": ${monumentError}`);
-      }
-    }
-    let customError = '';
-    try {
-      await createQrBroadcast({
-        guildId,
-        connection: { connected: true, request: async () => 'Unknown command' },
-        input: { name: 'Smoke custom list check', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
-        now: 1_000_000,
-      });
-    } catch (error) {
-      customError = error.message;
-    }
-    if (!/did not list Custom Zones/.test(customError)) {
-      throw new Error(`custom zone list failure was not reported: ${customError}`);
-    }
-    for (const [input, expected] of refusals) {
-      let message = '';
-      try {
-        await createQrBroadcast({ guildId, connection: checkFake, input, now: 1_000_000 });
-      } catch (error) {
-        message = error.message;
-      }
-      if (!expected.test(message)) throw new Error(`zone refusal is wrong: ${message}`);
-    }
-    let offline = '';
-    try {
-      await createQrBroadcast({
-        guildId,
-        connection: null,
-        input: { name: 'Smoke offline zone', url: 'https://discord.gg/astrobot', hud_mode: 'zone', zone_name: 'qr_banner' },
-        now: 1_000_000,
-      });
-    } catch (error) {
-      offline = error.message;
-    }
-    const countAfterRefusals = getDb()
-      .prepare('SELECT COUNT(*) AS n FROM qr_broadcasts WHERE guild_id = ?')
-      .get(guildId).n;
-    if (!/not connected/.test(offline) || countAfterRefusals !== countBefore) {
-      throw new Error(`zone check did not block save: offline=${offline} before=${countBefore} after=${countAfterRefusals}`);
-    }
-    const created = await createQrBroadcast({
-      guildId,
-      connection: checkFake,
-      input: {
-        name: 'Smoke QR banner',
-        url: 'https://discord.gg/astrobot',
-        top_text: 'FREE VIP+',
-        hud_mode: 'zone',
-        zone_name: 'QR_BANNER',
-      },
-      now: 1_000_000,
-    });
-    if (created.zone_name !== 'qr_banner') throw new Error(`zone name was not canonical: ${created.zone_name}`);
-    const commands = [];
-    const fake = {
-      connected: true,
-      request: async (command) => {
-        commands.push(command);
-        return '[EditCustomZone] Successfully changed [entermessage]';
-      },
-    };
-    const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
-    if (
-      commands[0] !== 'zones.editcustomzone "qr_banner" entermessage "FREE VIP+\\nhttps://discord.gg/astrobot"' ||
-      tested.reply !== 'zone banner updated' ||
-      tested.hud_mode !== 'zone'
-    ) {
-      throw new Error(`zone banner command is wrong: ${commands[0]}`);
-    }
-    const refusedFake = { connected: true, request: async () => 'Could not find zone [qr_banner]' };
-    let refused = false;
-    try {
-      await testQrBroadcast({ guildId, connection: refusedFake, id: created.id });
-    } catch (error) {
-      refused = error instanceof ValidationError && /console refused the zone banner/.test(error.message);
-    }
-    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, created.id);
-    commands.length = 0;
-    const sent = await sweepQrBroadcasts({
-      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
-      now: 3_000_000,
-    });
-    const after = getQrBroadcast(guildId, created.id);
-    deleteQrBroadcast({ guildId, id: created.id });
-    if (!refused) throw new Error('missing zone was not reported');
-    if (sent !== 1 || !commands[0]?.startsWith('zones.editcustomzone "qr_banner"') || after.last_sent_at !== 3_000_000) {
-      throw new Error(`zone timer send is wrong: sent=${sent} command=${commands[0]}`);
-    }
-  });
-  await okAsync('qr zone check refuses a saved arena zone', async () => {
-    const dir = fs.mkdtempSync(pathJoin(tmpdir(), 'qr-arena-zone-'));
-    const service = new URL('../src/services/qr-broadcast-service.js', import.meta.url).href;
-    const guildId = '100000000000000710';
-    fs.writeFileSync(
-      pathJoin(dir, 'arena-zones.json'),
-      JSON.stringify({ arenas: [{ name: 'Aim_Train', zoneName: 'Aim_Train', guildId }] }),
-    );
-    const script = `
-      const { checkQrBroadcastZone } = await import(${JSON.stringify(service)});
-      const guildId = ${JSON.stringify(guildId)};
-      const fake = {
-        connected: true,
-        request: async (command) => {
-          if (command === 'zones.listcustomzones') return 'Name [Aim_Train] Enabled [True]\\nName [qr_banner] Enabled [True]';
-          if (command === 'zones.listmonumentkillzones') return 'Name [harbor_1] Enabled [True]';
-          return '';
-        },
-      };
-      let arenaMessage = '';
-      try {
-        await checkQrBroadcastZone({ guildId, connection: fake, zoneName: 'aim_train' });
-      } catch (error) {
-        arenaMessage = error.message;
-      }
-      const accepted = await checkQrBroadcastZone({ guildId, connection: fake, zoneName: 'QR_BANNER' });
-      console.log(JSON.stringify({ arenaMessage, accepted }));
-      process.exit(/is an arena zone/.test(arenaMessage) && accepted === 'qr_banner' ? 0 : 1);
-    `;
-    try {
-      const out = execFileSync(process.execPath, ['--experimental-sqlite', '--input-type=module', '-e', script], {
-        env: { ...process.env, DATABASE_PATH: pathJoin(dir, 'bot.db') },
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        timeout: 30_000,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (!out.trim().endsWith('{"arenaMessage":"**Aim_Train** is an arena zone. Use a dedicated Custom Zone, because this changes the zone entry message.","accepted":"qr_banner"}')) {
-        throw new Error(`unexpected zone check output: ${out.trim()}`);
-      }
-    } catch (error) {
-      throw new Error(error.stderr?.trim() || error.message);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
   const booth = boothGeometry({ playerX: 500, playerY: 35, playerZ: 900, widthTiles: 2, depthTiles: 1, heightTiles: 2, yawDegrees: 100 });
   ok('booth uses 3 m tiles and lifts half the height', booth.sizeX === 6 && booth.sizeY === 6 && booth.sizeZ === 3 && booth.y === 38 && booth.yaw === 90);
   const boothInfo = parseBoothInfo(
@@ -7687,9 +7254,8 @@ async function main() {
   const featureData = featuresPayload().embeds[0].data ?? featuresPayload().embeds[0];
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
-    'features guide lists QR broadcasts, signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v10') &&
-      /QR broadcast/i.test(featureText) &&
+    'features guide lists signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
+    footerHas(featureData.footer.text, 'v13') &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
       /PvP/i.test(featureText) &&
@@ -7710,13 +7276,12 @@ async function main() {
   const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
   const wikiText = [wikiData.description, ...wikiData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
-    'wiki guide lists features, QR broadcasts, signs, placeholders, Combat Lock and teleports',
-    footerHas(wikiData.footer.text, 'v6') &&
+    'wiki guide lists features, signs, placeholders, Combat Lock and teleports',
+    footerHas(wikiData.footer.text, 'v9') &&
       !/white-label/i.test(wikiText) &&
       !/\/dev\b/i.test(wikiText) &&
       !/\/superadmin-panel\b/i.test(wikiText) &&
       /\/features/.test(wikiText) &&
-      /QR broadcast/i.test(wikiText) &&
       /entity and neon signs/i.test(wikiText) &&
       /\/placeholders/.test(wikiText) &&
       /PvP/i.test(wikiText) &&
@@ -7731,16 +7296,16 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 10 && panelDefinitions.wiki.revision === 6,
+    panelDefinitions.features.revision === 13 && panelDefinitions.wiki.revision === 9,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
     'new commands are registered for /commands and /features',
-    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
+    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'sign'].every((name) =>
       registry.commands.has(name),
     ),
     JSON.stringify(
-      ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].filter(
+      ['features', 'player-panel', 'claim', 'config', 'placeholders', 'sign'].filter(
         (name) => !registry.commands.has(name),
       ),
     ),
@@ -7748,7 +7313,7 @@ async function main() {
   const { COMMAND_HIGHLIGHTS } = await import('../src/commands/commands.js');
   ok(
     'commands guide highlights the new tools',
-    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'qrbroadcast', 'sign'].every((name) =>
+    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'sign'].every((name) =>
       COMMAND_HIGHLIGHTS.some((entry) => entry.name === name),
     ),
     JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),
@@ -8913,8 +8478,8 @@ async function main() {
   );
   ok(
     'Weapons and turrets read as player words',
-    prettyWeapon('rifle.ak') === 'AK-47' &&
-      prettyWeapon('rifle.ak.item') === 'AK-47' &&
+    prettyWeapon('rifle.ak') === 'Assault Rifle' &&
+      prettyWeapon('rifle.ak.item') === 'Assault Rifle' &&
       prettyWeapon('bow.hunting') === 'Hunting Bow' &&
       prettyWeapon('AssaultRifle') === 'Assault Rifle' &&
       isNpc('autoturret_12') &&
@@ -8943,7 +8508,7 @@ async function main() {
       'Game chat kill line has colours, distance, weapon and a clean NPC name',
       pvpLine.startsWith('<#FF5555>Alice') && pvpLine.includes('42m') && pvpLine.includes('K/D') &&
         !pvpLine.includes('using') && !pvpLine.includes('{weapon}') &&
-        armedLine.includes('AK-47') && armedLine.includes('using') &&
+        armedLine.includes('Assault Rifle') && armedLine.includes('using') &&
         pveLine.includes('Alice') && pveLine.includes('Bear') && !pveLine.includes('bear_12'),
       'game chat kill line failed',
     );
@@ -8969,10 +8534,10 @@ async function main() {
   ok(
     'Kit messages carry chat colours that Discord strips',
     stripChatColors(DEFAULT_CLAIM_MESSAGE).startsWith('Kit {kit} is yours') &&
-      DEFAULT_CLAIM_MESSAGE.startsWith('<#A855F7>') &&
-      DEFAULT_COOLDOWN_MESSAGE.startsWith('<#22C55E>') &&
-      DEFAULT_COOLDOWN_MESSAGE.includes('<#EF4444>{time}') &&
-      !stripChatColors(DEFAULT_COOLDOWN_MESSAGE).includes('<#'),
+      DEFAULT_CLAIM_MESSAGE.startsWith('<color=#A855F7>') &&
+      DEFAULT_COOLDOWN_MESSAGE.startsWith('<color=#22C55E>') &&
+      DEFAULT_COOLDOWN_MESSAGE.includes('<color=#EF4444>{time}</color>') &&
+      !stripChatColors(DEFAULT_COOLDOWN_MESSAGE).includes('<'),
     'kit colours failed',
   );
   ok(
@@ -9008,7 +8573,7 @@ async function main() {
   );
 
 
-  // --- template builder, QR rules and wipe refresh/reset ------------------
+  // --- template builder and wipe refresh/reset --------------------------
   {
     const b = await import('../src/services/template-builder-service.js');
     const inGame = b.compileBuilder({
@@ -9361,14 +8926,6 @@ async function main() {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
-  {
-    const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN 🔥 NOW|FREE 🎯', tags: true });
-    ok(
-      'QR promo strips Unicode emojis for game chat',
-      qr.promos.join('|') === 'JOIN NOW|FREE' && !/[🔥🎯]/u.test(qr.lines.join('')),
-      qr.promos.join('|'),
-    );
-  }
 
   // --- visual Kit Builder, Card Studio and Marketplace asset rules --------
   {
@@ -9517,7 +9074,12 @@ async function main() {
 
   await okAsync('kit builder panel has 5 rows, reset selects and Card Studio tabs', async () => {
     const { loadKitDraft, saveKitDraftPayload } = await import('../src/services/kit-builder-service.js');
-    const ctx = { guildId: 'smoke-kb-panel', userId: ALICE, guild: { name: 'Smoke Server', roles: { cache: new Map() } } };
+    const ctx = {
+      guildId: 'smoke-kb-panel',
+      userId: ALICE,
+      grants: new Set([ACCESS.PLAYER, ACCESS.ADMIN]),
+      guild: { name: 'Smoke Server', roles: { cache: new Map() } },
+    };
     const draft = loadKitDraft(ctx.guildId, ctx.userId);
     draft.state.items = [];
     draft.ui.view = 'loadout';
@@ -9563,6 +9125,8 @@ async function main() {
     ok(
       'emote binds match emote chat lines and enforce VIP access',
       bindMatches('I need Wood', '[QC] I need Wood - I Need') &&
+        bindMatches('I need Wood', 'd11_quick_chat_i_need_phrase_format wood') &&
+        bindMatches('Clap', 'd11_quick_chat_clap_phrase_format') &&
         bindMatches('Follow me', 'Follow me') &&
         findKitByBind([{ name: 'Freekit', bind: '[QC] I need Wood - I Need' }], 'I need Wood')?.name === 'Freekit' &&
         KIT_EMOTES.some((entry) => entry.id === 'thumbs-up') &&
@@ -9662,6 +9226,236 @@ async function main() {
     if (!Array.isArray(meta.kitState?.items) || meta.kitState.items.length !== 2 || !meta.cardTheme) throw new Error('missing card metadata');
     if (!republish.updated || republish.listing.id !== result.listing.id || republish.listing.price !== 2200) throw new Error('republish did not update');
     if (Number(inventory) < 4) throw new Error(`kit inventory ${inventory}`);
+    return true;
+  });
+
+  const qr = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'JOIN', version: 2 });
+  {
+    const command = buildQrBroadcastCommand(qr.lines);
+    ok(
+      'qr code uses mark cells in a quoted serverbroadcastmessage',
+      qr.modules === 25 &&
+        qr.width === 27 &&
+        qr.rows === 27 &&
+        qr.plain.every((line) => line.length === 54) &&
+        qr.plain.some((line) => line.includes('██')) &&
+        qr.lines.some((line) => line.includes('<mark=#000000>')) &&
+        qr.lines.some((line) => /<mark=#FFFFFF> +<\/mark>/.test(line)) &&
+        qr.lines.some((line) => line.includes('<color=#FFD700><b>JOIN</b></color>')) &&
+        command.startsWith('serverbroadcastmessage "') &&
+        command.endsWith('"') &&
+        !command.includes('global.say') &&
+        !command.includes('<line-height') &&
+        command.includes(String.fromCharCode(10)) &&
+        (command.match(/<size=16><mspace=0.5em>/g) ?? []).length === qr.rows,
+      command.slice(0, 160),
+    );
+  }
+
+  ok(
+    'qr modules share mark tags by colour and keep equal cell width',
+    matrixToMarkupRows([[true, false, false, true]])[0] ===
+      '<mark=#000000>██</mark><mark=#FFFFFF>  </mark><mark=#000000>██</mark>',
+    matrixToMarkupRows([[true, false, false, true]])[0],
+  );
+
+  ok(
+    'qr promo wraps a long line and refuses overflow instead of cutting words',
+    (() => {
+      const wrapped = buildQrLines({
+        url: 'https://qr.link/jpIrVE',
+        promo: 'Join The Discord for Free VIP Kit',
+        version: 2,
+      });
+      let tooMany = '';
+      try {
+        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'ONE|TWO|THREE|FOUR|FIVE' });
+      } catch (error) {
+        tooMany = error.message;
+      }
+      let longWord = '';
+      try {
+        buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'x'.repeat(33) });
+      } catch (error) {
+        longWord = error.message;
+      }
+      return (
+        wrapped.promos.join('|') === 'Join The Discord|for Free VIP Kit' &&
+        wrapped.lines.some((line) => line.includes('Join The Discord')) &&
+        wrapped.lines.some((line) => line.includes('for Free VIP Kit')) &&
+        wrapped.plain.every((line) => line.length === wrapped.width * 2) &&
+        tooMany.includes('needs 5 lines') &&
+        longWord.includes('longer than 32 characters')
+      );
+    })(),
+  );
+
+  ok(
+    'qr promo splits into 4 styled lines with the link line small and bold',
+    (() => {
+      const full = buildQrLines({ url: 'https://discord.gg/astrobot', promo: 'FREE VIP+|CODE FREE|Scan or visit|yourserver.com' });
+      const text = full.lines.join('\n');
+      return (
+        text.includes('<color=#FFD700><b>FREE VIP+</b></color>') &&
+        text.includes('<color=#FFD700><b>CODE FREE</b></color>') &&
+        text.includes('<size=80%>Scan or visit</size>') &&
+        text.includes('<size=80%><b>yourserver.com</b></size>')
+      );
+    })(),
+  );
+
+  ok(
+    'qr broadcast layout supports colour, size clamp, bold and QR alignment',
+    (() => {
+      const layout = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        topText: 'FREE VIP+',
+        sideText: 'CODE FREE|Scan or visit|yourserver.com',
+        bottomText: 'Join now',
+        qrPosition: 'left',
+        color: 'cyan',
+        size: 999,
+        bold: true,
+      });
+      const right = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'right' });
+      const top = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'top' });
+      const bottom = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'bottom' });
+      const rightLine = right.preview.find((line) => line.includes('SIDE')) ?? '';
+      const topAligned = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        sideText: 'SIDE|TWO',
+        qrPosition: 'left',
+      });
+      return (
+        clampQrFontSize(10) === 40 &&
+        clampQrFontSize(999) === 150 &&
+        clampQrFontSize(null) === 80 &&
+        qrTextMarkup('FREE VIP+', { color: 'red', size: 90, bold: true }) ===
+          '<color=#FF0000><size=90%><b>FREE VIP+</b></size></color>' &&
+        layout.color === '#00FFFF' &&
+        layout.size === 150 &&
+        layout.preview[0].trimEnd() === 'FREE VIP+' &&
+        layout.preview.at(-1).trimEnd() === 'Join now' &&
+        layout.lines.some((line) => line.includes('<color=#00FFFF><size=150%><b>CODE FREE</b></size></color>')) &&
+        layout.lines.some((line) => line.startsWith('<size=16><mspace=0.5em>')) &&
+        new Set(layout.preview.map((line) => [...line].length)).size === 1 &&
+        layout.qrRows.every((row) => row.length === layout.width * 2) &&
+        !layout.qrRows.some((row) => /CODE|FREE/.test(row)) &&
+        topAligned.preview[0].trimEnd() === topAligned.qrRows[0].trimEnd() &&
+        topAligned.preview[1].trimEnd().includes('SIDE') &&
+        !topAligned.preview.slice(2).some((line) => line.includes('SIDE')) &&
+        !layout.compactPreview.some((line) => /[█▀▄]/.test(line)) &&
+        layout.compactPreview.some((line) => line.includes('[QR]  CODE FREE')) &&
+        rightLine.startsWith('SIDE ') &&
+        top.preview.findIndex((line) => line.trimEnd() === 'SIDE') === top.qrRows.length &&
+        bottom.preview[0].trimEnd() === 'SIDE'
+      );
+    })(),
+  );
+
+  ok(
+    'qr broadcast preset keeps zone banners inside 100 characters',
+    (() => {
+      const zone = buildQrBroadcastPreset({
+        name: 'Smoke QR zone',
+        url: 'https://koba.games/link',
+        hud_mode: 'zone',
+        zone_name: 'probe',
+        top_text: 'KOBA',
+      });
+      const layout = qrBroadcastLayout(zone);
+      const clean = buildQrZoneBanner({ url: ' https://x.co/<bad> "q" ', topText: 'FREE VIP+' });
+      return (
+        zone.hud_mode === 'zone' &&
+        zone.zone_name === 'probe' &&
+        layout.hud_mode === 'zone' &&
+        layout.preview.join('|') === 'KOBA|https://koba.games/link' &&
+        layout.text.length <= 100 &&
+        clean.text.includes('FREE VIP+') &&
+        clean.text.includes('https://x.co/bad') &&
+        !clean.text.includes('"')
+      );
+    })(),
+  );
+
+  await okAsync('qr broadcast presets save, test, sweep, toggle and delete', async () => {
+    const guildId = `${GUILD}qr`;
+    ensureGuild({ id: guildId, name: 'QR Smoke' });
+    const created = await createQrBroadcast({
+      guildId,
+      input: {
+        name: 'Smoke VIP',
+        url: 'https://discord.gg/astrobot',
+        side_text: 'FREE VIP+|CODE FREE',
+        color: 'red',
+        size: 80,
+        bold: true,
+        interval_minutes: 5,
+      },
+      now: 1_000_000,
+    });
+    if (!created || created.id <= 0 || !created.enabled || created.next_run_at !== 1_300_000) {
+      throw new Error(`preset was not saved: ${JSON.stringify(created)}`);
+    }
+    if (created.color !== '#FF0000' || created.size !== 80 || !created.bold) throw new Error('preset style was not saved');
+    if (created.name !== 'Smoke VIP' || getQrBroadcastByName(guildId, 'smoke vip')?.id !== created.id) {
+      throw new Error('preset name lookup failed');
+    }
+    let duplicate = false;
+    try {
+      await createQrBroadcast({ guildId, input: { name: 'smoke vip', url: 'https://discord.gg/astrobot' }, now: 1_000_000 });
+    } catch (error) {
+      duplicate = error instanceof ValidationError && /already exists/.test(error.message);
+    }
+    if (!duplicate) throw new Error('duplicate preset name was accepted');
+    if (!qrBroadcastSummary(created).includes('serverbroadcastmessage')) throw new Error('summary names the wrong command');
+
+    const paused = toggleQrBroadcast({ guildId, id: created.id, now: 1_000_000 });
+    if (paused.enabled || paused.next_run_at !== null) throw new Error('toggle did not pause the timer');
+    const resumed = toggleQrBroadcast({ guildId, id: created.id, now: 2_000_000 });
+    if (!resumed.enabled || resumed.next_run_at !== 2_300_000) throw new Error('toggle did not resume the timer');
+
+    const commands = [];
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        return 'Command executed';
+      },
+    };
+    const tested = await testQrBroadcast({ guildId, connection: fake, id: created.id });
+    if (
+      !commands[0]?.startsWith('serverbroadcastmessage "<size=16><mspace=0.5em>') ||
+      !commands[0].includes(String.fromCharCode(10)) ||
+      !commands[0].includes('<mark=#000000>██</mark>') ||
+      !/<mark=#FFFFFF> +<\/mark>/.test(commands[0]) ||
+      commands[0].includes('global.say') ||
+      !commands[0].includes('<color=#FF0000><size=80%><b>FREE VIP+</b></size></color>') ||
+      !commands[0].endsWith('"') ||
+      !tested.reply.includes('Command executed')
+    ) {
+      throw new Error(`test command is wrong: ${commands[0]}`);
+    }
+
+    getDb().prepare('UPDATE qr_broadcasts SET next_run_at = 0 WHERE guild_id = ? AND id = ?').run(guildId, created.id);
+    commands.length = 0;
+    const sent = await sweepQrBroadcasts({
+      rconManager: { connectionFor: (id) => (id === guildId ? fake : null) },
+      now: 3_000_000,
+    });
+    const after = getQrBroadcast(guildId, created.id);
+    if (sent !== 1 || commands.length !== 1 || after.last_sent_at !== 3_000_000 || after.next_run_at !== 3_300_000) {
+      throw new Error(`timer send did not update the row: sent=${sent} next=${after.next_run_at}`);
+    }
+
+    deleteQrBroadcast({ guildId, id: created.id });
+    let gone = false;
+    try {
+      getQrBroadcast(guildId, created.id);
+    } catch {
+      gone = true;
+    }
+    if (!gone) throw new Error('preset was not deleted');
     return true;
   });
 

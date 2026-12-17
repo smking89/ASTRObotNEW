@@ -5,7 +5,7 @@ import {
   buildQrBroadcastLayout,
   buildQrZoneText,
   clampQrFontSize,
-  sendQrSay,
+  sendQrBroadcast as sendQrBroadcastCommand,
   splitQrText,
   QR_FONT_DEFAULT,
   QR_POSITIONS,
@@ -33,7 +33,6 @@ export const QR_BROADCAST_LIMITS = Object.freeze({
   maxInterval: 1440,
   zoneMessageMax: 100,
 });
-export const QR_BROADCAST_HUD_MODES = Object.freeze(['top-right', 'zone']);
 export const QR_BROADCAST_DEFAULT_COLOR = '#FFD700';
 
 const BOT_ZONE_PREFIXES = /^(protect_|sign[-_]|booth_|dome_|arena_|orp_)/i;
@@ -93,7 +92,7 @@ export function normaliseHudMode(value) {
   const raw = String(value ?? 'top-right').trim().toLowerCase().replace(/_/g, '-');
   if (raw === 'topright' || raw === 'top-right' || raw === 'broadcast') return 'top-right';
   if (raw === 'zone' || raw === 'zone-banner' || raw === 'banner') return 'zone';
-  throw new ValidationError('HUD mode must be Top-Right (global.say) or Zone Banner (zones.editcustomzone).');
+  throw new ValidationError('HUD mode must be Top-Right (serverbroadcastmessage) or Zone Banner (zones.editcustomzone).');
 }
 
 /**
@@ -111,7 +110,7 @@ export function buildQrZoneBanner({ url, topText = '', sideText = '', bottomText
 function zoneBannerTooLong(length) {
   return new ValidationError(
     `A Zone Banner holds ${QR_BROADCAST_LIMITS.zoneMessageMax} characters. ` +
-      `This banner text needs ${length} characters, so shorten the text or use hud_mode Top-Right (QR in global.say).`,
+      `This banner text needs ${length} characters, so shorten the text or use hud_mode Top-Right (QR in serverbroadcastmessage).`,
   );
 }
 
@@ -204,7 +203,7 @@ export function qrBroadcastSummary(row) {
     ].join(' · ');
   }
   return [
-    'Top-right SERVER BROADCAST (QR in global.say)',
+    'Top-right SERVER BROADCAST (QR in serverbroadcastmessage)',
     `QR ${row.qr_position}`,
     `every ${row.interval_minutes} min`,
     `colour ${row.color}`,
@@ -344,7 +343,7 @@ export async function sendQrBroadcast({ guildId, connection, broadcast, layout =
     return { layout: built, reply: 'zone banner updated', hud_mode: 'zone' };
   }
 
-  const reply = await sendQrSay({ connection, lines: built.lines });
+  const reply = await sendQrBroadcastCommand({ connection, lines: built.lines });
   return { layout: built, reply, hud_mode: 'top-right' };
 }
 

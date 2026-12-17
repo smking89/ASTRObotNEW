@@ -13,6 +13,7 @@ import { ValidationError } from '../core/errors.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { sendLogged } from './delivery-log.js';
 import { partnerKitExpired, partnerKitRemainingMinutes } from './partner-board.js';
+import { chatTriggerKey, quickChatPhrase } from '../utils/chat-text.js';
 
 const log = createLogger('kits');
 
@@ -160,10 +161,10 @@ export const DEFAULT_KIT_COMMAND = 'kit givetoplayer "{kit}" "{user}"';
 
 // In-game chat colours: purple for a claim, green for a cooldown with the time
 // in red. The tags are stripped for Discord, which has no colour markup.
-// The console uses `<#RRGGBB>` tags, the same markup as the server's own chat
-// lines. Purple for a claim, green for a cooldown with the time in red.
-export const DEFAULT_CLAIM_MESSAGE = '<#A855F7>Kit {kit} is yours. Have fun!';
-export const DEFAULT_COOLDOWN_MESSAGE = '<#22C55E>Kit {kit} is on cooldown. Try again in <#EF4444>{time}';
+// The console uses `<color=#RRGGBB>...</color>` rich text tags.
+export const DEFAULT_CLAIM_MESSAGE = '<color=#A855F7>Kit {kit} is yours. Have fun!</color>';
+export const DEFAULT_COOLDOWN_MESSAGE =
+  '<color=#22C55E>Kit {kit} is on cooldown. Try again in</color> <color=#EF4444>{time}</color>';
 
 export function stripChatColors(text) {
   return String(text ?? '')
@@ -257,29 +258,19 @@ export function kitMessage(template, values = {}) {
     .trim();
 }
 
-/** A bind and a chat line compare on case, spacing and Quick Chat tags. */
+/** A bind and a chat line compare on case, spacing, tags and Quick Chat tokens. */
 export function normalizeBind(value) {
-  return String(value ?? '')
-    .replace(/^\s*\[qc\]\s*/i, '')
-    .replace(/[.!?]+$/g, '')
-    .replaceAll(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  const phrase = quickChatPhrase(value).replace(/[.!?]+$/g, '').trim();
+  // Keep leading `!` chat words distinct, but share the rest of the chat key.
+  if (phrase.startsWith('!')) return phrase.replaceAll(/\s+/g, ' ').toLowerCase();
+  return chatTriggerKey(phrase);
 }
 
-/**
- * True when a chat line matches a kit bind. A Rust quick-chat line may include
- * its menu label after " - ", so the phrase before the dash also matches.
- */
+/** True when a chat line matches a kit bind. */
 export function bindMatches(bind, message) {
   const target = normalizeBind(bind);
   const text = normalizeBind(message);
-  if (!target || !text) return false;
-  if (target === text) return true;
-  const targetPhrase = normalizeBind(target.split(' - ')[0]);
-  const textPhrase = normalizeBind(text.split(' - ')[0]);
-  if (targetPhrase.length >= 4 && targetPhrase === textPhrase) return true;
-  return targetPhrase.length >= 4 && targetPhrase === text;
+  return Boolean(target && text && target === text);
 }
 
 /** Every chat phrase a kit owns: bind, emote label and emote combo. */

@@ -3,6 +3,7 @@ import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.j
 import { customId, modal } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 import { runtime } from '../core/runtime.js';
 import { renameKitClaim } from '../db/repositories/kit-claims.js';
 import { renameBoothKit } from '../services/zones/box-booths.js';
@@ -24,8 +25,9 @@ const findIndex = (kits, name) =>
 /** /kit-panel admin buttons. Buttons reference a kit by name, never by id. */
 export default {
   id: 'kit',
-  access: 'restricted',
+  access: 'admin',
   async execute(ctx) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Kit Card Studio.');
     const [action] = ctx.args;
     const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
     // A button carries the kit name in its custom id. A select menu carries the

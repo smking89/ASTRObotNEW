@@ -3,12 +3,14 @@ import { CARD_BACKS } from '../services/games/cards.js';
 import { setPref } from '../db/repositories/prefs.js';
 import { modal, customId } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 
 /** /card-style panel buttons. */
 export default {
   id: 'card',
-  access: 'player',
+  access: 'admin',
   async execute(ctx) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Card Style.');
     const [action, key] = ctx.args;
 
     if (action === 'set') {

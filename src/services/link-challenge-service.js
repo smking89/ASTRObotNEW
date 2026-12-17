@@ -3,6 +3,7 @@ import { deleteChallenge, listChallenges, startChallenge } from '../db/repositor
 import { upsertLink } from '../db/repositories/links.js';
 import { applyLinkRolesFromClient } from './platform-role-service.js';
 import { createLogger } from '../core/logger.js';
+import { chatTriggerKey } from '../utils/chat-text.js';
 
 const log = createLogger('link');
 
@@ -36,33 +37,11 @@ export function normalizeChat(value) {
 
 /**
  * Rust Console sends quick chat as a locale token, not English text:
- * `d11_quick_chat_i_need_phrase_format scrap`. This maps the item tokens we
- * have seen in the live feed to the English line on the wheel. Both the plain
- * token and the item shortname are accepted (food / d11_Food, metal.refined /
- * d11_metal_fragments).
+ * `d11_quick_chat_i_need_phrase_format scrap`. The shared chat helper maps the
+ * item tokens to the English line on the wheel.
  */
-const QUICK_CHAT_ITEMS = new Map([
-  ['scrap', 'scrap'],
-  ['stones', 'stones'],
-  ['wood', 'wood'],
-  ['water', 'water'],
-  ['food', 'food'],
-  ['d11_food', 'food'],
-  ['lowgradefuel', 'low grade fuel'],
-  ['metal.refined', 'metal fragments'],
-  ['metal_fragments', 'metal fragments'],
-  ['d11_metal_fragments', 'metal fragments'],
-  ['hatchet', 'hatchet'],
-  ['pickaxe', 'pickaxe'],
-  ['bow.hunting', 'hunting bow'],
-]);
-
 export function canonicalChatText(value) {
-  const raw = String(value ?? '').replace(/\u0000/g, '').trim();
-  const token = raw.match(/^d11_quick_chat_(i_need|i_have)_phrase_format\s+(.+)$/i);
-  if (!token) return normalizeChat(raw);
-  const item = QUICK_CHAT_ITEMS.get(token[2].trim().toLowerCase()) ?? token[2].trim();
-  return normalizeChat(`${token[1].toLowerCase() === 'i_need' ? 'I need' : 'I have'} ${item}`);
+  return chatTriggerKey(value);
 }
 
 export function pickPhrase(random = Math.random) {
@@ -117,7 +96,7 @@ export async function completeLinkFromChat({ guildId, gamertag, message, client 
   if (!name || !text) return false;
 
   const challenge = listChallenges(guildId).find(
-    (row) => normalizeChat(row.gamertag) === name && normalizeChat(row.phrase) === text,
+    (row) => normalizeChat(row.gamertag) === name && canonicalChatText(row.phrase) === text,
   );
   if (!challenge) return false;
 

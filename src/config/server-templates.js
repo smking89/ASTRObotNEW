@@ -192,8 +192,6 @@ const announcement = (name, parentName, topic = undefined) => ({
   ...(topic ? { topic } : {}),
 });
 
-const voice = (name, parentName, userLimit = 0) => ({ name, type: CHANNEL_TYPE.voice, parentName, userLimit });
-
 const category = (name, overwrites = []) => ({ name, overwrites });
 
 /**
@@ -264,12 +262,6 @@ const ESSENTIAL_CATEGORY_SPECS = Object.freeze([
     match: /staff|moderation|management|team|operations/i,
     fallback: () => category('Staff', STAFF_CATEGORY_OVERWRITES),
   },
-  {
-    // Bot operations: the control panel, logs and join/leave feed.
-    key: 'operations',
-    match: /astrobot|control.panel|bot.operations/i,
-    fallback: () => category('AstroBot Operations'),
-  },
 ]);
 
 const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
@@ -305,50 +297,6 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     }),
   },
   {
-    key: 'bot-previews',
-    parent: 'information',
-    types: [CHANNEL_TYPE.text],
-    match: /bot.?previews?|panel.?previews?/i,
-    build: (parent) => ({
-      ...text('bot-previews', parent, 'Screenshots of every AstroBot panel. Staff add them with /preview.'),
-      overwrites: [
-        {
-          type: 'role',
-          name: '@everyone',
-          allow: READ_ONLY,
-          deny: bits('SendMessages', 'CreatePublicThreads', 'SendMessagesInThreads'),
-        },
-      ],
-    }),
-  },
-  {
-    key: 'player-profiles',
-    parent: 'information',
-    types: [CHANNEL_TYPE.text],
-    match: /player.profile|profiles/i,
-    build: (parent) => ({
-      ...text('player-profiles', parent, 'AstroBot player identities and master profiles.'),
-      overwrites: [
-        {
-          type: 'role',
-          name: '@everyone',
-          allow: READ_ONLY,
-          deny: bits('SendMessages', 'CreatePublicThreads', 'SendMessagesInThreads'),
-        },
-      ],
-    }),
-  },
-  {
-    key: 'add-astrobot',
-    parent: 'information',
-    types: [CHANNEL_TYPE.text],
-    match: /add.astrobot|invite.astrobot|bot.invite/i,
-    build: (parent) => ({
-      ...text('add-astrobot', parent, 'Invite AstroBot to another server.'),
-      overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
-    }),
-  },
-  {
     key: 'announcements',
     parent: 'information',
     types: [CHANNEL_TYPE.text, CHANNEL_TYPE.announcement],
@@ -373,68 +321,19 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     }),
   },
   {
-    key: 'events',
-    parent: 'community',
-    types: [CHANNEL_TYPE.text],
-    match: /\bevents?\b|event.?hub/i,
-    build: (parent) => text('events', parent, 'Custom events, schedules and The Booth.'),
-  },
-  {
-    key: 'shop',
-    parent: 'community',
-    types: [CHANNEL_TYPE.text],
-    match: /\b(shop|store)\b/i,
-    build: (parent) => text('shop', parent, 'Buy items, kits and currency with /shop.'),
-  },
-  {
-    key: 'lfg',
-    parent: 'community',
-    types: [CHANNEL_TYPE.text],
-    match: /\b(lfg|looking.for.group|find.a.team|team.find)\b/i,
-    build: (parent) => text('looking-for-group', parent, 'Find teammates and post local or global LFG listings.'),
-  },
-  {
-    key: 'partners',
-    parent: 'community',
-    types: [CHANNEL_TYPE.text, CHANNEL_TYPE.announcement],
-    match: /partner|partnership|collab/i,
-    build: (parent) => text('partners', parent, 'Partnership announcements and cross-server partner updates.'),
-  },
-  {
-    key: 'staff-chat',
-    parent: 'staff',
-    types: [CHANNEL_TYPE.text],
-    match: /staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i,
-    build: (parent) => text('staff-chat', parent, 'Staff discussion.'),
-  },
-  {
-    key: 'staff-logs',
-    parent: 'staff',
-    types: [CHANNEL_TYPE.text],
-    match: /staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i,
-    build: (parent) => text('staff-logs', parent, 'Moderation and audit log.'),
-  },
-  {
-    key: 'general-voice',
-    parent: 'community',
-    types: [CHANNEL_TYPE.voice],
-    match: /general.(voice|vc)|community.voice/i,
-    build: (parent) => voice('General VC', parent),
-  },
-  {
     key: 'staff-panel',
     parent: 'staff',
     types: [CHANNEL_TYPE.text],
     match: /astrobot.staff|staff.panel|admin.panel/i,
-    build: (parent) => text('astrobot-staff', parent, 'Staff control panel — every admin tool in one place.'),
+    build: (parent) => text('astrobot-staff', parent, 'Staff control panel — moderation, staff, wipes and server status. Admin tools use /admin-panel.'),
   },
   {
     key: 'panel',
-    parent: 'operations',
+    parent: 'community',
     types: [CHANNEL_TYPE.text],
-    match: /astrobot.panel|control.panel|bot.panel|panel/i,
+    match: /astrobot.panel|control.panel|bot.panel/i,
     build: (parent) => ({
-      ...text('astrobot-panel', parent, 'Server control panel — every action without a slash command.'),
+      ...text('astrobot-panel', parent, 'AstroBot Player Panel — teleports, raids, rewards, kits, games, support and more.'),
       // Read-only for players; AstroBot posts with its own permissions.
       overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
     }),
@@ -707,12 +606,6 @@ function addEssentials(template) {
     categoryNames.set(spec.key, match.name);
   }
 
-  // The bot's own operations category belongs directly under information, not
-  // at the bottom of the sidebar.
-  const infoAt = categories.findIndex((entry) => String(entry.name) === categoryNames.get('information'));
-  const opsAt = categories.findIndex((entry) => String(entry.name) === categoryNames.get('operations'));
-  if (infoAt >= 0 && opsAt > infoAt + 1) categories.splice(infoAt + 1, 0, categories.splice(opsAt, 1)[0]);
-
   const channels = [...(payload.channels ?? [])];
   const channelNames = new Map();
   for (const spec of ESSENTIAL_CHANNEL_SPECS) {
@@ -819,21 +712,16 @@ function addEssentials(template) {
   const panelTypes = new Set(
     panels.map((entry) => (String(entry?.type ?? '').toLowerCase() === 'tickets' ? 'support' : String(entry?.type ?? '').toLowerCase())),
   );
-  for (const type of ['support', 'events', 'shop', 'hub', 'staff-hub', 'qrbroadcast', 'signs', 'player-profile', 'bot-previews']) {
+  for (const type of ['support', 'hub', 'staff-hub', 'admin-hub', 'qrbroadcast', 'signs']) {
     if (panelTypes.has(type)) continue;
-    // Two master panels, two homes: players get the control-panel channel,
-    // staff get the staff panel channel. QR broadcasts and signs are staff
-    // tools, so their cards live beside the staff panel card.
+    // One Player Panel card lives in the control-panel channel. Staff Panel,
+    // Admin Panel, QR Broadcasts and Signs cards share the staff panel channel.
     const channelName =
       type === 'hub'
         ? channelNames.get('panel') ?? channelNames.get('general')
-        : type === 'staff-hub' || type === 'qrbroadcast' || type === 'signs'
+        : type === 'staff-hub' || type === 'admin-hub' || type === 'qrbroadcast' || type === 'signs'
           ? channelNames.get('staff-panel') ?? channelNames.get('staff-chat')
-          : type === 'player-profile'
-            ? channelNames.get('player-profiles') ?? channelNames.get('general')
-            : type === 'bot-previews'
-              ? channelNames.get('bot-previews') ?? channelNames.get('general')
-              : channelNames.get(type);
+          : channelNames.get(type);
     if (!channelName) continue;
     panels.push({ type, channelName });
     panelTypes.add(type);
@@ -979,7 +867,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'rust-community',
     name: 'Rust Console Community',
-    description: 'Full community layout: rules, announcements, shop, clans and staff areas.',
+    description: 'Lean community layout: information, chat, live feeds, staff panel and support. Shop, kits, events and teams live in the Player Panel.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -989,61 +877,47 @@ const BASE_PRESETS = Object.freeze([
       role('Member', 0x95a5a6),
     ],
     staffRoles: ['Admin', 'Moderator', 'Staff'],
-    panels: [
-      { type: 'shop', channelName: 'shop' },
-    ],
     categories: [
       category('Information'),
-      category('Rust Server'),
       category('Community'),
-      category('Clans'),
       category('Staff', STAFF_CATEGORY_OVERWRITES),
+      category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
     ],
     channels: [
       text('welcome', 'Information', 'Welcome to the server — start here.'),
       announcement('announcements', 'Information', 'Server news, wipes and events.'),
       text('rules', 'Information', 'Community rules. Read before posting.'),
-      text('server-info', 'Rust Server', 'Connection details, wipe schedule and server settings.'),
-      text('wipe-schedule', 'Rust Server', 'Upcoming wipes and map changes.'),
-      text('shop', 'Rust Server', 'Buy items, kits and currency with /shop.'),
       text('general', 'Community', 'General chat.'),
-      text('clips', 'Community', 'Share your best plays.'),
-      text('suggestions', 'Community', 'Ideas for the server and community.'),
-      text('clan-recruitment', 'Clans', 'Clans recruiting players.'),
-      text('team-logs', 'Clans', 'Clan and team activity log.'),
-      text('staff-chat', 'Staff', 'Staff discussion.'),
-      text('staff-logs', 'Staff', 'Moderation and audit log.'),
-      voice('General VC', 'Community'),
-      voice('Raid VC', 'Rust Server'),
-      voice('Staff VC', 'Staff'),
+      text('raid-alerts', 'Community', 'Raid alerts from the Rust server.'),
+      text('leaderboard', 'Community', 'Top players by kills, playtime and score.'),
     ],
   }),
   preset({
     id: 'wipe-server',
     name: 'Rust Wipe Server',
-    description: 'Server-first layout for a wipe community: info, wipe schedule, shop and chat.',
+    description: 'Lean wipe-server layout: information, chat, staff panel and support. Shop, kits and events live in the Player Panel.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
       role('Rust Player', 0x2ecc71),
     ],
     staffRoles: ['Admin', 'Moderator'],
-    panels: [
-      { type: 'shop', channelName: 'shop' },
+    categories: [
+      category('Information'),
+      category('Community'),
+      category('Staff', STAFF_CATEGORY_OVERWRITES),
+      category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
     ],
-    categories: [category('Server'), category('Community')],
     channels: [
-      text('server-info', 'Server', 'Host, port, wipe schedule and rules.'),
-      text('wipe-schedule', 'Server', 'Next wipe and map details.'),
-      text('shop', 'Server', 'Server shop and kits.'),
+      text('welcome', 'Information', 'Welcome to the server — start here.'),
+      text('rules', 'Information', 'Community rules. Read before posting.'),
       text('general', 'Community', 'General chat.'),
-      voice('General VC', 'Community'),
     ],
   }),
   preset({
     id: 'minimal',
     name: 'Minimal Starter',
-    description: 'Small layout for a new server: welcome, rules, general chat and one voice channel.',
+    description: 'Small layout for a new server: welcome, rules, general chat, support and the control panels.',
     roles: [role('Staff', 0x3498db, STAFF_PERMS, { hoist: true }), role('Member', 0x95a5a6)],
     staffRoles: ['Staff'],
     categories: [category('Information'), category('Community')],
@@ -1051,42 +925,35 @@ const BASE_PRESETS = Object.freeze([
       text('welcome', 'Information', 'Say hello.'),
       text('rules', 'Information', 'Community rules.'),
       text('general', 'Community', 'General chat.'),
-      voice('General VC', 'Community'),
     ],
   }),
   preset({
     id: 'rust-server-lean',
     name: 'Rust Server Lean',
-    description: 'Small Rust server layout: information, server feeds, chat, staff and support. No unused channels.',
+    description: 'Small Rust server layout: information, live feeds, chat, staff panel and support. No unused channels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
       role('Rust Player', 0x2ecc71),
     ],
     staffRoles: ['Admin', 'Moderator'],
-    panels: [
-      { type: 'shop', channelName: 'shop' },
-      { type: 'leaderboards', channelName: 'leaderboard' },
-    ],
     categories: [
       category('Information'),
-      category('Rust Server'),
       category('Community'),
       category('Staff', STAFF_CATEGORY_OVERWRITES),
       category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
     ],
     channels: [
-      text('server-info', 'Rust Server', 'Host, port, wipe schedule and rules.'),
-      text('wipe-schedule', 'Rust Server', 'Next wipe and map details.'),
-      text('raid-alerts', 'Rust Server', 'Raid alerts from the Rust server.'),
-      text('leaderboard', 'Rust Server', 'Top players by kills, playtime and score.'),
-      voice('Raid VC', 'Rust Server'),
+      text('server-info', 'Information', 'Host, port, wipe schedule and rules.'),
+      text('wipe-schedule', 'Information', 'Next wipe and map details.'),
+      text('raid-alerts', 'Community', 'Raid alerts from the Rust server.'),
+      text('leaderboard', 'Community', 'Top players by kills, playtime and score.'),
     ],
   }),
   preset({
     id: 'community-hub',
     name: 'Community Hub',
-    description: 'Community layout: clips, ideas, teams, daily rewards, staff and support. No unused channels.',
+    description: 'Lean community layout: rules, announcements, chat, staff panel and support. No unused channels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -1094,26 +961,15 @@ const BASE_PRESETS = Object.freeze([
       role('Player', 0x2ecc71),
     ],
     staffRoles: ['Admin', 'Moderator'],
-    panels: [
-      { type: 'shop', channelName: 'shop' },
-      { type: 'teams', channelName: 'clan-recruitment' },
-      { type: 'rewards', channelName: 'rewards' },
-      { type: 'leaderboards', channelName: 'leaderboard' },
-    ],
     categories: [
       category('Information'),
       category('Community'),
-      category('Clans'),
       category('Staff', STAFF_CATEGORY_OVERWRITES),
       category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
     ],
     channels: [
-      text('clips', 'Community', 'Share your best plays.'),
-      text('suggestions', 'Community', 'Ideas for the server and community.'),
-      text('leaderboard', 'Community', 'Top players by kills, playtime and score.'),
-      text('rewards', 'Community', 'Daily rewards and login streaks.'),
-      text('clan-recruitment', 'Clans', 'Clans and teams recruiting players.'),
-      voice('Teams VC', 'Clans'),
+      text('rules', 'Information', 'Community rules. Read before posting.'),
+      text('general', 'Community', 'General chat.'),
     ],
   }),
   preset({
@@ -1144,37 +1000,32 @@ const BASE_PRESETS = Object.freeze([
     panels: [
       { type: 'support', channelName: SUPPORT.playerChannel },
       { type: 'bot-owner-support', channelName: SUPPORT.botOwnerChannel },
-      { type: 'leaderboards', channelName: 'leaderboard' },
     ],
     categories: [
       category('info', READ_ONLY_CATEGORY_OVERWRITES),
-      category('global-status', READ_ONLY_CATEGORY_OVERWRITES),
-      category('rust-server'),
       category('Community'),
       category('astro-staff', STAFF_ONLY_OVERWRITES),
-      category(SUPPORT.category, SUPPORT_CATEGORY_OVERWRITES),
     ],
     channels: [
-      text('applications', 'info', 'Staff applications and recruitment.'),
       text('wipe-schedule', 'info', 'Wipe schedules, ORP and raid rules.'),
       text('link-account', 'info', 'Connect your console account to AstroBot with /link.'),
       {
         ...text(
           'global-players-queue',
-          'global-status',
+          'Community',
           'Combined live player population and queue information across all connected AstroBot Rust Console servers.',
         ),
         overwrites: VIEW_ONLY_CHANNEL_OVERWRITES,
       },
       text(
         'global-killfeed',
-        'global-status',
+        'Community',
         'Combined killfeed from every connected AstroBot Rust server, validated and updated every 5 seconds.',
       ),
-      { ...text('players-queue', 'rust-server', 'Live server population and player queue.'), overwrites: VIEW_ONLY_CHANNEL_OVERWRITES },
-      text('raid-alerts', 'rust-server', 'Server-specific RaidLink alerts.'),
-      text('pve-feed', 'rust-server', 'Animal, scientist and other NPC kills.'),
-      text('leaderboard', 'rust-server', 'Server-specific player rankings.'),
+      { ...text('players-queue', 'Community', 'Live server population and player queue.'), overwrites: VIEW_ONLY_CHANNEL_OVERWRITES },
+      text('raid-alerts', 'Community', 'Server-specific RaidLink alerts.'),
+      text('pve-feed', 'Community', 'Animal, scientist and other NPC kills.'),
+      text('leaderboard', 'Community', 'Server-specific player rankings.'),
       {
         ...text(SUPPORT.botOwnerChannel, SUPPORT.category, 'Private support for verified bot owners.'),
         overwrites: BOT_OWNER_SUPPORT_OVERWRITES,
@@ -1200,27 +1051,47 @@ const networkRoles = networkPreset?.payload.roles ?? [];
 const OFFICIAL_FEATURES_CHANNEL = 'astro-features';
 const OFFICIAL_WIKI_CHANNEL = 'astro-wiki';
 const officialChannels = [...(networkPreset?.payload.channels ?? [])];
-if (!officialChannels.some((entry) => entry.name === OFFICIAL_FEATURES_CHANNEL)) {
-  const after = officialChannels.findIndex((entry) => String(entry.name).includes('astro-rules'));
+const officialReadOnlyChannel = (name, topic) => ({
+  ...text(name, 'info', topic),
+  overwrites: [
+    {
+      type: 'role',
+      name: '@everyone',
+      allow: READ_ONLY,
+      deny: bits('SendMessages', 'CreatePublicThreads', 'SendMessagesInThreads'),
+    },
+  ],
+});
+// The invite and panel-preview channels belong to the official guild only.
+for (const entry of [
+  officialReadOnlyChannel('bot-previews', 'Screenshots of every AstroBot panel. Staff add them with /preview.'),
+  officialReadOnlyChannel('add-astrobot', 'Invite AstroBot to another server.'),
+]) {
+  if (officialChannels.some((channel) => templateKey(channel.name) === templateKey(entry.name))) continue;
+  const after = officialChannels.findIndex((channel) => templateKey(channel.name) === 'bot-updates');
+  officialChannels.splice(after >= 0 ? after + 1 : 0, 0, entry);
+}
+if (!officialChannels.some((entry) => templateKey(entry.name) === templateKey(OFFICIAL_FEATURES_CHANNEL))) {
+  const after = officialChannels.findIndex((entry) => templateKey(entry.name) === 'rules');
   officialChannels.splice(after >= 0 ? after + 1 : 0, 0, text(
     OFFICIAL_FEATURES_CHANNEL,
     'info',
-    'Every AstroBot feature: economy, polls, analytics, games, teams and templates.',
+    'Every AstroBot feature: events, teleports, Combat Lock, Dial-A-Ride, games, teams, panels and templates.',
   ));
 }
-if (!officialChannels.some((entry) => entry.name === OFFICIAL_WIKI_CHANNEL)) {
-  const after = officialChannels.findIndex((entry) => entry.name === OFFICIAL_FEATURES_CHANNEL);
+if (!officialChannels.some((entry) => templateKey(entry.name) === templateKey(OFFICIAL_WIKI_CHANNEL))) {
+  const after = officialChannels.findIndex((entry) => templateKey(entry.name) === templateKey(OFFICIAL_FEATURES_CHANNEL));
   officialChannels.splice(after >= 0 ? after + 1 : 0, 0, text(
     OFFICIAL_WIKI_CHANNEL,
     'info',
-    'AstroBot wiki: guides for commands, coins, games, teams, support and staff tools.',
+    'AstroBot wiki: guides for commands, panels, events, teleports, games, support and staff tools.',
   ));
 }
 // The bot owner sells VIP kits from one public channel. It belongs to the
 // official guild like the feature guide, not to a customer layout.
 const OFFICIAL_VIP_STORE_CHANNEL = 'vip-store';
-if (!officialChannels.some((entry) => String(entry.name) === OFFICIAL_VIP_STORE_CHANNEL)) {
-  const after = officialChannels.findIndex((entry) => String(entry.name) === OFFICIAL_WIKI_CHANNEL);
+if (!officialChannels.some((entry) => templateKey(entry.name) === templateKey(OFFICIAL_VIP_STORE_CHANNEL))) {
+  const after = officialChannels.findIndex((entry) => templateKey(entry.name) === templateKey(OFFICIAL_WIKI_CHANNEL));
   officialChannels.splice(
     after >= 0 ? after + 1 : 0,
     0,
@@ -1234,9 +1105,6 @@ if (!officialPanels.some((entry) => entry.type === 'features')) {
 }
 if (!officialPanels.some((entry) => entry.type === 'wiki')) {
   officialPanels.push({ type: 'wiki', channelName: OFFICIAL_WIKI_CHANNEL });
-}
-if (!officialPanels.some((entry) => entry.type === 'events')) {
-  officialPanels.push({ type: 'events', channelName: 'events' });
 }
 
 const OFFICIAL_PRESET = addEssentials({

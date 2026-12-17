@@ -32,6 +32,9 @@ import { flagCombatFromDamage, flagCombatFromKill } from '../combat-service.js';
 import { handleUnifiedChat } from '../action-engine.js';
 import { handleEventChat, handleEventKill } from '../custom-event-service.js';
 import { handleRaidAlertChat } from '../raid-alert-service.js';
+import { ingestConsoleLine, ingestParsedEvent, resolveWeapon } from '../game-intelligence/index.js';
+import { extractRawWeapon } from '../game-intelligence/rce-weapons.js';
+import { handleQuickChatRewards } from '../quick-chat-rewards.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -50,6 +53,9 @@ export class TelemetryRouter {
     this.raidBuckets = new Map();
     // Last position seen for a gamertag, used for the {Distance} placeholder.
     this.playerCoords = new Map();
+    // Rust Console echoes every player chat line twice: a `[CHAT LOCAL]`
+    // console line and a Chat frame about 50ms apart. Handle each line once.
+    this.recentChats = new Map();
   }
 
   async handle(server, event) {
@@ -74,6 +80,19 @@ export class TelemetryRouter {
       }
     } catch (error) {
       log.warn(`UCORD event store failed for ${event.kind}`, error);
+    }
+
+    // Team kill needs linked team ids before the shared classifier stores it.
+    if (event.kind === 'kill') this.markTeamKill(event);
+
+    // Shared KOBA Game Intelligence pipeline. Chat is ingested after the
+    // duplicate-frame check in handleChat, so one chat line stores once.
+    if (event.kind !== 'chat') {
+      try {
+        ingestParsedEvent({ server, event });
+      } catch (error) {
+        log.warn(`Game Intelligence ingest failed for ${event.kind}: ${error.message}`);
+      }
     }
 
     try {
@@ -114,7 +133,42 @@ export class TelemetryRouter {
     }
   }
 
+  /** Marks a kill between two linked teammates before shared ingest. */
+  markTeamKill(event) {
+    if (event.teamKill !== undefined) return event.teamKill === true;
+    if (event.kind !== 'kill' || event.npc || event.suicide) {
+      event.teamKill = false;
+      return false;
+    }
+    const killer = resolveIdentity(event.guildId, event.killer?.name);
+    const victim = resolveIdentity(event.guildId, event.victim?.name);
+    event.teamKill = Boolean(
+      killer?.teamId && victim?.teamId && String(killer.teamId) === String(victim.teamId),
+    );
+    return event.teamKill;
+  }
+
+  normalizeKillWeapon(event) {
+    const raw = extractRawWeapon(event.weapon_raw ?? event.weaponRaw ?? event.weapon);
+    if (!raw) {
+      event.weapon = 'Unknown';
+      event.weapon_resolution = null;
+      return null;
+    }
+    const resolved = resolveWeapon(raw);
+    if (resolved?.display_name) {
+      event.weapon = resolved.display_name;
+      event.weapon_resolution = resolved;
+      return resolved;
+    }
+    // Keep the raw token for logs/storage; the killfeed shows a safe fallback.
+    event.weapon = raw;
+    event.weapon_resolution = resolved ?? null;
+    return resolved;
+  }
+
   async handleKill(server, event) {
+    this.normalizeKillWeapon(event);
     if (event.npc) {
       // Keep the exact console line for every NPC name that has no readable
       // label, so a missing prefab can be added to NPC_LABELS without guessing.
@@ -128,6 +182,7 @@ export class TelemetryRouter {
     }
 
     const settings = getGuildSettings(event.guildId);
+    this.markTeamKill(event);
     const killer = resolveIdentity(event.guildId, event.killer?.name);
     const victim = resolveIdentity(event.guildId, event.victim?.name);
     try {
@@ -317,8 +372,10 @@ export class TelemetryRouter {
   async handleEnvironment(server, event) {
     const settings = getGuildSettings(event.guildId);
     if (!settings.killfeed.enabled) return;
+    const intel = settings.intelligence?.pve ?? {};
+    if (intel.environmental === false) return;
 
-    const channelId = settings.channels.pveFeed || settings.channels.killfeed;
+    const channelId = intel.environmentalChannelId || settings.channels.pveFeed || settings.channels.killfeed;
     const channel = await this.resolveChannel(event.guildId, channelId);
     if (!channel) return;
 
@@ -508,6 +565,22 @@ export class TelemetryRouter {
   async handleChat(server, event) {
     if (!event.message) return;
 
+    const chatKey = `${event.guildId}:${String(event.player?.name ?? '').toLowerCase()}:${String(event.message).trim().toLowerCase()}`;
+    const now = Date.now();
+    if (now - Number(this.recentChats.get(chatKey) ?? 0) < 1500) return;
+    this.recentChats.set(chatKey, now);
+    if (this.recentChats.size > 200) {
+      for (const [key, at] of this.recentChats) {
+        if (now - at > 10_000) this.recentChats.delete(key);
+      }
+    }
+
+    try {
+      ingestParsedEvent({ server, event });
+    } catch (error) {
+      log.warn(`Game Intelligence chat ingest failed: ${error.message}`);
+    }
+
     // Chat-verified linking: the phrase the bot picked, sent by the gamertag
     // that asked for the link. This is the only proof of account ownership.
     const linkedNow = await completeLinkFromChat({
@@ -603,6 +676,22 @@ export class TelemetryRouter {
       return;
     }
 
+    // Quick Chat rewards run through their own module. A configured trigger
+    // or primer is handled here; an unconfigured kit falls through to the
+    // normal kit bind path below.
+    const quickChatResult = await handleQuickChatRewards({
+      guildId: event.guildId,
+      serverId: server.serverId,
+      gamertag: event.player?.name,
+      message: event.message,
+      connection: this.rconManager.connectionFor(event.guildId),
+      client: this.client,
+    }).catch((error) => {
+      log.warn('Quick Chat reward failed', error);
+      return null;
+    });
+    if (quickChatResult?.handled) return;
+
     // A kit bind is a chat word an owner set on a kit, for example `!starter`.
     const kitResult = await claimKitFromChat({
       guildId: event.guildId,
@@ -657,6 +746,19 @@ export class TelemetryRouter {
    */
   async handleZoneLine(server, line) {
     const text = String(line ?? '').trim();
+    // Supplied [Kill]/[Downed]/[Death]/[Team]/[Connection]/[Auth]/[Chat]
+    // patterns are not parsed by parseLine(); route them to the shared store
+    // with pattern-unverified confidence until a real capture confirms them.
+    try {
+      ingestConsoleLine({
+        line: text,
+        guildId: server.guildId,
+        serverId: server.serverId,
+        provider: 'rcon',
+      });
+    } catch (error) {
+      log.warn(`Game Intelligence line ingest failed: ${error.message}`);
+    }
     const booth = parseBoothMarker(text);
     const portal = text.match(/\[PORTAL:([A-Za-z0-9_-]{1,20})\]/i);
     if (!booth && !portal) {

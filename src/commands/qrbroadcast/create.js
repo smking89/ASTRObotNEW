@@ -61,20 +61,20 @@ export default {
     sub.addStringOption((option) =>
       option
         .setName('color')
-        .setDescription('Top-Right QR text colour: Cyan, Red, White or #RRGGBB. Default #FFD700.')
+        .setDescription('Promo text colour: Cyan, Red, White or #RRGGBB. Default #FFD700.')
         .setRequired(false)
         .setMaxLength(40),
     );
     sub.addIntegerOption((option) =>
       option
         .setName('size')
-        .setDescription('Top-Right QR text size percent, clamped to 40-150. Default 80.')
+        .setDescription('Promo text size percent, clamped to 40-150. Default 80.')
         .setRequired(false)
         .setMinValue(10)
         .setMaxValue(300),
     );
     sub.addBooleanOption((option) =>
-      option.setName('bold').setDescription('Top-Right QR: wrap text in <b> bold. Default false.').setRequired(false),
+      option.setName('bold').setDescription('Top-Right QR: wrap promo text in <b> bold. Default false.').setRequired(false),
     );
     sub.addIntegerOption((option) =>
       option
@@ -87,10 +87,10 @@ export default {
     sub.addStringOption((option) =>
       option
         .setName('hud_mode')
-        .setDescription('Top-Right QR in global.say or a short Zone Banner text. Default Top-Right.')
+        .setDescription('Top-Right QR in serverbroadcastmessage or a short Zone Banner text. Default Top-Right.')
         .setRequired(false)
         .addChoices(
-          { name: 'Top-Right (QR in global.say)', value: 'top-right' },
+          { name: 'Top-Right (QR in serverbroadcastmessage)', value: 'top-right' },
           { name: 'Zone Banner (text, no QR)', value: 'zone' },
         ),
     );

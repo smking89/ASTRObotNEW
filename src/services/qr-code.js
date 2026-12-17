@@ -4,44 +4,36 @@ import { resolveColor } from '../config/colour-words.js';
 import { sanitizeInGameText } from '../utils/text.js';
 
 /**
- * A QR code as Unicode block characters, for one game chat message.
+ * A QR code drawn with Rust rich-text mark cells and sent with
+ * `serverbroadcastmessage`.
  *
- * The code has a one-module light quiet zone. Two module rows become one text
- * row. Light modules are visible blocks and dark modules are spaces: WebRCON
- * keeps spaces, so the payload stays small and every cell keeps the same
- * width. Error correction is L, so the code stays small.
- *
- * The wrapper tags and promo layout match the method tested on the live Rust
- * server. Rows use real newline bytes, and `global.say` carries no outer
- * quotes.
+ * Dark modules are two full block characters on a black mark; light modules
+ * are one space on a white mark, matching the tested command. The rows stay
+ * inside one quoted `serverbroadcastmessage "..."` command, with real newline
+ * bytes between rows. `global.say` is not used.
  */
 
 export const QR_ECC = 'L';
 /** Version 1 is 21x21, version 2 is 25x25. */
 export const QR_SIZES = Object.freeze({ 1: 21, 2: 25 });
-export const QR_BLOCKS = Object.freeze({ bothLight: '█', topLight: '▀', bottomLight: '▄', bothDark: ' ' });
+export const QR_BLOCKS = Object.freeze({ dark: '██', light: '  ' });
 export const QR_QUIET_ZONE = 1;
-export const QR_LINE_HEIGHT = 55;
-export const QR_MSPACE = '0.52em';
+export const QR_SIZE = 16;
+export const QR_MSPACE = '0.5em';
+export const QR_DARK_MARK = '#000000';
+export const QR_LIGHT_MARK = '#FFFFFF';
 export const QR_PROMO_GOLD = '#FFD700';
 export const QR_PROMO_SIZE = '80%';
 export const QR_PROMO_LINE_LENGTH = 32;
 export const QR_MAX_PROMO_LINES = 4;
-/** A link that does not fit version 2 grows to the smallest version that fits. */
-export const QR_MAX_VERSION = 10;
 /** QR placement inside a broadcast layout. */
 export const QR_POSITIONS = Object.freeze(['left', 'right', 'top', 'bottom']);
-/** Font size percent limits for the new broadcast text tags. */
+/** Promo text size percent limits. */
 export const QR_FONT_MIN = 40;
 export const QR_FONT_MAX = 150;
 export const QR_FONT_DEFAULT = 80;
 export const QR_BROADCAST_TEXT_LINES = 4;
 export const QR_BROADCAST_TEXT_LENGTH = 40;
-
-const WRAP_OPEN = `<line-height=${QR_LINE_HEIGHT}%><mspace=${QR_MSPACE}>`;
-const WRAP_CLOSE = `</mspace></line-height>`;
-const MSPACE_OPEN = `<mspace=${QR_MSPACE}>`;
-const MSPACE_CLOSE = '</mspace>';
 
 /** The boolean matrix of a QR code, top row first. True is a dark module. */
 export function buildQrMatrix(text, { version = null } = {}) {
@@ -85,30 +77,34 @@ export function addQuietZone(rows, border = QR_QUIET_ZONE) {
   return out;
 }
 
-/**
- * Two module rows become one text row. Light modules are visible blocks:
- * both light is a full block, top light is an upper half block, bottom light
- * is a lower half block. Two dark modules become `darkCell` (a standard space
- * by default, which WebRCON keeps).
- */
-export function matrixToBlockRows(rows, { darkCell = QR_BLOCKS.bothDark } = {}) {
-  const lines = [];
-  for (let y = 0; y < rows.length; y += 2) {
-    let line = '';
-    for (let x = 0; x < rows[y].length; x += 1) {
-      const topDark = Boolean(rows[y][x]);
-      const bottomDark = Boolean(rows[y + 1]?.[x]);
-      if (!topDark && !bottomDark) line += QR_BLOCKS.bothLight;
-      else if (!topDark && bottomDark) line += QR_BLOCKS.topLight;
-      else if (topDark && !bottomDark) line += QR_BLOCKS.bottomLight;
-      else line += darkCell;
-    }
-    lines.push(line);
-  }
-  return lines;
+/** Plain preview rows: dark modules are `██`, light modules are two spaces. */
+export function matrixToBlockRows(rows) {
+  return rows.map((row) => row.map((dark) => (dark ? QR_BLOCKS.dark : QR_BLOCKS.light)).join(''));
 }
 
-/** Clamp a font size percent to the safe range. */
+/** One row of rich-text cells: neighbouring modules of the same colour share a mark. */
+export function matrixToMarkupRows(rows) {
+  return rows.map((row) => {
+    let line = '';
+    let start = 0;
+    for (let x = 1; x <= row.length; x += 1) {
+      if (x < row.length && Boolean(row[x]) === Boolean(row[start])) continue;
+      const dark = Boolean(row[start]);
+      const modules = x - start;
+      const cells = dark ? '█'.repeat(modules * 2) : ' '.repeat(modules);
+      line += dark ? `<mark=${QR_DARK_MARK}>${cells}</mark>` : `<mark=${QR_LIGHT_MARK}>${cells}</mark>`;
+      start = x;
+    }
+    return line;
+  });
+}
+
+/** One QR text row inside the tested size and spacing tags. */
+export function qrRowMarkup(cells) {
+  return `<size=${QR_SIZE}><mspace=${QR_MSPACE}>${cells}</mspace></size>`;
+}
+
+/** Clamp a promo font size percent to the safe range. */
 export function clampQrFontSize(value) {
   if (value == null || value === '') return QR_FONT_DEFAULT;
   const number = Math.round(Number(value));
@@ -195,55 +191,10 @@ export function promoMarkup(text, index = 0) {
   return `<size=${QR_PROMO_SIZE}><b>${text}</b></size>`;
 }
 
-/**
- * The finished text rows. The code carries a one-module quiet zone.
- * `promo` goes to the right of the middle rows: the first two lines are gold
- * and bold, the third is small, and the fourth is small and bold. `tags`
- * wraps the code in `<line-height=55%><mspace=0.52em>`; without it the rows
- * are plain text. Dark modules are spaces in both forms.
- */
-export function buildQrLines({ url, promo = '', version = null, tags = true } = {}) {
-  const qr = buildQrMatrix(url, { version });
-  const framed = addQuietZone(qr.rows);
-
-  const plain = matrixToBlockRows(framed);
-  const promos = splitPromo(promo);
-  const firstPromoRow = Math.max(0, Math.ceil(plain.length / 2) - QR_MAX_PROMO_LINES);
-
-  let lines;
-  if (tags) {
-    lines = plain.map((line, index) => {
-      const promoIndex = index - firstPromoRow;
-      const withPromo =
-        promoIndex >= 0 && promoIndex < promos.length
-          ? `${line}${MSPACE_CLOSE}${promoMarkup(promos[promoIndex], promoIndex)}${MSPACE_OPEN}`
-          : line;
-      const open = index === 0 ? WRAP_OPEN : '';
-      const close = index === plain.length - 1 ? WRAP_CLOSE : '';
-      return `${open}${withPromo}${close}`;
-    });
-  } else {
-    lines = plain.map((line, index) => {
-      const promoIndex = index - firstPromoRow;
-      return promoIndex >= 0 && promoIndex < promos.length ? `${line}  ${promos[promoIndex]}` : line;
-    });
-  }
-
-  return {
-    lines,
-    plain,
-    promos,
-    version: qr.version,
-    modules: qr.size,
-    width: framed[0].length,
-    rows: plain.length,
-  };
-}
-
 const visibleLength = (text) => [...String(text ?? '')].length;
 const padVisibleEnd = (text, width) => `${text}${' '.repeat(Math.max(0, width - visibleLength(text)))}`;
 
-/** Compact layout for Discord panels, where a 27-column QR block cannot fit beside words. */
+/** Compact layout for Discord panels, where a full marked QR block is too wide. */
 function compactBroadcastPreview({ position, top, side, bottom }) {
   if (position === 'left') {
     const rows = side.length
@@ -262,13 +213,98 @@ function compactBroadcastPreview({ position, top, side, bottom }) {
 }
 
 /**
- * A full QR broadcast layout with top, side and bottom words. `qrPosition`
- * places the QR on the left/right of the side words, or above/below them.
- *
- * The QR grid stays pure. Side words start on the second QR row, so they sit
- * at the top and never in the middle. Every line is padded to the same
- * visible width because the Rust HUD centers lines by their character count.
- * The outer `<line-height>` and `<size>` tags wrap the whole block once.
+ * Shared layout builder. Every row carries the tested row tags when it is sent
+ * to the game. Text lines use the same tags as promo words and are padded to
+ * the widest line so the HUD centers the QR block straight.
+ */
+function composeQrLayout({ url, version, top, side, bottom, qrPosition }) {
+  const position = String(qrPosition ?? 'left').toLowerCase();
+  if (!QR_POSITIONS.includes(position)) {
+    throw new ValidationError('QR position must be left, right, top or bottom.');
+  }
+
+  const qr = buildQrMatrix(url, { version });
+  const framed = addQuietZone(qr.rows);
+  const plainQr = matrixToBlockRows(framed);
+  const markQr = matrixToMarkupRows(framed).map(qrRowMarkup);
+  const sideWidth = side.reduce((max, entry) => Math.max(max, visibleLength(entry.plain)), 0);
+  const sideStart = plainQr.length > 1 ? 1 : 0;
+  const sideAt = (index) => (index >= sideStart ? side[index - sideStart] ?? null : null);
+
+  const qrDescriptors = plainQr.map((plainRow, index) => {
+    const sideEntry = position === 'left' || position === 'right' ? sideAt(index) : null;
+    let plain = plainRow;
+    let markup = markQr[index];
+    if (sideEntry && position === 'left') {
+      plain = `${plainRow} ${sideEntry.plain}`;
+      markup = `${markQr[index]} ${sideEntry.markup}`;
+    } else if (sideEntry && position === 'right') {
+      plain = `${padVisibleEnd(sideEntry.plain, sideWidth)} ${plainRow}`;
+      markup = `${sideEntry.markup}${' '.repeat(Math.max(0, sideWidth - visibleLength(sideEntry.plain)))} ${markQr[index]}`;
+    } else if (position === 'right' && sideWidth > 0) {
+      plain = `${' '.repeat(sideWidth)} ${plainRow}`;
+      markup = `${' '.repeat(sideWidth)} ${markQr[index]}`;
+    }
+    return { kind: 'qr', plain, markup };
+  });
+
+  const topDescriptors = top.map((entry) => ({ kind: 'text', plain: entry.plain, markup: entry.markup }));
+  const sideDescriptors = side.map((entry) => ({ kind: 'text', plain: entry.plain, markup: entry.markup }));
+  const bottomDescriptors = bottom.map((entry) => ({ kind: 'text', plain: entry.plain, markup: entry.markup }));
+
+  let descriptors;
+  if (position === 'left' || position === 'right') {
+    descriptors = [...topDescriptors, ...qrDescriptors, ...bottomDescriptors];
+  } else if (position === 'top') {
+    descriptors = [...topDescriptors, ...qrDescriptors, ...sideDescriptors, ...bottomDescriptors];
+  } else {
+    descriptors = [...topDescriptors, ...sideDescriptors, ...qrDescriptors, ...bottomDescriptors];
+  }
+
+  const maxWidth = descriptors.reduce((max, entry) => Math.max(max, visibleLength(entry.plain)), 0);
+  const plainRows = descriptors.map((entry) => padVisibleEnd(entry.plain, maxWidth));
+  const lines = descriptors.map(
+    (entry) => `${entry.markup}${' '.repeat(Math.max(0, maxWidth - visibleLength(entry.plain)))}`,
+  );
+
+  return {
+    lines,
+    preview: plainRows,
+    compactPreview: compactBroadcastPreview({
+      position,
+      top: top.map((entry) => entry.plain),
+      side: side.map((entry) => entry.plain),
+      bottom: bottom.map((entry) => entry.plain),
+    }),
+    qrRows: plainQr,
+    version: qr.version,
+    modules: qr.size,
+    width: framed[0].length,
+    rows: plainQr.length,
+    textRows: plainRows.length,
+    position,
+    top: top.map((entry) => entry.plain),
+    side: side.map((entry) => entry.plain),
+    bottom: bottom.map((entry) => entry.plain),
+  };
+}
+
+/**
+ * `/qr` layout: a QR code with optional promo lines beside the middle rows.
+ * The first two promo lines are gold and bold, the third is small and the
+ * fourth is small and bold.
+ */
+export function buildQrLines({ url, promo = '', version = null } = {}) {
+  const promos = splitPromo(promo);
+  const side = promos.map((text, index) => ({ plain: text, markup: promoMarkup(text, index) }));
+  const layout = composeQrLayout({ url, version, top: [], side, bottom: [], qrPosition: 'left' });
+  return { ...layout, plain: layout.qrRows, promos };
+}
+
+/**
+ * Preset layout with top, side and bottom words. `qrPosition` places the QR
+ * left or right of side text, or above/below it. Side text starts on the
+ * second QR row. The QR grid stays pure.
  */
 export function buildQrBroadcastLayout({
   url,
@@ -280,130 +316,23 @@ export function buildQrBroadcastLayout({
   color = QR_PROMO_GOLD,
   size = QR_FONT_DEFAULT,
   bold = false,
-  tags = true,
 } = {}) {
-  const position = String(qrPosition ?? 'left').toLowerCase();
-  if (!QR_POSITIONS.includes(position)) {
-    throw new ValidationError('QR position must be left, right, top or bottom.');
-  }
-
-  const qr = buildQrMatrix(url, { version });
-  const framed = addQuietZone(qr.rows);
-  const plainQr = matrixToBlockRows(framed);
-  const top = splitQrText(topText);
-  const side = splitQrText(sideText);
-  const bottom = splitQrText(bottomText);
   const hex = resolveColor(color).hex;
   const percent = clampQrFontSize(size);
-  const styleLine = (line) => `<color=${hex}>${bold ? `<b>${line}</b>` : line}</color>`;
-  const qrWidth = plainQr[0]?.length ?? 0;
-  const sideWidth = side.reduce((max, line) => Math.max(max, visibleLength(line)), 0);
-  const sideStart = plainQr.length > 1 ? 1 : 0;
-  const sideAt = (index) => (index >= sideStart ? side[index - sideStart] ?? '' : '');
-
-  const topDescriptors = top.map((text) => ({ kind: 'text', text }));
-  const bottomDescriptors = bottom.map((text) => ({ kind: 'text', text }));
-  const sideDescriptors = side.map((text) => ({ kind: 'text', text }));
-  const horizontal = position === 'left' || position === 'right';
-  const qrDescriptors = plainQr.map((row, index) => ({
-    kind: 'qr',
-    row,
-    side: horizontal ? sideAt(index) : '',
-  }));
-
-  let descriptors;
-  if (horizontal) descriptors = [...topDescriptors, ...qrDescriptors, ...bottomDescriptors];
-  else if (position === 'top') descriptors = [...topDescriptors, ...qrDescriptors, ...sideDescriptors, ...bottomDescriptors];
-  else descriptors = [...topDescriptors, ...sideDescriptors, ...qrDescriptors, ...bottomDescriptors];
-
-  const plainOf = (descriptor) => {
-    if (descriptor.kind === 'text') return descriptor.text;
-    if (descriptor.side) {
-      return position === 'left'
-        ? `${descriptor.row}  ${descriptor.side}`
-        : `${padVisibleEnd(descriptor.side, sideWidth)}  ${descriptor.row}`;
-    }
-    if (position === 'right' && sideWidth > 0) return `${' '.repeat(sideWidth)}  ${descriptor.row}`;
-    return descriptor.row;
-  };
-
-  let maxWidth = qrWidth;
-  for (const descriptor of descriptors) maxWidth = Math.max(maxWidth, visibleLength(plainOf(descriptor)));
-  const plainRows = descriptors.map((descriptor) => padVisibleEnd(plainOf(descriptor), maxWidth));
-
-  let lines;
-  if (tags) {
-    let inMspace = false;
-    const contentRows = descriptors.map((descriptor) => {
-      const padding = ' '.repeat(Math.max(0, maxWidth - visibleLength(plainOf(descriptor))));
-      let line = '';
-      if (descriptor.kind === 'text') {
-        if (inMspace) {
-          line += MSPACE_CLOSE;
-          inMspace = false;
-        }
-        return `${line}${styleLine(descriptor.text)}${padding}`;
-      }
-
-      if (horizontal && descriptor.side && position === 'right') {
-        const gapAfter = ' '.repeat(Math.max(0, sideWidth - visibleLength(descriptor.side)));
-        line += `${styleLine(descriptor.side)}${gapAfter}`;
-        if (!inMspace) {
-          line += MSPACE_OPEN;
-          inMspace = true;
-        }
-        return `${line}${descriptor.row}${padding}`;
-      }
-      if (horizontal && descriptor.side && position === 'left') {
-        if (!inMspace) {
-          line += MSPACE_OPEN;
-          inMspace = true;
-        }
-        line += `${descriptor.row}${MSPACE_CLOSE}`;
-        inMspace = false;
-        return `${line}  ${styleLine(descriptor.side)}${padding}`;
-      }
-
-      if (position === 'right' && sideWidth > 0) line += ' '.repeat(sideWidth + 2);
-      if (!inMspace) {
-        line += MSPACE_OPEN;
-        inMspace = true;
-      }
-      return `${line}${descriptor.row}${padding}`;
-    });
-
-    if (inMspace) contentRows[contentRows.length - 1] += MSPACE_CLOSE;
-    lines = contentRows.map((line, index) => {
-      const open = index === 0 ? `<line-height=${QR_LINE_HEIGHT}%><size=${percent}%>` : '';
-      const close = index === contentRows.length - 1 ? '</size></line-height>' : '';
-      return `${open}${line}${close}`;
-    });
-  } else {
-    lines = plainRows;
-  }
-
-  return {
-    lines,
-    preview: plainRows,
-    compactPreview: compactBroadcastPreview({ position, top, side, bottom }),
-    qrRows: plainQr,
-    version: qr.version,
-    modules: qr.size,
-    width: framed[0].length,
-    rows: plainQr.length,
-    textRows: plainRows.length,
-    position,
-    top,
-    side,
-    bottom,
-    color: hex,
-    size: percent,
-    bold: Boolean(bold),
-  };
+  const style = (text) => ({ plain: text, markup: qrTextMarkup(text, { color: hex, size: percent, bold }) });
+  const layout = composeQrLayout({
+    url,
+    version,
+    top: splitQrText(topText).map(style),
+    side: splitQrText(sideText).map(style),
+    bottom: splitQrText(bottomText).map(style),
+    qrPosition,
+  });
+  return { ...layout, color: hex, size: percent, bold: Boolean(bold) };
 }
 
-/** One `global.say` message: rows joined with real newline characters (0x0A). */
-export function buildQrSayText(lines) {
+/** One serverbroadcastmessage body: rows joined with real newline characters. */
+export function buildQrBroadcastText(lines) {
   return (lines ?? []).join('\n');
 }
 
@@ -412,16 +341,16 @@ export function buildQrZoneText(lines) {
   return (lines ?? []).join('\\n');
 }
 
-/** `global.say` carries no outer quotes, so no quotation marks show in chat. */
-export function buildQrSayCommand(lines) {
-  const text = buildQrSayText(lines).replaceAll('"', "'");
-  return `global.say ${text}`;
+/** The tested command: `serverbroadcastmessage "..."` with inner quotes made safe. */
+export function buildQrBroadcastCommand(lines) {
+  const text = buildQrBroadcastText(lines).replaceAll('"', "'");
+  return `serverbroadcastmessage "${text}"`;
 }
 
-/** Sends the code to game chat and returns the console reply. */
-export async function sendQrSay({ connection, lines }) {
+/** Sends the QR block in one server broadcast and returns the console reply. */
+export async function sendQrBroadcast({ connection, lines }) {
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
-  const command = buildQrSayCommand(lines);
+  const command = buildQrBroadcastCommand(lines);
   const reply = await connection.request(command, 8000).catch((error) => {
     throw new ValidationError(`The console did not answer the broadcast: ${error.message}`);
   });

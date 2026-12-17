@@ -1,5 +1,6 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { env } from '../config/env.js';
+import { PermissionError } from './errors.js';
 
 /**
  * Access tiers are an ordered ladder. A member's granted set is computed once per
@@ -138,6 +139,20 @@ export function resolveGrants({ member, guild = null, guildConfig, inTeam = fals
   }
 
   return grants;
+}
+
+/** True only for the guild owner or a member with the admin grant itself. */
+export function hasOwnerAdminAccess({ grants = null, guild = null, member = null, userId = null } = {}) {
+  const ownerId = guild?.ownerId ?? member?.guild?.ownerId ?? null;
+  const actorId = userId ?? member?.id ?? null;
+  if (ownerId && actorId && String(ownerId) === String(actorId)) return true;
+  return Boolean(grants?.has?.(ACCESS.ADMIN));
+}
+
+/** Throws unless the member is the guild owner or an admin. */
+export function assertOwnerAdmin(ctx, message = 'Only the server owner and admins can use this.') {
+  if (hasOwnerAdminAccess(ctx)) return;
+  throw new PermissionError('Admin', { userMessage: message });
 }
 
 /** True when the member's set satisfies the required tier. */

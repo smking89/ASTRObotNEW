@@ -6,6 +6,7 @@ import { getPref } from '../db/repositories/prefs.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 
 const BACK_LABELS = Object.freeze({
   classic: 'Classic Red',
@@ -17,6 +18,7 @@ const BACK_LABELS = Object.freeze({
 export default {
   id: 'card-style',
   async render({ ctx, params }) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Card Style.');
     const current = getPref(ctx.guildId, ctx.userId, 'cardBack', 'classic');
     const customUrl = getPref(ctx.guildId, ctx.userId, 'cardBackUrl', null);
     const deckKey = BACK_LABELS[current] ? current : 'classic';

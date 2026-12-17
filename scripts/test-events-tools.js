@@ -650,6 +650,7 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       ['start', 'Fine', 'Arena control'],
       ['orp set', 'Fine', 'ORP zone trigger'],
       ['I need Wood', 'Fine', 'Link verification'],
+      ['I have Hatchet', 'Fine', 'Quick Chat reward'],
       ['Wave', 'Fine', 'Kit WaveKit emote'],
       ['!tpto Someone', 'Fine', 'Teleport/summon command'],
       ['Sorry', 'Fine', 'Panic Button'],

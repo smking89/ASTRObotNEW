@@ -1,5 +1,5 @@
 import { ValidationError } from '../core/errors.js';
-import { hasAccess } from '../core/permissions.js';
+import { hasAccess, hasOwnerAdminAccess } from '../core/permissions.js';
 import { HUB_MOD_DESTINATIONS } from '../config/panel-hub.js';
 import { canViewAnalytics } from '../services/analytics-access.js';
 
@@ -56,6 +56,8 @@ export default {
     // open it without the wider admin grant.
     if (panelId === 'analytics') {
       if (!canViewAnalytics(ctx)) throw new ValidationError('That panel is for the server owner and co-owners only.');
+    } else if (panelId === 'kit-panel') {
+      if (!hasOwnerAdminAccess(ctx)) throw new ValidationError('That panel is for the server owner and admins only.');
     } else if (STAFF_TIER_PANELS.has(panelId)) {
       if (!hasAccess(ctx.grants, 'staff')) throw new ValidationError('That panel is for staff only.');
     } else if (!hasAccess(ctx.grants, 'admin')) {

@@ -1,0 +1,132 @@
+{
+  "updatedAt": "2026-12-16T00:57:26.449Z",
+  "gamertag": "Zero0None0",
+  "checked": 20,
+  "counts": {
+    "confirmed": 8,
+    "refused": 12,
+    "unknown": 0
+  },
+  "items": {
+    "barricade.sandbags.half": {
+      "name": "Sandbag Barricade (Half)",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:20.402Z"
+    },
+    "barricade.sandbags.pillbox": {
+      "name": "Sandbag Barricade (Pillbox)",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:20.699Z"
+    },
+    "barricade.sandbags.three.quarter": {
+      "name": "Sandbag Barricade (Three Quarter)",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:21.010Z"
+    },
+    "clothing.mannequin": {
+      "name": "Clothing Mannequin",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:21.323Z"
+    },
+    "ammo.shotgun": {
+      "name": "12 Gauge Buckshot",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 12 Gauge Buckshot\u0000",
+      "at": "2026-12-16T00:57:21.639Z"
+    },
+    "ammo.shotgun.fire": {
+      "name": "12 Gauge Incendiary Shell",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 12 Gauge Incendiary Shell\u0000",
+      "at": "2026-12-16T00:57:21.931Z"
+    },
+    "ammo.shotgun.slug": {
+      "name": "12 Gauge Slug",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 12 Gauge Slug\u0000",
+      "at": "2026-12-16T00:57:22.261Z"
+    },
+    "2module.car": {
+      "name": "2 Module Car",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:22.538Z"
+    },
+    "2module.car.chassis": {
+      "name": "2 Module Car Chassis",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:22.798Z"
+    },
+    "3module.car": {
+      "name": "3 Module Car",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:23.063Z"
+    },
+    "3module.car.chassis": {
+      "name": "3 Module Car Chassis",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:23.350Z"
+    },
+    "4module.car": {
+      "name": "4 Module Car",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:23.659Z"
+    },
+    "4module.car.chassis": {
+      "name": "4 Module Car Chassis",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:23.959Z"
+    },
+    "ammo.grenadelauncher.he": {
+      "name": "40mm HE Grenade",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 40mm HE Grenade\u0000",
+      "at": "2026-12-16T00:57:24.255Z"
+    },
+    "ammo.grenadelauncher.buckshot": {
+      "name": "40mm Shotgun Round",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 40mm Shotgun Round\u0000",
+      "at": "2026-12-16T00:57:24.561Z"
+    },
+    "ammo.grenadelauncher.smoke": {
+      "name": "40mm Smoke Grenade",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 40mm Smoke Grenade\u0000",
+      "at": "2026-12-16T00:57:24.870Z"
+    },
+    "ammo.rifle": {
+      "name": "5.56 Rifle Ammo",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 5.56 Rifle Ammo\u0000",
+      "at": "2026-12-16T00:57:25.174Z"
+    },
+    "50cal.mounted": {
+      "name": "50 Cal Turret",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:25.507Z"
+    },
+    "weapon.mod.small.scope": {
+      "name": "8x Zoom Scope",
+      "status": "confirmed",
+      "reply": "[ServerVar] giving Zero0None0 1 x 4x Zoom Scope\u0000",
+      "at": "2026-12-16T00:57:25.835Z"
+    },
+    "barrelcostume": {
+      "name": "A Barrel Costume",
+      "status": "refused",
+      "reply": "Invalid Item!",
+      "at": "2026-12-16T00:57:26.123Z"
+    }
+  }
+}

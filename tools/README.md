@@ -5,8 +5,15 @@ Three scripts. Each one is standalone; none of them runs on the bot.
 ```
 tools/scrape-items.mjs     -> tools/out/master_items.json
 tools/rcon-scan.mjs        -> tools/out/console_catalog.json
-tools/build-catalog.mjs    -> tools/out/index.html
+scripts/build-rce-items.mjs -> src/data/rce-items.json
+tools/build-catalog.mjs    -> tools/out/console_items.json + tools/out/index.html
 ```
+
+`src/data/rce-items.json` is the full item directory. Every entry has
+`display_name`, `image_url` (Facepunch CDN, with RustHelp CDN or reference
+fallbacks), `item_id`, `shortname`, category, stack size, description and
+`console_status`. `tools/out/console_items.json` holds only the Console-confirmed
+items after a scan.
 
 ## 1. Where your RCON details go
 
@@ -65,8 +72,12 @@ request three times.
 ## 3. Scan the server
 
 Load into the server, stand in a safe place, and make the character empty.
-The scan gives items to that character and runs `inventory.clearall` on it every
-24 items. **Wear nothing and carry nothing you want to keep.**
+The scan gives one item to that character, then runs
+`inventory.clearitemfromplayers "<shortname>"` to remove that item again.
+`inventory.clearall` does not work over RCON: it only clears the player who
+runs it, and RCON has no player. `clearitemfromplayers` removes the item from
+**every player** on the server, so keep other players off the server and
+**wear nothing and carry nothing you want to keep.**
 
 The scan runs a **preflight** first. It checks four things and gives nothing
 beyond one test item:
@@ -74,7 +85,9 @@ beyond one test item:
 1. RCON is connected.
 2. `playerlist` shows your gamertag online.
 3. `inventory.giveto "<gamertag>" rifle.ak 1` comes back as accepted.
-4. `inventory.clearall "<gamertag>"` answers.
+4. `inventory.clearitemfromplayers "rifle.ak"` removes the item and answers.
+
+If the clear fails, the scan stops so test items do not stay in the inventory.
 
 If any check fails, the scan stops and nothing is scanned. If all four pass,
 the scan still waits for `--yes`. This stops a typo in the gamertag from
@@ -92,6 +105,7 @@ node tools/rcon-scan.mjs --yes              # preflight, then the full scan
   already passed in the same session.
 - `--dry-run` prints commands and connects to nothing.
 - It saves progress after every 24 items, so a drop loses at most one batch.
+- A confirmed item is cleared straight away. If a clear fails, the scan stops.
 - Run it again to continue. Items already saved are skipped.
 - `--retry-refused` re-tests items that came back refused.
 - Six timeouts in a row stop the scan and save the file.
@@ -102,15 +116,26 @@ Each reply becomes one status:
 - `refused` - the console named an invalid or unknown item.
 - `unknown` - a reply we could not read, or no reply. Not shown in the page.
 
-## 4. Build the page
+## 4. Build the directory and page
+
+After a scan, rebuild the normalized directory from the scan results:
 
 ```bash
+node scripts/build-rce-items.mjs
 node tools/build-catalog.mjs
 ```
 
-This writes `tools/out/index.html` with confirmed items only: icon, display
-name, shortname, item ID, description and stacksize. It has a search box and
-click-to-sort columns. Click a shortname to copy it.
+`scripts/build-rce-items.mjs` reads `src/data/rust-items.json` and
+`tools/out/console_catalog.json`, then writes `src/data/rce-items.json`. It
+uses the official Facepunch item CDN (`files.facepunch.com/rust/item/<shortname>_512.png`)
+for images, with RustHelp CDN or reference URL fallbacks where needed. For a
+confirmed item, `display_name` uses the name from the Console give reply when
+available.
+
+`tools/build-catalog.mjs` writes `tools/out/console_items.json` (confirmed
+items with the requested fields) and `tools/out/index.html` (confirmed items
+only: icon, display name, shortname, item ID, description and stacksize). The
+page has a search box and click-to-sort columns. Click a shortname to copy it.
 
 Extra flags:
 

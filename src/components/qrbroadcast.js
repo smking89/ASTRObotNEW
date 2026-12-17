@@ -55,7 +55,7 @@ export default {
                 label: 'Broadcast style',
                 value: 'top-right',
                 options: [
-                  { label: 'Top-Right QR', value: 'top-right', description: 'QR code in global.say chat' },
+                  { label: 'Top-Right QR', value: 'top-right', description: 'QR code in a serverbroadcastmessage' },
                   { label: 'Zone Banner', value: 'zone', description: 'Short text on a Custom Zone banner' },
                 ],
               },

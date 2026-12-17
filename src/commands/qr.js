@@ -3,16 +3,16 @@ import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { buildQrLines, sendQrSay } from '../services/qr-code.js';
+import { buildQrLines, sendQrBroadcast } from '../services/qr-code.js';
 
 /**
- * /qr turns a link into a block-character QR code and sends it to game chat
- * (SERVER BROADCAST) or into a custom zone's entry message.
+ * /qr turns a link into a rich-text block QR code and sends it to the game
+ * with one quoted `serverbroadcastmessage` command.
  */
 export default {
   data: new SlashCommandBuilder()
     .setName('qr')
-    .setDescription('Turn a link into a block-character QR code for game chat or a zone message.')
+    .setDescription('Turn a link into a QR code and send it as a server broadcast.')
     .setDMPermission(false)
     .addStringOption((option) =>
       option.setName('url').setDescription('The link to encode.').setRequired(true).setMaxLength(300),
@@ -20,7 +20,7 @@ export default {
     .addStringOption((option) =>
       option
         .setName('promo')
-        .setDescription('Words to the right of the QR. Use | between up to 4 lines.')
+        .setDescription('Words beside the QR. Use | between up to 4 lines.')
         .setRequired(false)
         .setMaxLength(120),
     )
@@ -33,9 +33,6 @@ export default {
     )
     .addBooleanOption((option) =>
       option.setName('send').setDescription('Send it now. Default yes.').setRequired(false),
-    )
-    .addBooleanOption((option) =>
-      option.setName('tags').setDescription('Use the <line-height> and <mspace> tags. Dark blocks stay spaces. Default yes.').setRequired(false),
     ),
   access: 'restricted',
   cooldownMs: 10_000,
@@ -46,17 +43,16 @@ export default {
     const promo = String(ctx.option('promo') ?? '').trim();
     const version = ctx.option('version') ? Number(ctx.option('version')) : null;
     const send = ctx.option('send') !== false;
-    const tags = ctx.option('tags') !== false;
 
-    const qr = buildQrLines({ url, promo, version, tags });
+    const qr = buildQrLines({ url, promo, version });
 
     let note = 'Nothing was sent. Run the command again with `send:true` to send it.';
     if (send) {
       const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
 
-      const reply = await sendQrSay({ connection, lines: qr.lines });
-      note = reply ? `Sent to game chat. Console: \`${reply.slice(0, 120)}\`` : 'Sent to game chat.';
+      const reply = await sendQrBroadcast({ connection, lines: qr.lines });
+      note = reply ? `Sent to server broadcast. Console: \`${reply.slice(0, 120)}\`` : 'Sent to server broadcast.';
     }
 
     await ctx.reply({
@@ -66,10 +62,10 @@ export default {
           description: [
             `\`\`\`\n${qr.plain.join('\n')}\n\`\`\``,
             qr.promos.length > 0 ? `Promo lines:\n${qr.promos.map((line) => `• ${line}`).join('\n')}` : null,
-            `${qr.rows} text rows · ${qr.width} columns · error correction L · ${url}`,
+            `${qr.rows} text rows · ${qr.width} modules wide · error correction L · ${url}`,
             note,
-            'A custom zone message holds only 100 characters, so the code goes to game chat.',
-            tags ? 'Tags are on. If the game prints `<line-height=…>` as text, run it again with `tags:false`.' : null,
+            'The command uses `serverbroadcastmessage "<size=16><mspace=0.5em>...` with `<mark>` cells.',
+            'A custom zone message holds only 100 characters, so the code goes to server broadcast.',
           ]
             .filter(Boolean)
             .join('\n'),

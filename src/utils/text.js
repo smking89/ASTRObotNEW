@@ -1,4 +1,4 @@
-/** Text helpers shared by game-chat templates and QR promos. */
+/** Text helpers shared by game-chat templates. */
 
 const EMOJI_PATTERN =
   /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)/gu;

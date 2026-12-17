@@ -10,6 +10,8 @@ import { iconAttachment, iconUrl } from '../../ui/badge-assets.js';
 import { createLogger } from '../../core/logger.js';
 import { applyPlaceholders, buildPlaceholders, rankForPlayer, usesPvePlaceholder } from './placeholders.js';
 import { isEntityId, isNpc } from './parser.js';
+import { entityCategoryAllowed, resolveEntity } from '../game-intelligence/catalog.js';
+import { killfeedWeaponName } from '../game-intelligence/rce-weapons.js';
 
 const log = createLogger('killfeed');
 
@@ -35,10 +37,9 @@ function stripWeaponClause(template) {
   );
 }
 
-/** The weapon name for a kill, or '' when the console did not send one. */
-function killWeapon(event) {
-  const weapon = String(event?.weapon ?? '').trim();
-  return weapon && weapon.toLowerCase() !== 'unknown' ? weapon : '';
+/** The readable weapon name for a kill, or '' when the console did not send one. */
+export function killWeapon(event) {
+  return killfeedWeaponName(event?.weapon_resolution ?? event?.weapon ?? event?.weapon_raw ?? event?.weaponRaw ?? null);
 }
 
 export function formatKillfeed(event, { settings, serverLabel = 'server', identity = {}, layout = null, killerCoords = null }) {
@@ -98,7 +99,7 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
     // token style the template used.
     .replaceAll('[]', '')
     // Remove any leftover fallback text and empty separators.
-    .replace(/\s+(?:with|using)\s+\*{0,2}Unknown\*{0,2}/gi, '')
+    .replace(/\s+(?:with|using)\s+\*{0,2}Unknown\*{0,2}(?!\s+weapon)/gi, '')
     .replace(/\s*·\s*\?m\b/g, '')
     .replace(/\s*·\s*Grid\s*--/gi, '')
     .replace(/\s*·\s*·\s*/g, ' · ')
@@ -161,9 +162,18 @@ export const DEFAULT_GAME_CHAT_LAYOUT =
 export const DEFAULT_GAME_CHAT_PVE_LAYOUT = '<#60A5FA>{KillerPlayerName}<#> {verb} <#FFD166>{npcName}<#>';
 
 /** PvP red, PvE blue, suicide amber. */
-export function killfeedColor(event) {
+function parseHexColor(value, fallback) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const hex = String(value ?? '').trim().replace(/^#/, '');
+  if (/^[0-9a-f]{6}$/i.test(hex)) return Number.parseInt(hex, 16);
+  return fallback;
+}
+
+export function killfeedColor(event, settings = null) {
   if (event?.suicide) return 0xfaa61a;
-  return event?.npc ? 0x5865f2 : 0xf80801;
+  const intel = settings?.intelligence ?? {};
+  if (event?.npc) return parseHexColor(intel.pve?.color, 0x5865f2);
+  return parseHexColor(intel.pvp?.color, 0xf80801);
 }
 
 /** Only the facts the console actually sent; no Unknown or "--" fields. */
@@ -357,7 +367,7 @@ export function buildKillfeedEmbed({ event, settings, serverLabel, identity = {}
     author: serverLabel ? { name: `🌐 ${serverLabel}` } : null,
     description,
     // A big streak turns the border gold, so it stands out in a busy feed.
-    color: milestone && milestone >= 5 ? 0xffd700 : killfeedColor(event),
+    color: milestone && milestone >= 5 ? 0xffd700 : killfeedColor(event, settings),
     fields: killfeedFields(event),
     footer: footer ? truncate(footer, 2000) : null,
     thumbnail: rank ? iconUrl(rank.icon) : null,
@@ -395,14 +405,34 @@ export function resolveIdentity(guildId, gamertag) {
 /** Channels for one kill, best first. A dead PvE channel falls back. */
 export function killfeedChannelCandidates(settings, npc) {
   const main = settings?.channels?.killfeed ?? null;
-  const preferred = npc && settings?.channels?.pveFeed ? settings.channels.pveFeed : main;
+  const intel = settings?.intelligence ?? {};
+  const preferred = npc
+    ? intel.pve?.channelId ?? settings?.channels?.pveFeed ?? main
+    : intel.pvp?.channelId ?? main;
   return [...new Set([preferred, main].filter(Boolean))];
+}
+
+/** Applies the independent PvP/PvE feed switches and NPC category filter. */
+export function killfeedAllowedByIntelligence(settings, event) {
+  const intel = settings?.intelligence ?? {};
+  if (intel.enabled === false) return true;
+  if (event?.npc) {
+    if (intel.pve?.enabled === false) return false;
+    const raw = isNpc(event.killer?.name) || isEntityId(event.killer?.name) ? event.killer?.name : event.victim?.name;
+    const category = resolveEntity(raw)?.category ?? 'unknown_npc';
+    return entityCategoryAllowed(category, intel.pve?.categories);
+  }
+  if (event?.suicide) return intel.pvp?.suicides !== false;
+  if (intel.pvp?.enabled === false) return false;
+  if (event?.teamKill && intel.pvp?.teamKills === 'hide') return false;
+  return true;
 }
 
 /** Sends the formatted line, tolerating deleted or unwritable channels. */
 export async function dispatchKillfeed({ client, event, serverLabel, killerCoords = null }) {
   const settings = getGuildSettings(event.guildId);
   if (!settings.killfeed.enabled) return null;
+  if (!killfeedAllowedByIntelligence(settings, event)) return null;
   const layout = settings.killfeed.layout;
 
   // Animal, scientist and other NPC kills go to their own feed when one is set.

@@ -352,6 +352,43 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     timeRoles: { enabled: false, entries: [] },
   },
 
+  // Shared KOBA Game Intelligence settings. The existing killfeed channels and
+  // showNpc switch keep working; these settings only add independent filters,
+  // optional channels and colors plus the Quick Chat reward engine.
+  intelligence: {
+    enabled: true,
+    pvp: {
+      enabled: true,
+      channelId: null,
+      color: '#f80801',
+      showKiller: true,
+      showVictim: true,
+      showWeapon: true,
+      showDistance: true,
+      teamKills: 'show',
+      suicides: true,
+    },
+    pve: {
+      enabled: true,
+      channelId: null,
+      color: '#5865f2',
+      showNpc: true,
+      showCategory: true,
+      showKiller: true,
+      showWeapon: true,
+      // Empty list means every identified category is allowed.
+      categories: [],
+      environmental: true,
+      environmentalChannelId: null,
+    },
+    quickChat: {
+      enabled: true,
+      waterDirectKit: 'FREEKIT2',
+      comboTimeoutSeconds: 15,
+      duplicateWindowSeconds: 5,
+    },
+  },
+
   killfeed: {
     enabled: true,
     globalEnabled: true,

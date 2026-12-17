@@ -6,6 +6,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { icon } from '../ui/icons.js';
 import { ValidationError } from '../core/errors.js';
+import { assertOwnerAdmin } from '../core/permissions.js';
 import { runtime } from '../core/runtime.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { EMOTE_BIND_ACCESS, KIT_EMOTES, kitEmoteLabel } from '../services/kit-service.js';
@@ -37,8 +38,9 @@ const ic = (key) => icon(key);
 /** Visual Kit Builder buttons, select menus and modals. */
 export default {
   id: 'kbuilder',
-  access: 'restricted',
+  access: 'admin',
   async execute(ctx) {
+    assertOwnerAdmin(ctx, 'Only the server owner and admins can use Kit Card Studio.');
     const [action] = ctx.args;
     const draft = loadKitDraft(ctx.guildId, ctx.userId);
     const state = draft.state;

@@ -13,6 +13,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const OUT = 'tools/out/index.html';
+const DIRECTORY_IN = 'src/data/rce-items.json';
+const DIRECTORY_OUT = 'tools/out/console_items.json';
 const MASTER_FILE = 'tools/out/master_items.json';
 const RESULT_FILE = 'tools/out/console_catalog.json';
 
@@ -29,27 +31,44 @@ const escapeHtml = (text) =>
 
 async function main() {
   if (!existsSync(MASTER_FILE)) throw new Error(`Missing ${MASTER_FILE}. Run tools/scrape-items.mjs first.`);
-  const master = JSON.parse(await readFile(MASTER_FILE, 'utf8'));
+  const master = existsSync(MASTER_FILE) ? JSON.parse(await readFile(MASTER_FILE, 'utf8')) : { items: [] };
   const scan = existsSync(RESULT_FILE) ? JSON.parse(await readFile(RESULT_FILE, 'utf8')) : { items: {} };
   const results = scan.items ?? {};
 
   const wanted = new Set(['confirmed']);
   if (includeUnknown) wanted.add('unknown');
 
-  const rows = master.items
-    .filter((item) => item.shortname)
-    .map((item) => {
-      const result = results[item.shortname];
-      return {
-        name: item.name,
+  const directory = existsSync(DIRECTORY_IN) ? JSON.parse(await readFile(DIRECTORY_IN, 'utf8')) : null;
+  const baseItems = directory?.items?.length
+    ? directory.items.map((item) => ({
+        name: item.display_name,
         shortname: item.shortname,
-        itemId: item.itemId,
+        itemId: item.item_id,
         description: item.description ?? '',
-        stackSize: item.stackSize,
-        icon: item.iconFile ?? item.iconUrl ?? '',
-        status: result?.status ?? 'unscanned',
-      };
-    })
+        stackSize: item.stack_size,
+        category: item.category ?? null,
+        icon: item.image_url ?? '',
+        status: item.console_status ?? 'unscanned',
+        testedAt: item.console_tested_at ?? null,
+      }))
+    : master.items
+        .filter((item) => item.shortname)
+        .map((item) => {
+          const result = results[item.shortname];
+          return {
+            name: item.name,
+            shortname: item.shortname,
+            itemId: item.itemId,
+            description: item.description ?? '',
+            stackSize: item.stackSize,
+            category: null,
+            icon: item.iconFile ?? item.iconUrl ?? '',
+            status: result?.status ?? 'unscanned',
+            testedAt: result?.at ?? null,
+          };
+        });
+
+  const rows = baseItems
     .filter((row) => (allItems ? true : wanted.has(row.status)))
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -188,7 +207,37 @@ filterRows();
 `;
 
   await writeFile(OUT, page);
+  await writeFile(
+    DIRECTORY_OUT,
+    `${JSON.stringify(
+      {
+        _meta: {
+          generated_at: new Date().toISOString(),
+          source: DIRECTORY_IN,
+          scan_updated_at: scan.updatedAt ?? null,
+          total: rows.length,
+          note: allItems
+            ? 'All reference and tested items.'
+            : 'Console items accepted by the live server scan (plus unknown when requested).',
+        },
+        items: rows.map((row) => ({
+          display_name: row.name,
+          shortname: row.shortname,
+          item_id: row.itemId,
+          image_url: row.icon || null,
+          category: row.category ?? null,
+          stack_size: row.stackSize ?? null,
+          description: row.description || null,
+          console_status: row.status,
+          console_tested_at: row.testedAt,
+        })),
+      },
+      null,
+      2,
+    )}\n`,
+  );
   console.log(`Wrote ${OUT}: ${rows.length} rows (${withIcons} icons).`);
+  console.log(`Wrote ${DIRECTORY_OUT}: ${rows.length} items.`);
   if (rows.length === 0) {
     console.log('No confirmed rows yet. Run the scan, or pass --all to preview every item.');
   }

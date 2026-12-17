@@ -9,9 +9,11 @@
 //   node tools/rcon-scan.mjs --limit 20         test 20 items first
 //   node tools/rcon-scan.mjs                    full scan, resumes at once
 //
-// WARNING: this gives items to your character and runs inventory.clearall on
-// that character every BATCH_SIZE items. Wear nothing and carry nothing you
-// want to keep. Use a throwaway character.
+// WARNING: this gives items to your character, then runs
+// inventory.clearitemfromplayers on each test item to remove it again. That
+// command removes the item from ALL players on the server, not only you. Wear
+// nothing and carry nothing you want to keep. Use an empty character and keep
+// other players off the server during the scan.
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -24,11 +26,10 @@ const CONFIG = {
   password: 'x1HpUrmp',
   gamertag: '', // <-- PUT YOUR IN-GAME GAMERTAG HERE, exactly as the server shows it
   ratePerSecond: 5,
-  batchSize: 24,
-  clearCommand: 'inventory.clearall "{gamertag}"',
+  clearItemCommand: 'inventory.clearitemfromplayers "{shortname}"',
   replyTimeoutMs: 4000,
-  pauseAfterClearMs: 800,
-  // A known item that every Rust build accepts. The preflight gives one, then clears.
+  pauseAfterClearMs: 300,
+  // A known item that every Rust build accepts. The preflight gives one, then clears it.
   preflightItem: 'rifle.ak',
 };
 // ----------------------------------------------------------------------
@@ -48,7 +49,6 @@ const port = Number(process.env.RCON_PORT || CONFIG.port);
 const password = process.env.RCON_PASSWORD || CONFIG.password;
 const gamertag = process.env.RCON_GAMERTAG || CONFIG.gamertag || value('gamertag', '');
 const ratePerSecond = Number(value('rate', CONFIG.ratePerSecond)) || 5;
-const batchSize = Number(value('batch', CONFIG.batchSize)) || 24;
 const spacingMs = Math.ceil(1000 / Math.max(1, ratePerSecond));
 const limit = Number(value('limit', '0')) || 0;
 const retryRefused = has('retry-refused');
@@ -58,6 +58,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CONFIRMED = /\b(gave|giving|granted|added|item given|success|inventory)\b/i;
 const REFUSED =
   /\b(invalid|unknown|not\s*found|no such|does not exist|couldn't|could not|failed|error|not an item|item not)\b/i;
+const CLEAR_FAILED = /\b(failed|does not exist|no players|invalid|unknown|not\s*found|no such|error)\b/i;
 
 /** Turns one console reply into a scan status. */
 export function classifyReply(reply) {
@@ -189,8 +190,24 @@ export function parsePlayerList(reply) {
 }
 
 /**
+ * Reads a reply to inventory.clearitemfromplayers. An empty reply is not
+ * treated as success, because a silent no-op is the bug this protects from.
+ */
+export function parseConsoleItemName(reply) {
+  const match = /\bgiving\b[^\n]*?\b\d+\s*x\s+(.+?)(?:\u0000|$)/i.exec(String(reply ?? ''));
+  return match ? match[1].trim() || null : null;
+}
+
+export function classifyClearReply(reply) {
+  const text = String(reply ?? '').trim();
+  if (!text) return { ok: false, reason: 'empty reply' };
+  if (CLEAR_FAILED.test(text)) return { ok: false, reason: text };
+  return { ok: true, reason: text };
+}
+
+/**
  * Checks the four things a scan depends on, before any item is given:
- * a live socket, the gamertag online, one accepted give, and a clear that answers.
+ * a live socket, the gamertag online, one accepted give, and a clear that works.
  * Returns true only when all four pass.
  */
 async function preflight(scanner, gamertag) {
@@ -226,14 +243,29 @@ async function preflight(scanner, gamertag) {
     add(`give ${testItem}`, false, error.message);
   }
 
+  let clearStatus = 'unknown';
   try {
-    const reply = await scanner.request(CONFIG.clearCommand.replace('{gamertag}', gamertag), CONFIG.replyTimeoutMs);
-    add('clear command answers', true, String(reply).slice(0, 80) || '(empty reply)');
+    const command = CONFIG.clearItemCommand.replace('{shortname}', testItem);
+    const reply = await scanner.request(command, CONFIG.replyTimeoutMs);
+    const result = classifyClearReply(reply);
+    clearStatus = result.ok ? 'cleared' : 'failed';
+    add(`clear ${testItem}`, result.ok, result.reason.slice(0, 100));
   } catch (error) {
-    add('clear command answers', false, error.message);
+    add(`clear ${testItem}`, false, error.message);
   }
 
-  return giveStatus === 'confirmed' && checks.every((check) => check.ok);
+  return giveStatus === 'confirmed' && clearStatus === 'cleared' && checks.every((check) => check.ok);
+}
+
+/** Removes one test item from all players and reports whether the console accepted it. */
+async function clearTestItem(scanner, shortname) {
+  const command = CONFIG.clearItemCommand.replace('{shortname}', shortname);
+  try {
+    const reply = await scanner.request(command, CONFIG.replyTimeoutMs);
+    return classifyClearReply(reply);
+  } catch (error) {
+    return { ok: false, reason: error.message };
+  }
 }
 
 async function main() {
@@ -258,8 +290,11 @@ async function main() {
   }
 
   const master = await loadJson(MASTER_FILE, { items: [] });
-  const results = await loadJson(RESULT_FILE, { gamertag, byShortname: {} });
-  results.gamertag = gamertag;
+  const saved = await loadJson(RESULT_FILE, null);
+  const results = {
+    gamertag,
+    byShortname: { ...(saved?.byShortname ?? saved?.items ?? {}) },
+  };
 
   const queue = master.items
     .filter((item) => item.shortname)
@@ -267,15 +302,18 @@ async function main() {
     .slice(0, limit > 0 ? limit : undefined);
 
   console.log(`Items in master: ${master.items.length} | to scan: ${queue.length} | already saved: ${Object.keys(results.byShortname).length}`);
-  console.log(`Target ${host}:${port} as "${gamertag}", ${ratePerSecond}/s, clear every ${batchSize}.`);
+  console.log(`Target ${host}:${port} as "${gamertag}", ${ratePerSecond}/s, clear each item after its give.`);
   if (queue.length === 0) {
     console.log('Nothing left to scan.');
     return;
   }
 
   if (has('dry-run')) {
-    for (const item of queue.slice(0, 8)) console.log(`  inventory.giveto "${gamertag}" ${item.shortname} 1`);
-    console.log(`  ... and ${Math.max(0, queue.length - 8)} more, then ${CONFIG.clearCommand.replace('{gamertag}', gamertag)} each ${batchSize}.`);
+    for (const item of queue.slice(0, 8)) {
+      console.log(`  inventory.giveto "${gamertag}" ${item.shortname} 1`);
+      console.log(`  ${CONFIG.clearItemCommand.replace('{shortname}', item.shortname)}`);
+    }
+    console.log(`  ... and ${Math.max(0, queue.length - 8)} more, each followed by its clear.`);
     return;
   }
 
@@ -295,7 +333,7 @@ async function main() {
     console.log('\nPreflight passed.');
     if (!has('yes')) {
       scanner.close();
-      console.log(`The scan is safe to start: ${queue.length} items, ${ratePerSecond}/s, clear every ${batchSize}.`);
+      console.log(`The scan is safe to start: ${queue.length} items, ${ratePerSecond}/s, clear each item after its give.`);
       console.log('Run it again with --yes to start the scan.');
       return;
     }
@@ -304,7 +342,7 @@ async function main() {
   console.log('Keep the character online and empty.\n');
 
   let sent = 0;
-  let sinceClear = 0;
+  let cleared = 0;
   const counts = { confirmed: 0, refused: 0, unknown: 0 };
 
   for (const item of queue) {
@@ -314,6 +352,7 @@ async function main() {
       const { status, reason } = classifyReply(reply);
       results.byShortname[item.shortname] = {
         name: item.name,
+        consoleName: parseConsoleItemName(reason),
         status,
         reply: reason.slice(0, 300),
         at: new Date().toISOString(),
@@ -341,22 +380,26 @@ async function main() {
     }
 
     sent += 1;
-    sinceClear += 1;
-    if (sinceClear >= batchSize) {
-      sinceClear = 0;
-      await scanner
-        .request(CONFIG.clearCommand.replace('{gamertag}', gamertag), CONFIG.replyTimeoutMs)
-        .catch((error) => console.warn(`clear failed: ${error.message}`));
-      await saveResults(results);
+    if (results.byShortname[item.shortname]?.status === 'confirmed') {
+      const clean = await clearTestItem(scanner, item.shortname);
+      if (!clean.ok) {
+        console.error(`Clear failed for ${item.shortname}: ${clean.reason}`);
+        console.error('Saving and stopping, because the item may stay in the inventory. Check the console, then run again.');
+        await saveResults(results);
+        scanner.close();
+        process.exitCode = 2;
+        return;
+      }
+      cleared += 1;
       await sleep(CONFIG.pauseAfterClearMs);
     }
+    if (sent % 24 === 0) await saveResults(results);
     await sleep(spacingMs);
   }
 
-  await scanner.request(CONFIG.clearCommand.replace('{gamertag}', gamertag), CONFIG.replyTimeoutMs).catch(() => {});
   const final = await saveResults(results);
   scanner.close();
-  console.log(`\nDone. sent ${sent}. confirmed ${final.confirmed}, refused ${final.refused}, unknown ${final.unknown}.`);
+  console.log(`\nDone. sent ${sent}. confirmed ${final.confirmed}, refused ${final.refused}, unknown ${final.unknown}. Cleared ${cleared} confirmed item(s).`);
   console.log(`Saved ${RESULT_FILE}. Next: node tools/build-catalog.mjs`);
 }
 

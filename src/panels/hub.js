@@ -27,7 +27,7 @@ export function hubPayload() {
             value: 'Teleports & Raid · Daily, Kits & Rides · Shop · Marketplace · Free roles · Events · Games · Wallet · Leaderboards · Battle pass · Challenges · Bounties · Teams · LFG · Referrals · Support',
           },
         ],
-        footer: 'AstroBot panel · hub',
+        footer: 'AstroBot panel · hub · v1',
       }),
     ],
     components: [

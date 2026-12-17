@@ -1,4 +1,5 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
+import { COMBO_SETTINGS, QUICK_CHAT_TRIGGERS } from '../config/quick-chat-triggers.js';
 import {
   dialARideTriggerPhrases,
   dialARideVehicleReplyPhrases,
@@ -52,6 +53,8 @@ export function reservedEventChatSystems(guildId = '') {
     add('event chat alias', phrase);
   }
   for (const trigger of kitChatTriggersForGuild(settings?.misc?.kits)) add(trigger.label, trigger.phrase);
+  for (const trigger of QUICK_CHAT_TRIGGERS) add('Quick Chat reward', trigger.phrase);
+  add('Quick Chat reward', COMBO_SETTINGS.primerPhrase);
   return list;
 }
 

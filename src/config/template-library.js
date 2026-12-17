@@ -2,10 +2,15 @@ import { PermissionFlagsBits } from 'discord.js';
 import { STAFF_PERMISSIONS, withCoreRoles } from './role-catalog.js';
 
 /**
- * Official AstroBot template library (Version 1.2).
+ * Official AstroBot template library (Version 1.3).
  *
  * Collection 1 — Server Owner templates, optimised for Rust Console Edition.
  * Collection 2 — Creator templates for streamers, creators and brands.
+ *
+ * Every layout is lean: one Information category, one Community category, one
+ * private Staff category and one Support category. Panels live in the control
+ * panel channel, so there are no channels for shop, kits, events, LFG, teams,
+ * rewards or other panel-only features.
  *
  * Payloads use the same shape as captured templates, so they apply through the
  * additive engine: matching roles/channels are reused, nothing is deleted.
@@ -44,7 +49,6 @@ const text = (name, parentName, topic = undefined, overwrites = undefined) => ({
   ...(overwrites ? { overwrites } : {}),
 });
 const announcement = (name, parentName, topic = undefined) => ({ name, type: 5, parentName, ...(topic ? { topic } : {}) });
-const voice = (name, parentName) => ({ name, type: 2, parentName });
 
 const mutedOverwrite = Object.freeze({
   type: 'role',
@@ -75,6 +79,25 @@ const privateOverwrites = (roles) => [
   ...roles.map((name) => ({ type: 'role', name, allow: VIEW_TALK, deny: '0' })),
 ];
 
+/**
+ * Shared lean category set. addEssentials() fills the control-panel, staff-panel,
+ * support and bot-updates channels, plus any missing roles.
+ */
+const leanCategories = (staff) => [
+  category('information', readOnlyCategory(staff)),
+  category('community', publicCategory()),
+  category('staff', privateOverwrites(staff)),
+  category('support'),
+];
+
+const leanChannels = (extras = []) => [
+  text('welcome', 'information', 'Welcome to the server — start here.'),
+  text('rules', 'information', 'Community rules. Read before posting.'),
+  announcement('announcements', 'information', 'Server news, wipes and events.'),
+  text('general-chat', 'community', 'General chat.'),
+  ...extras,
+];
+
 const preset = ({ id, name, description, roles, categories, channels }) => ({
   id: `preset:${id}`,
   name,
@@ -96,7 +119,7 @@ const STANDARD_STAFF = [
 const streamer = preset({
   id: 'gaming-streamer',
   name: 'Gaming Streamer',
-  description: 'Streamer community: live alerts, clips, chat, events, supporter lounge and a private stream team area.',
+  description: 'Lean streamer community: information, chat, staff panel and support. Stream, clip and supporter features open from the Player Panel.',
   roles: [
     role('Streamer Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -112,43 +135,14 @@ const streamer = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('start-here', readOnlyCategory(['Streamer Owner', 'Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Stream Team'])),
-    category('live-streams', publicCategory()),
-    category('community', publicCategory()),
-    category('supporters', privateOverwrites(['Streamer Owner', 'Manager', 'Administrator', 'Head Moderator', 'Moderator', 'VIP Supporter', 'Subscriber'])),
-    category('stream-team', privateOverwrites(['Streamer Owner', 'Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Stream Team', 'Editor'])),
-  ],
-  channels: [
-    text('welcome', 'start-here', 'Welcome to the community — start here.'),
-    text('add-astrobot', 'start-here', 'Invite AstroBot to another server.'),
-    announcement('announcements', 'start-here', 'Server and stream announcements.'),
-    text('community-rules', 'start-here', 'Community rules. Read before posting.'),
-    text('social-links', 'start-here', 'Twitch, YouTube, Kick and social links.'),
-    text('stream-schedule', 'start-here', 'Weekly stream schedule.'),
-    text('live-now', 'live-streams', 'Automatic alert the moment the stream goes live.'),
-    text('stream-clips', 'live-streams', 'Clips captured by the community.'),
-    text('stream-highlights', 'live-streams', 'Best compiled highlights.'),
-    text('general-chat', 'community', 'General chat.'),
-    text('introductions', 'community', 'Introduce yourself.'),
-    text('screenshots-and-clips', 'community', 'Share screenshots and clips.'),
-    text('memes', 'community', 'Memes and off-topic fun.'),
-    text('suggestions', 'community', 'Ideas for the stream and community.'),
-    voice('General Voice', 'community'),
-    voice('AFK', 'community'),
-    text('supporter-news', 'supporters', 'News for supporters.'),
-    text('supporter-chat', 'supporters', 'Supporter lounge.'),
-    text('exclusive-rewards', 'supporters', 'Supporter-only rewards.'),
-    text('team-announcements', 'stream-team', 'Internal team announcements.'),
-    text('team-chat', 'stream-team', 'Private team discussion.'),
-    text('stream-planning', 'stream-team', 'Stream planning and checklists.'),
-  ],
+  categories: leanCategories(['Streamer Owner', 'Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Stream Team', 'Editor']),
+  channels: leanChannels(),
 });
 
 const contentCreator = preset({
   id: 'content-creator',
   name: 'Gaming Content Creator',
-  description: 'Video producer layout: upload feeds, premieres, community submissions, creator networking and a production team area.',
+  description: 'Lean creator community: information, chat, staff panel and support. Video, premiere and collaborator features open from the Player Panel.',
   roles: [
     role('Creator Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Business Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -165,42 +159,14 @@ const contentCreator = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('information', readOnlyCategory(['Creator Owner', 'Business Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Video Producer'])),
-    category('latest-content', publicCategory()),
-    category('community', publicCategory()),
-    category('creator-network', publicCategory()),
-    category('production-team', privateOverwrites(['Creator Owner', 'Business Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Video Producer', 'Editor'])),
-  ],
-  channels: [
-    text('welcome', 'information', 'Welcome to the channel community.'),
-    text('add-astrobot', 'information', 'Invite AstroBot to another server.'),
-    announcement('announcements', 'information'),
-    text('community-rules', 'information'),
-    text('social-links', 'information'),
-    text('content-schedule', 'information', 'Upload schedule.'),
-    text('new-uploads', 'latest-content', 'Automatic push channel for new content.'),
-    text('youtube-videos', 'latest-content', 'YouTube uploads.'),
-    text('video-premieres', 'latest-content', 'Premieres and countdown chat.'),
-    text('general-chat', 'community'),
-    text('clips-and-screenshots', 'community'),
-    text('content-suggestions', 'community'),
-    voice('General Voice', 'community'),
-    voice('AFK', 'community'),
-    text('collaboration-requests', 'creator-network'),
-    text('creator-network', 'creator-network'),
-    text('looking-for-creators', 'creator-network'),
-    text('content-ideas', 'creator-network'),
-    text('team-announcements', 'production-team'),
-    text('team-chat', 'production-team'),
-    text('content-planning', 'production-team'),
-  ],
+  categories: leanCategories(['Creator Owner', 'Business Manager', 'Administrator', 'Head Moderator', 'Moderator', 'Video Producer', 'Editor']),
+  channels: leanChannels(),
 });
 
 const brandCommunity = preset({
   id: 'brand-community',
   name: 'Creator & Brand Community',
-  description: 'Brand and agency layout: official updates, content, creator networking, partnerships, exclusive members and management.',
+  description: 'Lean brand community: information, chat, staff panel and support. Content, creator and partnership features open from the Player Panel.',
   roles: [
     role('Brand Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Executive Manager', 0xe67e22, MANAGER, { hoist: true }),
@@ -218,41 +184,23 @@ const brandCommunity = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('official', readOnlyCategory(['Brand Owner', 'Executive Manager', 'Business Manager', 'Administrator', 'Community Manager', 'Head Moderator', 'Moderator'])),
-    category('community', publicCategory()),
-    category('content', publicCategory()),
-    category('partnerships', privateOverwrites(['Brand Owner', 'Executive Manager', 'Business Manager', 'Administrator', 'Community Manager', 'Partnership Manager', 'Brand Partner'])),
-    category('management', privateOverwrites(['Brand Owner', 'Executive Manager', 'Business Manager', 'Administrator', 'Community Manager', 'Partnership Manager'])),
-  ],
-  channels: [
-    text('welcome', 'official'),
-    text('add-astrobot', 'official', 'Invite AstroBot to another server.'),
-    announcement('official-announcements', 'official'),
-    text('community-rules', 'official'),
-    text('important-updates', 'official'),
-    text('general-chat', 'community'),
-    text('introductions', 'community'),
-    text('community-media', 'community'),
-    text('suggestions', 'community'),
-    voice('General Voice', 'community'),
-    voice('AFK', 'community'),
-    text('latest-content', 'content'),
-    text('video-releases', 'content'),
-    text('community-submissions', 'content'),
-    text('partnership-announcements', 'partnerships'),
-    text('brand-collaborations', 'partnerships'),
-    text('business-enquiries', 'partnerships'),
-    text('management-announcements', 'management'),
-    text('management-chat', 'management'),
-    text('campaign-planning', 'management'),
-  ],
+  categories: leanCategories([
+    'Brand Owner',
+    'Executive Manager',
+    'Business Manager',
+    'Administrator',
+    'Community Manager',
+    'Head Moderator',
+    'Moderator',
+    'Partnership Manager',
+  ]),
+  channels: leanChannels(),
 });
 
 const standard = preset({
   id: 'rust-standard',
   name: 'Rust Console — Standard Server',
-  description: 'Clean community layout for a single Rust Console server: onboarding, status, activity feeds, VIP lounge, support and staff operations.',
+  description: 'Lean layout for a single Rust Console server: information, live feeds, chat, staff panel and support.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -268,40 +216,18 @@ const standard = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('information', readOnlyCategory(STANDARD_STAFF)),
-    category('server-status', readOnlyCategory(STANDARD_STAFF)),
-    category('community', publicCategory()),
-    category('server-activity', publicCategory()),
-    category('staff-operations', privateOverwrites(STANDARD_STAFF)),
-  ],
-  channels: [
-    text('welcome', 'information', 'Greeting logs and onboarding.'),
-    text('add-astrobot', 'information', 'Invite AstroBot to another server.'),
-    announcement('server-announcements', 'information', 'Server notices and patches.'),
-    text('server-rules', 'information', 'Gameplay and community rules.'),
-    text('server-information', 'information', 'Rates, map seeds and connect instructions.'),
-    text('wipe-schedule', 'information', 'Map and blueprint reset schedule.'),
-    text('link-account', 'information', 'Xbox/PSN gamertag verification.'),
-    text('players-queue', 'server-status', 'Live player population and queue tracking.', viewOnlyChannelOverwrites(STANDARD_STAFF)),
-    text('server-status', 'server-status', 'Real-time online/offline monitoring.'),
-    text('general-chat', 'community', 'Main player chat.'),
-    text('screenshots-and-clips', 'community', 'Media and gameplay clips.'),
-    text('base-showcase', 'community', 'Base designs and compounds.'),
-    voice('General Voice', 'community'),
-    voice('AFK', 'community'),
-    text('raid-alerts', 'server-activity', 'Structure damage alerts via RaidLink.'),
-    text('leaderboards', 'server-activity', 'Server-specific metrics.'),
-    text('staff-chat', 'staff-operations', 'Private staff discussion.'),
-    text('moderation-logs', 'staff-operations', 'Kicks, bans and mutes audit.'),
-    text('admin-commands', 'staff-operations', 'Administrative command entry.'),
-  ],
+  categories: leanCategories(STANDARD_STAFF),
+  channels: leanChannels([
+    text('players-queue', 'community', 'Live player population and queue tracking.', viewOnlyChannelOverwrites(STANDARD_STAFF)),
+    text('raid-alerts', 'community', 'Structure damage alerts via RaidLink.'),
+    text('leaderboard', 'community', 'Server-specific player rankings.'),
+  ]),
 });
 
 const professional = preset({
   id: 'rust-professional',
   name: 'Rust Console — Professional Server',
-  description: 'Established Rust Console community: deep telemetry, map and wipe information, polls, VIP recognition and separate admin/mod channels.',
+  description: 'Lean layout for an established Rust Console community: information, live feeds, chat, staff panel and support.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -319,37 +245,17 @@ const professional = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('information', readOnlyCategory([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager'])),
-    category('server-status', readOnlyCategory([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager'])),
-    category('community', publicCategory()),
-    category('server-activity', publicCategory()),
-    category('staff-operations', privateOverwrites([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager'])),
-  ],
-  channels: [
-    text('welcome', 'information'),
-    text('add-astrobot', 'information', 'Invite AstroBot to another server.'),
-    announcement('announcements', 'information'),
-    text('server-rules', 'information'),
-    text('server-information', 'information'),
-    text('wipe-information', 'information', 'Wipe schedule, safe hours and blueprints.'),
-    text('link-account', 'information'),
-    text('players-queue', 'server-status', undefined, viewOnlyChannelOverwrites([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager'])),
-    text('server-status', 'server-status'),
-    text('server-statistics', 'server-status', 'Daily population analytics.'),
-    text('general-chat', 'community'),
-    text('clips-and-screenshots', 'community'),
-    text('base-showcase', 'community'),
-    text('suggestions', 'community'),
-    voice('General Voice', 'community'),
-    voice('AFK', 'community'),
-    text('raid-alerts', 'server-activity'),
-    text('leaderboards', 'server-activity'),
-    text('events', 'server-activity'),
-    text('staff-chat', 'staff-operations'),
-    text('moderation-logs', 'staff-operations'),
-    text('admin-commands', 'staff-operations'),
-  ],
+  categories: leanCategories([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager']),
+  channels: leanChannels([
+    text(
+      'players-queue',
+      'community',
+      'Live player population and queue tracking.',
+      viewOnlyChannelOverwrites([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager']),
+    ),
+    text('raid-alerts', 'community', 'Structure damage alerts via RaidLink.'),
+    text('leaderboard', 'community', 'Server-specific player rankings.'),
+  ]),
 });
 
 const networkStaff = [
@@ -367,7 +273,7 @@ const networkStaff = [
 const network = preset({
   id: 'rust-network',
   name: 'Rust Console — Network Server',
-  description: 'Multi-server cluster hub: network status, an isolated map hub, global competition, support and network staff operations. Duplicate the SERVER 01 category for each additional map.',
+  description: 'Lean multi-server cluster hub: network information, global and local feeds, chat, staff panel and support.',
   roles: [
     role('Network Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Network Manager', 0xe67e22, MANAGER, { hoist: true, mentionable: true }),
@@ -384,38 +290,19 @@ const network = preset({
     role('Muted', 0x4f545c),
     role('AstroBot', 0x5865f2, BOT),
   ],
-  categories: [
-    category('network-information', readOnlyCategory(networkStaff)),
-    category('network-status', readOnlyCategory(networkStaff)),
-    category('server-01', publicCategory()),
-    category('network-community', publicCategory()),
-    category('network-staff', privateOverwrites(networkStaff)),
-  ],
-  channels: [
-    text('welcome', 'network-information'),
-    text('add-astrobot', 'network-information', 'Invite AstroBot to another server.'),
-    announcement('network-announcements', 'network-information'),
-    text('network-rules', 'network-information'),
-    text('network-information', 'network-information'),
-    text('link-account', 'network-information'),
-    text('network-players-queue', 'network-status', 'Total population across the whole cluster.', viewOnlyChannelOverwrites(networkStaff)),
-    text('global-killfeed', 'network-status', 'Combined killfeed from every connected server, updated every 5 seconds.'),
-    text('network-statistics', 'network-status', 'Global activity comparison.'),
-    text('players-queue', 'server-01', 'Server-specific connections and queue.', viewOnlyChannelOverwrites(networkStaff)),
-    text('raid-alerts', 'server-01', 'Local structure damage warnings.'),
-    text('server-chat', 'server-01', 'Isolated local chat.'),
-    text('leaderboard', 'server-01', 'Specific player standings.'),
-    text('general-chat', 'network-community'),
-    text('screenshots-and-clips', 'network-community'),
-    text('base-showcase', 'network-community'),
-    text('network-events', 'network-community'),
-    voice('General Voice', 'network-community'),
-    voice('AFK', 'network-community'),
-    text('staff-announcements', 'network-staff'),
-    text('network-staff-chat', 'network-staff'),
-    text('network-logs', 'network-staff'),
-    text('moderation-commands', 'network-staff'),
-  ],
+  categories: leanCategories(networkStaff),
+  channels: leanChannels([
+    text(
+      'network-players-queue',
+      'community',
+      'Total population and queue across the whole cluster.',
+      viewOnlyChannelOverwrites(networkStaff),
+    ),
+    text('global-killfeed', 'community', 'Combined killfeed from every connected server, updated every 5 seconds.'),
+    text('players-queue', 'community', 'Server-specific connections and queue.', viewOnlyChannelOverwrites(networkStaff)),
+    text('raid-alerts', 'community', 'Local structure damage warnings.'),
+    text('leaderboard', 'community', 'Server-specific player standings.'),
+  ]),
 });
 
 export const LIBRARY_PRESETS = Object.freeze([standard, professional, network, streamer, contentCreator, brandCommunity]);

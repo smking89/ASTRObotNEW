@@ -1,0 +1,99 @@
+{
+  "_meta": {
+    "generated_at": "2026-12-16T18:46:55.874Z",
+    "source": "src/data/rce-items.json",
+    "scan_updated_at": "2026-12-16T00:57:26.449Z",
+    "total": 8,
+    "note": "Console items accepted by the live server scan (plus unknown when requested)."
+  },
+  "items": [
+    {
+      "display_name": "12 Gauge Buckshot",
+      "shortname": "ammo.shotgun",
+      "item_id": -1685290200,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.shotgun_512.png",
+      "category": "Ammo",
+      "stack_size": 64,
+      "description": "Ammunition for a Shotgun.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:21.639Z"
+    },
+    {
+      "display_name": "12 Gauge Incendiary Shell",
+      "shortname": "ammo.shotgun.fire",
+      "item_id": -1036635990,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.shotgun.fire_512.png",
+      "category": "Ammo",
+      "stack_size": 64,
+      "description": "Incendiary Shotgun Ammunition",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:21.931Z"
+    },
+    {
+      "display_name": "12 Gauge Slug",
+      "shortname": "ammo.shotgun.slug",
+      "item_id": -727717969,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.shotgun.slug_512.png",
+      "category": "Ammo",
+      "stack_size": 32,
+      "description": "Single large projectile for a Shotgun.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:22.261Z"
+    },
+    {
+      "display_name": "40mm HE Grenade",
+      "shortname": "ammo.grenadelauncher.he",
+      "item_id": 349762871,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.grenadelauncher.he_512.png",
+      "category": "Ammo",
+      "stack_size": 12,
+      "description": "Ammunition for a 40mm Grenade Launcher.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:24.255Z"
+    },
+    {
+      "display_name": "40mm Shotgun Round",
+      "shortname": "ammo.grenadelauncher.buckshot",
+      "item_id": 1055319033,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.grenadelauncher.buckshot_512.png",
+      "category": "Ammo",
+      "stack_size": 24,
+      "description": "Ammunition for a 40mm Grenade Launcher.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:24.561Z"
+    },
+    {
+      "display_name": "40mm Smoke Grenade",
+      "shortname": "ammo.grenadelauncher.smoke",
+      "item_id": 915408809,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.grenadelauncher.smoke_512.png",
+      "category": "Ammo",
+      "stack_size": 12,
+      "description": "Ammunition for a 40mm Grenade Launcher.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:24.870Z"
+    },
+    {
+      "display_name": "4x Zoom Scope",
+      "shortname": "weapon.mod.small.scope",
+      "item_id": 567235583,
+      "image_url": "https://files.facepunch.com/rust/item/weapon.mod.small.scope_512.png",
+      "category": "Attachments",
+      "stack_size": 1,
+      "description": "A small 4x zoom scope.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:25.835Z"
+    },
+    {
+      "display_name": "5.56 Rifle Ammo",
+      "shortname": "ammo.rifle",
+      "item_id": -1211166256,
+      "image_url": "https://files.facepunch.com/rust/item/ammo.rifle_512.png",
+      "category": "Ammo",
+      "stack_size": 128,
+      "description": "Ammunition for a Rifle. Loses velocity when fired over long distances resulting in slightly decreased damage.",
+      "console_status": "confirmed",
+      "console_tested_at": "2026-12-16T00:57:25.174Z"
+    }
+  ]
+}

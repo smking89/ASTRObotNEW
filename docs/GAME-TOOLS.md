@@ -114,40 +114,24 @@ The **Kit Manager** panel (`/kit-panel`) sets a kit up without a command string:
   Manager can show an old or masked tile until it is reopened, so check
   `kit list` on the console after a rename.
 
-## QR codes in game chat
+## QR codes in game broadcast
 
-`/qr url:<link> [promo:<words>] [version:1|2] [send:true] [tags:true]`
+`/qr url:<link> [promo:<words>] [version:1|2] [send:true]`
 
-- The link becomes a QR code with a one-module light quiet zone. Two module
-  rows are one text row: light modules are visible blocks (`█` both light,
-  `▀` top light, `▄` bottom light) and two dark modules are standard spaces.
-  WebRCON keeps spaces, so every cell has the same width and the payload is
-  about 700 characters instead of about 1,983.
-- Error correction is L. Version 1 is 21×21 and gives 12 text rows of 23
-  columns; version 2 is 25×25 and gives 14 text rows of 27 columns. A longer
-  link grows to the smallest version that fits.
-- The rows go out as one `global.say <message>` command with no outer
-  quotes, inside `<line-height=55%><mspace=0.52em>` … `</mspace></line-height>`.
-  Rows are joined with real newline bytes (0x0A), not the two characters `\`
-  and `n`.
-- `promo` holds up to 4 lines split by `|`, to the right of the middle rows.
-  A line longer than 32 characters wraps at spaces into more lines instead of
-  being cut. The command refuses text that needs more than 4 lines or a word
-  longer than 32 characters. The first two lines are gold and bold, the third
-  is `<size=80%>`, and the fourth is `<size=80%>` and bold. Each promo row
-  closes and reopens `<mspace>`.
-- `tags:false` drops the wrapper tags and uses spaces for dark modules.
-- A custom zone message is **not** used: the console cuts `entermessage` at 100
-  characters, and a QR code needs more than that. Tested live on 15 December
-  2026. `zones.customzoneinfo` does keep block characters in a stored message.
-- Live test on Astro 3X (15 December 2026): a version 1 code with 4 promo lines
-  ran and came back as one `SERVER` chat message. In the WebRCON chat frame,
-  block, box-drawing and braille characters came back as spaces, the quotes
-  around `global.say "…"` came back inside the message, and a real newline
-  stayed a newline while the two characters `\` + `n` stayed text. The sender
-  now drops the outer quotes, uses real newline characters, and uses spaces for
-  dark modules to cut the payload size. No player was online to check the
-  in-game look.
+- The link becomes a QR code with a one-module light quiet zone, inside
+  `<size=16><mspace=0.5em>`.
+- Dark modules are `<mark=#000000>██</mark>`; light modules are
+  `<mark=#FFFFFF> </mark>`, matching the tested command. Neighbouring modules
+  of the same colour share one mark tag to keep the command shorter.
+- Rows use real newline bytes. The whole QR block goes out as one quoted
+  `serverbroadcastmessage "..."` command, never `global.say`.
+- Error correction is L. Version 1 is 21×21 and version 2 is 25×25. A longer
+  link grows to the smallest version that fits. Version 1 needs enough rows for
+  a short link such as `https://koba.games/link`.
+- `promo` holds up to 4 lines split by `|`. The first two lines are gold and
+  bold, the third is 80% size, and the fourth is 80% size and bold.
+- The Markdown preview uses `[QR]` beside the words. Discord's code block shows
+  the plain block grid for a quick check.
 
 ## Repeating QR broadcasts
 
@@ -155,44 +139,24 @@ The **Kit Manager** panel (`/kit-panel`) sets a kit up without a command string:
 
 `/qrbroadcast panel` opens the QR Broadcast panel. It lists each preset by name and has buttons to create, test, pause or resume, and delete. Users never type a row id.
 
-- `qr_position` puts the QR on the left or right of `side_text`, or above or
-  below it. `top_text` and `bottom_text` sit above and below the whole block.
-  Each text field takes up to 4 lines split by `|`.
-- The QR grid stays pure: text never changes the QR rows. Side text starts on
-  the second QR row, so it sits at the top beside the QR and never in the
-  middle.
-- Every line is padded with spaces to the same visible character width. The
-  Rust SERVER BROADCAST HUD centers lines by character count, so equal widths
-  keep the QR and text columns in place.
-- `color` takes a colour name such as Cyan, Red or White, or a `#RRGGBB` code.
-  The bot wraps text lines in `<color=#HEX>...</color>` and `bold` adds `<b>`.
-  `size` is clamped to 40-150%. One `<size=XX%>` tag opens at the start of the
-  whole block and closes at the end, so the QR and all text share one size.
-- The Discord panel and create reply show a compact preview with `[QR]` beside
-  the words. The full QR grid is sent to the game, not shown in the Discord
-  code block, so narrow mobile screens do not wrap words over the QR.
-- `hud_mode:top-right` sends the QR through `global.say`. `hud_mode:zone`
-  edits an existing Custom Zone `entermessage` with the plain `top_text`,
-  `side_text` and `bottom_text` lines and the URL last. It shows no QR, because
-  the console cuts zone entry messages at 100 characters and every QR layout is
-  longer. The bot refuses banner text over 100 characters. Before saving, it
-  checks that the zone exists on the connected server. It refuses game
-  monument zones, arena zones, and zones used by AstroBot (signs, booths,
-  domes, protect boxes, and ORP zones). Use a dedicated Custom Zone, because
-  this changes the zone's own entry message. The banner URL is cleaned:
-  whitespace, newlines, `<` and `>` are removed, and quotes become `'`.
-- Presets are saved in the `qr_broadcasts` table with a unique name, URL, position, text,
-  colour, size, interval and enabled state. Names ignore case when they are matched. The scheduler sends each enabled
-  preset every `interval_minutes` when the Rust server is connected: top-right
-  presets through `global.say`, zone presets through `zones.editcustomzone`.
-- `/qrbroadcast test name:<name>` sends one preset now. `/qrbroadcast toggle name:<name>`
-  pauses or resumes its timer. `/qrbroadcast delete name:<name>` removes it.
-  All three options show saved preset names in autocomplete.
-- Live test on Astro 3X (15 December 2026): the top-right QR send ran and
-  returned an empty console reply. Zone Banner mode saved
-  `FREE VIP+\nSCAN NOW\nhttps://discord.gg/astrobot` in a temporary zone, and
-  `zones.customzoneinfo` showed the same text. The temporary zone was deleted.
-  No player was online to see the game popup.
+- `top_text`, `side_text` and `bottom_text` take up to 4 lines split by `|`.
+  `color`, `size` and `bold` style these promo lines. The QR grid itself uses
+  the fixed `<size=16><mspace=0.5em>` marks.
+- `qr_position` puts the QR left or right of `side_text`, or above or below it.
+  Side text starts on the second QR row, so it sits beside the top of the QR.
+- Every line is padded to the same visible width, so the centered server
+  broadcast keeps the QR columns straight.
+- `hud_mode:top-right` sends one quoted `serverbroadcastmessage` command with
+  the marked QR rows. `hud_mode:zone` edits an existing Custom Zone
+  `entermessage` with plain text and the URL last, with no QR, because the
+  console cuts zone entry messages at 100 characters. Before saving, the bot
+  checks that the zone exists and refuses game monument zones, arena zones and
+  zones used by AstroBot.
+- Presets are saved in the `qr_broadcasts` table with a unique name, URL,
+  position, text, colour, size, interval and enabled state. Names ignore case.
+  The scheduler sends each enabled preset every `interval_minutes` while the
+  Rust server is connected.
+- `/qrbroadcast test name:<name>` sends one preset now. `/qrbroadcast toggle name:<name>` pauses or resumes its timer. `/qrbroadcast delete name:<name>` removes it. All three options show saved preset names in autocomplete.
 
 ## Protect box
 

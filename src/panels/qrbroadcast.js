@@ -99,7 +99,7 @@ export default {
         }),
       ),
     );
-    controls.push(navRow({ backPanel: 'staff-hub', refreshArgs: ['qrbroadcast'] }));
+    controls.push(navRow({ backPanel: 'admin-hub', refreshArgs: ['qrbroadcast'] }));
 
     return { embeds: [embed], components: controls };
   },
