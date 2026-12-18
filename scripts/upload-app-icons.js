@@ -8,9 +8,10 @@ import { reloadIcons } from '../src/ui/icons.js';
 /**
  * Uploads the icon set as application emoji instead of guild emoji.
  *
- *   npm run icons:app            # upload missing icons
- *   npm run icons:app -- --all   # upload every icon again (restyle)
- *   npm run icons:app -- --dry   # only write assets/icons/*.svg
+ *   npm run icons:app                 # upload missing icons
+ *   npm run icons:app -- --all        # upload every icon again (restyle)
+ *   npm run icons:app -- --only <key> # replace one uploaded icon
+ *   npm run icons:app -- --dry        # only write assets/icons/*.svg
  *
  * Application emoji belong to the bot, not one server, so the bot can use them
  * in every guild it joins. Discord allows 200 of them, which removes the
@@ -26,6 +27,11 @@ const SIZE = 128;
 const args = process.argv.slice(2);
 const dry = args.includes('--dry');
 const uploadAll = args.includes('--all');
+const onlyIndex = args.indexOf('--only');
+const onlyKeys = onlyIndex >= 0 ? String(args[onlyIndex + 1] ?? '').split(',').map((key) => key.trim()).filter(Boolean) : null;
+if (onlyKeys && (onlyKeys.length === 0 || onlyKeys.some((key) => !ICON_ART[key]))) {
+  throw new Error(`Unknown icon key: ${onlyKeys.filter((key) => !ICON_ART[key]).join(', ') || '(none)'}`);
+}
 const token = process.env.DISCORD_TOKEN;
 const appId = process.env.DISCORD_CLIENT_ID || process.env.CLIENT_ID;
 
@@ -91,13 +97,14 @@ async function main() {
   if (!existing.ok) throw new Error(`Cannot list app emoji: ${existing.status} ${existing.body.message ?? ''}`);
   const byName = new Map((existing.body.items ?? []).map((emoji) => [emoji.name, emoji.id]));
 
-  for (const key of Object.keys(ICON_ART)) {
+  const replaceAll = uploadAll || Boolean(onlyKeys);
+  for (const key of onlyKeys ?? Object.keys(ICON_ART)) {
     const name = `astro_${key}`;
-    if (!uploadAll && byName.has(name)) {
+    if (!replaceAll && byName.has(name)) {
       map[key] = byName.get(name);
       continue;
     }
-    if (uploadAll && byName.has(name)) {
+    if (replaceAll && byName.has(name)) {
       await api(`https://discord.com/api/v10/applications/${appId}/emojis/${byName.get(name)}`, { method: 'DELETE' });
     }
     const png = await pngFor(key);

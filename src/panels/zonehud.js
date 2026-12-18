@@ -447,7 +447,7 @@ export default {
         ),
         row(
           button({ id: zid('new'), label: 'New', emoji: icon('plus'), style: ButtonStyle.Success }),
-          button({ id: zid('duplicate', selected.id), label: 'Duplicate', emoji: icon('features') }),
+          button({ id: zid('duplicate', selected.id), label: 'Duplicate', emoji: icon('copy') }),
           button({ id: zid('preview', selected.id), label: 'Preview', emoji: icon('preview') }),
           button({
             id: zid('delete', selected.id),

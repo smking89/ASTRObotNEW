@@ -7,7 +7,7 @@ import 'dotenv/config';
 import WebSocket from 'ws';
 
 /**
- * Renders the 10 preview images from the real panel payloads.
+ * Renders the 11 preview images from the real panel payloads.
  *
  * Uses a temporary copy of the database with sample shop, Zone HUD and
  * leaderboard data, so the live database is never changed. Output goes to

@@ -9,19 +9,19 @@ import { SUPPORT } from '../config/support.js';
 import { icon } from '../ui/icons.js';
 /** Bot-owner intakes shown in the private bot-owner channel. */
 const OWNER_CATEGORIES = [
-  { category: 'bug', label: 'Bug Report', emoji: '⚠️' },
-  { category: 'appeal', label: 'Ban Appeal', emoji: '⚖️' },
-  { category: 'refund', label: 'Refund', emoji: '🔃' },
-  { category: 'tech', label: 'Tech Help', emoji: '🔧' },
-  { category: 'bot', label: 'Bot Help', emoji: '🤖' },
+  { category: 'bug', label: 'Bug Report', icon: 'warning' },
+  { category: 'appeal', label: 'Ban Appeal', icon: 'gavel' },
+  { category: 'refund', label: 'Refund', icon: 'refund' },
+  { category: 'tech', label: 'Tech Help', icon: 'wrench' },
+  { category: 'bot', label: 'Bot Help', icon: 'bot' },
 ];
 
 /** Player intakes shown in the public player-support channel. */
 const PLAYER_CATEGORIES = [
-  { category: 'bug', label: 'Bug Report', emoji: '⚠️' },
-  { category: 'appeal', label: 'Ban Appeal', emoji: '⚖️' },
-  { category: 'refund', label: 'Refund', emoji: '🔃' },
-  { category: 'tech', label: 'Tech Help', emoji: '🔧' },
+  { category: 'bug', label: 'Bug Report', icon: 'warning' },
+  { category: 'appeal', label: 'Ban Appeal', icon: 'gavel' },
+  { category: 'refund', label: 'Refund', icon: 'refund' },
+  { category: 'tech', label: 'Tech Help', icon: 'wrench' },
 ];
 
 /**
@@ -32,7 +32,7 @@ const PLAYER_CATEGORIES = [
  */
 export function supportPayload({ audience = 'player', atLimit = false } = {}) {
   const categories = audience === 'owner' ? OWNER_CATEGORIES : PLAYER_CATEGORIES;
-  const options = categories.map((entry) => `${entry.emoji} ${entry.label}`);
+  const options = categories.map((entry) => `${icon(entry.icon)} ${entry.label}`);
   if (audience === 'player') options.push('🎫 OPEN TICKET');
 
   const embed = buildEmbed({
@@ -49,7 +49,7 @@ export function supportPayload({ audience = 'player', atLimit = false } = {}) {
         button({
           id: customId('ticket', 'open', entry.category),
           label: entry.label,
-          emoji: entry.emoji,
+          emoji: icon(entry.icon),
           style: entry.category === 'appeal' ? ButtonStyle.Danger : ButtonStyle.Secondary,
           disabled: atLimit,
         }),
