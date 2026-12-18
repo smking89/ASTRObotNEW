@@ -2,7 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
-import { icon } from '../ui/icons.js';
+import { entryEmoji, icon } from '../ui/icons.js';
 import { HUB_MOD_DESTINATIONS, HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 
 const optionsFor = (entries) =>
@@ -10,7 +10,7 @@ const optionsFor = (entries) =>
     label: entry.label,
     value: entry.id,
     description: entry.description,
-    emoji: entry.icon ? icon(entry.icon) : entry.emoji,
+    emoji: entryEmoji(entry),
   }));
 
 /** Player master panel: every player tool, no slash commands. */

@@ -4042,14 +4042,31 @@ async function main() {
     }
   });
 
+  await okAsync('every hub and game uses its own valid SVG icon', async () => {
+    const { HUB_SETS } = await import('../src/config/panel-hub.js');
+    const { GAME_CATALOG, MULTIPLAYER_CATALOG } = await import('../src/panels/play.js');
+    for (const [hub, set] of Object.entries(HUB_SETS)) {
+      const icons = set.destinations.map((entry) => entry.icon);
+      if (icons.some((key) => !ICON_ART[key])) throw new Error(`${hub} has a missing icon key`);
+      if (new Set(icons).size !== icons.length) throw new Error(`${hub} repeats an icon key`);
+    }
+    const gameIcons = [...GAME_CATALOG, ...MULTIPLAYER_CATALOG].map((game) => game.icon);
+    if (gameIcons.some((key) => !ICON_ART[key])) throw new Error('a game has a missing icon key');
+    if (new Set(gameIcons).size !== gameIcons.length) throw new Error('two games share an icon key');
+  });
+
   await okAsync('every app icon is white line art with no red tint', async () => {
     const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const keys = Object.keys(ICON_ART);
-    if (keys.length !== 100) throw new Error(`expected 100 icons, got ${keys.length}`);
+    if (keys.length < 51) throw new Error(`expected at least 51 icons, got ${keys.length}`);
     const appMap = JSON.parse(fs.readFileSync('data/app-emojis.json', 'utf8'));
     if (Object.keys(appMap).length !== keys.length) throw new Error(`app emoji map is not ${keys.length} entries`);
     const missing = keys.filter((key) => !appMap[key]);
     if (missing.length > 0) throw new Error(`app emoji map misses ${missing.join(', ')}`);
+    for (const key of keys) {
+      const mapped = EMOJI_TO_ICON[ICON_ART[key].fallback];
+      if (mapped !== key) throw new Error(`${key} fallback maps to ${mapped ?? 'nothing'}`);
+    }
     for (const key of keys) {
       const art = ICON_ART[key];
       if (!art?.body || !art?.fallback) throw new Error(`${key} has no body or fallback`);

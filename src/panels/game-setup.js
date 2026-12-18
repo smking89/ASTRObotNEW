@@ -2,6 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { formatCoins } from '../utils/format.js';
 import { getGameConfig } from '../services/games/game-config.js';
 import { GAME_CATALOG, MULTIPLAYER_CATALOG } from './play.js';
@@ -59,7 +60,7 @@ export default {
             label: `${config.solo[game.id] !== false ? 'On' : 'Off'} ${game.label}`,
             value: game.id,
             description: game.blurb,
-            emoji: game.emoji,
+            emoji: icon(game.icon),
           })),
         }),
       ),
@@ -71,7 +72,7 @@ export default {
             label: `${config.multiplayer[game.id] !== false ? 'On' : 'Off'} ${game.label}`,
             value: game.id,
             description: game.blurb,
-            emoji: game.emoji,
+            emoji: icon(game.icon),
           })),
         }),
       ),
@@ -85,7 +86,7 @@ export default {
           style: config.enabled ? ButtonStyle.Danger : ButtonStyle.Success,
         }),
         button({ id: customId('setup', 'limits'), label: 'Wager limits', emoji: '💰', style: ButtonStyle.Secondary }),
-        button({ id: customId('setup', 'jackpot'), label: 'Jackpot', emoji: '💎', style: ButtonStyle.Secondary }),
+        button({ id: customId('setup', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot'), style: ButtonStyle.Secondary }),
       ),
       row(
         button({ id: customId('nav', 'back', 'quick-config'), label: 'Quick presets', emoji: '⚡' }),

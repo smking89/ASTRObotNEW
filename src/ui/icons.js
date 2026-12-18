@@ -92,6 +92,12 @@ export function icon(key) {
   return `<:astro_${key}:${id}>`;
 }
 
+/** Icon for a menu entry: its explicit SVG key, else the plain emoji fallback. */
+export function entryEmoji(entry) {
+  if (!entry) return '';
+  return entry.icon ? icon(entry.icon) : entry.emoji ?? '';
+}
+
 /** True when this guild can render the custom icon set. */
 export function hasIcons() {
   return Object.keys(loadAppMap()).length > 0 || Boolean(iconIds());

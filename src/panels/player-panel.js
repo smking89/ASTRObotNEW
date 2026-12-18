@@ -5,7 +5,7 @@ import { HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
-import { icon } from '../ui/icons.js';
+import { entryEmoji } from '../ui/icons.js';
 import { truncate } from '../utils/format.js';
 
 /** /player-panel: one player home for every player panel and action. */
@@ -56,7 +56,7 @@ export default {
               label: entry.label,
               value: entry.id,
               description: entry.description,
-              emoji: entry.icon ? icon(entry.icon) : entry.emoji,
+              emoji: entryEmoji(entry),
             })),
           }),
         ),
