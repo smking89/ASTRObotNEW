@@ -21,7 +21,7 @@ import { button, customId, row } from '../ui/components.js';
 import { formatCoins, gridRef, relativeTimestamp } from '../utils/format.js';
 import { uniqueId } from '../utils/random.js';
 import { sendGameSay } from './action-engine.js';
-import { interceptRconAdminScope } from './admin-scope.js';
+import { adminScopeBlockSummary, interceptRconAdminScope } from './admin-scope.js';
 import { credit } from './economy-service.js';
 import { recordEventWin } from './history-service.js';
 import { buildKitCommand } from './kit-service.js';
@@ -1198,13 +1198,44 @@ function buildMostWantedKitCommands({ target, config }) {
   return commands;
 }
 
-function eventAdminScopeError(scope, label = 'event') {
-  const kind = scope?.violation?.violationType === 'kit' ? 'kit' : 'item';
-  const target = scope?.violation?.kitName ?? scope?.violation?.itemShortname ?? 'restricted';
-  const caseNote = scope?.caseId ? ` Case ${scope.caseId}.` : '';
-  return new ValidationError(
-    `Admin Scope blocked this ${label}: unauthorized restricted ${kind} (${target}).${caseNote} No event commands were sent.`,
+function eventAdminScopeError(scope, source = 'Event RCON') {
+  const { kind, target, caseNote } = adminScopeBlockSummary(scope);
+  const error = new ValidationError(
+    `Admin Scope blocked ${source}: unauthorized restricted ${kind} (${target}).${caseNote} No event commands were sent.`,
   );
+  error.adminScopeBlocked = true;
+  return error;
+}
+
+/** Delivery-relevant event config values. A change revokes the start-time actor approval. */
+function eventDeliveryFingerprint(type, config) {
+  const options = config?.options ?? {};
+  if (type === 'gun_game') {
+    return JSON.stringify({
+      ladder: (options.gunLadder ?? []).map((tier) => [
+        tier.weapon ?? '',
+        tier.ammo ?? '',
+        Math.max(0, Math.trunc(Number(tier.ammoQuantity) || 0)),
+      ]),
+      clearCommand: options.clearCommand ?? '',
+      giveCommand: options.giveCommand ?? '',
+      giveAmmoCommand: options.giveAmmoCommand ?? '',
+    });
+  }
+  if (type === 'most_wanted') {
+    return JSON.stringify({
+      kitName: options.kitName ?? '',
+      items: (options.items ?? []).map((item) => [item.shortname ?? '', Math.max(1, Math.trunc(Number(item.quantity) || 1))]),
+      giveCommand: options.giveCommand ?? '',
+    });
+  }
+  return '';
+}
+
+function eventDeliveryActor({ active, type, config }) {
+  if (!active) return null;
+  if (active.state?.deliveryFingerprint !== eventDeliveryFingerprint(type, config)) return null;
+  return active.started_by ?? null;
 }
 
 async function guardEventDeliveryCommands({
@@ -1226,9 +1257,37 @@ async function guardEventDeliveryCommands({
     actorId,
     client: client ?? runtime.client ?? null,
     source,
-    blockUnknownActor: true,
+    blockAllNonOwner: true,
     now,
   });
+}
+
+async function sendEventDeliveryCommands({
+  guildId,
+  connection,
+  commands,
+  actorId = null,
+  client = null,
+  source = 'Event RCON',
+  now = Date.now(),
+  blockMode = 'throw',
+}) {
+  if (!commands?.length) return { executed: 0, spawned: 0, blocked: false };
+  const scope = await guardEventDeliveryCommands({
+    guildId,
+    connection,
+    commands,
+    actorId,
+    client,
+    source,
+    now,
+  });
+  if (scope?.blocked) {
+    log.warn(`Admin Scope blocked ${source}${scope.caseId ? ` (case ${scope.caseId})` : ''}.`);
+    if (blockMode === 'throw') throw eventAdminScopeError(scope, source);
+    return { executed: 0, spawned: 0, blocked: true, scope };
+  }
+  return runCommands(connection, commands);
 }
 
 async function grantMostWantedKit({
@@ -1243,19 +1302,15 @@ async function grantMostWantedKit({
   if (!connection?.request || !target?.gamertag) return 0;
   const commands = buildMostWantedKitCommands({ target, config });
   if (commands.length === 0) return 0;
-  const scope = await guardEventDeliveryCommands({
+  const result = await sendEventDeliveryCommands({
     guildId,
     connection,
     commands,
     actorId,
     client,
     source,
+    blockMode: 'warn',
   });
-  if (scope?.blocked) {
-    log.warn(`Admin Scope blocked ${source}${scope.caseId ? ` (case ${scope.caseId})` : ''}.`);
-    return 0;
-  }
-  const result = await runCommands(connection, commands);
   return result.executed;
 }
 
@@ -1361,6 +1416,7 @@ export async function startCustomEvent({
   const initialState = {
     startedAt: now,
     source,
+    deliveryFingerprint: eventDeliveryFingerprint(type, config),
     lastBroadcastAt: type === 'most_wanted' ? now : 0,
     targetUserId: mostWantedTarget?.userId ?? null,
     targetGamertag: mostWantedTarget?.gamertag ?? null,
@@ -1412,7 +1468,7 @@ export async function startCustomEvent({
       const link = getLink(guildId, participant.user_id);
       if (!link?.gamertag || !tier) continue;
       const loadout = buildGunGameLoadoutCommands({ gamertag: link.gamertag, tier, options: config.options });
-      const scope = await guardEventDeliveryCommands({
+      await sendEventDeliveryCommands({
         guildId,
         connection: conn,
         commands: loadout,
@@ -1421,8 +1477,6 @@ export async function startCustomEvent({
         source: `Event Start: ${def.label}`,
         now,
       });
-      if (scope?.blocked) throw eventAdminScopeError(scope, def.label);
-      await runCommands(conn, loadout);
       updateParticipantProgress(id, participant.user_id, { level: 0, kills: 0, state: { weapon: tier.weapon } });
     }
   }
@@ -1566,17 +1620,16 @@ export async function joinEventPlayer({
       const tier = ladder[Math.min(ladder.length - 1, Number(participant?.level) || 0)];
       if (tier) {
         const loadout = buildGunGameLoadoutCommands({ gamertag: name, tier, options: config.options });
-        const scope = await guardEventDeliveryCommands({
+        const actorId = eventDeliveryActor({ active, type: 'gun_game', config });
+        await sendEventDeliveryCommands({
           guildId,
           connection: conn,
           commands: loadout,
-          actorId: active.started_by ?? null,
+          actorId,
           client,
           source: 'Event Join: Gun Game',
           now,
         });
-        if (scope?.blocked) throw eventAdminScopeError(scope, 'event');
-        await runCommands(conn, loadout);
       }
     }
     const point = eventStartPoint(type, config);
@@ -1929,20 +1982,18 @@ async function handleEventKillForActive({
     const gamertag = killer.gamertag ?? getLink(guildId, killer.userId)?.gamertag ?? '';
     if (conn && gamertag) {
       const loadout = buildGunGameLoadoutCommands({ gamertag, tier: nextTier, options: config.options });
-      const scope = await guardEventDeliveryCommands({
+      const actorId = eventDeliveryActor({ active, type: 'gun_game', config });
+      const delivery = await sendEventDeliveryCommands({
         guildId,
         connection: conn,
         commands: loadout,
-        actorId: active.started_by ?? null,
+        actorId,
         client,
         source: 'Event Advance: Gun Game',
         now,
+        blockMode: 'warn',
       });
-      if (scope?.blocked) {
-        log.warn(`Admin Scope blocked Event Advance: Gun Game${scope.caseId ? ` (case ${scope.caseId})` : ''}.`);
-        return { action: 'admin_scope_blocked', userId: killer.userId, level };
-      }
-      await runCommands(conn, loadout);
+      if (delivery.blocked) return { action: 'admin_scope_blocked', userId: killer.userId, level };
     }
     const updated = updateParticipantProgress(active.id, killer.userId, {
       level: nextLevel,

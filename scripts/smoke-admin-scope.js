@@ -4,6 +4,7 @@ import {
   createAdminScopeTempban,
   getAdminScopeConfig,
   getAdminScopeLog,
+  listAdminScopeLogs,
   listAdminScopeTempbans,
   saveAdminScopeConfig,
 } from '../src/db/repositories/admin-scope.js';
@@ -28,10 +29,13 @@ import { createPendingBatch } from '../src/services/rcon-batch.js';
 import {
   activeCustomEvent,
   finishCustomEvent,
+  getCustomEventConfig as getCustomEventConfigForSmoke,
   joinCustomEvent,
+  joinEventPlayer,
   saveCustomEventConfig,
   startCustomEvent,
 } from '../src/services/custom-event-service.js';
+import { EventScheduler } from '../src/services/event-scheduler.js';
 import { runtime } from '../src/core/runtime.js';
 import adminScopePanel from '../src/panels/admin-scope.js';
 import adminScopePanelCommand from '../src/commands/admin-scope/panel.js';
@@ -610,6 +614,7 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       const item = parseRconDeliveryCommand('inventory.giveto "Bob" "rocket.launcher" 2');
       const kit = parseRconDeliveryCommand('kit givetoplayer "Vip" "Bob"');
       const spawn = parseRconDeliveryCommand('/spawnitem "explosive.timed" 3');
+      const selfGive = parseRconDeliveryCommand('inventory.giveitem "ammo.rifle" 100');
       return (
         item?.kind === 'item' &&
         item.quantity === 2 &&
@@ -620,6 +625,8 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
         kit.recipientGamertag === 'Bob' &&
         spawn?.kind === 'item' &&
         spawn.quantity === 3 &&
+        selfGive?.kind === 'item' &&
+        selfGive.recipientGamertag === null &&
         parseRconDeliveryCommand('say hello') === null
       );
     })(),
@@ -725,6 +732,21 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     }
 
     consoleCommands.length = 0;
+    const reversedKitScope = await interceptRconAdminScope({
+      guildId,
+      connection,
+      commands: ['kit give "RconRecipientGT" "Vip"'],
+      ...actor,
+    });
+    if (
+      !reversedKitScope.blocked ||
+      reversedKitScope.recipient?.gamertag !== 'RconRecipientGT' ||
+      consoleCommands.some((command) => command.includes('kit give'))
+    ) {
+      throw new Error(`reversed kit form was not handled: ${JSON.stringify({ reversedKitScope, consoleCommands })}`);
+    }
+
+    consoleCommands.length = 0;
     const ownerScope = await interceptRconAdminScope({
       guildId,
       connection,
@@ -769,6 +791,7 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       });
       consoleCommands.length = 0;
       let updated = null;
+      let edited = null;
       let deferredUpdate = false;
       await rconComponent.execute({
         guildId,
@@ -784,15 +807,18 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
         async deferUpdate() {
           deferredUpdate = true;
         },
-        async edit() {},
+        async edit(payload) {
+          edited = payload;
+        },
       });
-      const updatedEmbed = updated?.embeds?.[0]?.toJSON?.() ?? updated?.embeds?.[0]?.data;
+      const editedEmbed = edited?.embeds?.[0]?.toJSON?.() ?? edited?.embeds?.[0]?.data;
       if (
-        updatedEmbed?.title !== 'Admin Scope blocked batch' ||
-        deferredUpdate ||
+        editedEmbed?.title !== 'Admin Scope blocked batch' ||
+        !deferredUpdate ||
+        updated !== null ||
         consoleCommands.some((command) => command.startsWith('inventory.giveto'))
       ) {
-        throw new Error(`/rcon confirm bypass was not blocked: ${JSON.stringify({ title: updatedEmbed?.title, deferredUpdate, consoleCommands })}`);
+        throw new Error(`/rcon confirm bypass was not blocked: ${JSON.stringify({ title: editedEmbed?.title, deferredUpdate, consoleCommands })}`);
       }
     } finally {
       runtime.rconManager = previousRcon;
@@ -806,6 +832,8 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     ensureGuild({ id: guildId, name: 'Admin Scope Event Guild' });
     patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
     upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'EventStaffGT' });
+    const regularId = '930000000000000179';
+    upsertLink({ guildId, userId: regularId, platform: 'xbox', gamertag: 'EventRegularGT' });
     await updateAdminScopeSettings(
       guildId,
       {
@@ -932,6 +960,27 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     ) {
       throw new Error(`scheduled event bypass was not blocked: ${JSON.stringify({ message: scheduledError?.message, sent })}`);
     }
+
+    sent.length = 0;
+    let regularError = null;
+    await startCustomEvent({
+      guildId,
+      type: 'gun_game',
+      actorId: regularId,
+      client,
+      connection,
+      now: Date.now() + 4000,
+    }).catch((error) => {
+      regularError = error;
+    });
+    if (
+      !String(regularError?.message ?? '').includes('Admin Scope blocked') ||
+      sent.some((command) => command.startsWith('inventory.giveto')) ||
+      sent.some((command) => command.startsWith('banid')) ||
+      activeCustomEvent(guildId, 'gun_game')
+    ) {
+      throw new Error(`non-staff event bypass was not blocked: ${JSON.stringify({ message: regularError?.message, sent })}`);
+    }
   });
 
   await okAsync('Most Wanted event RCON kit delivery is blocked for non-owner staff', async () => {
@@ -1020,6 +1069,179 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     ) {
       throw new Error(`Most Wanted kit bypass was not blocked: ${JSON.stringify({ message: error?.message, sent })}`);
     }
+  });
+
+  await okAsync('Owner-started event follow-up is blocked after staff config edit', async () => {
+    const guildId = '930000000000000190';
+    const staffRoleId = '930000000000000191';
+    const staffId = '930000000000000192';
+    ensureGuild({ id: guildId, name: 'Admin Scope Event Edit Guild' });
+    patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
+    upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'EventEditStaffGT' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        restricted_kits: [],
+        punishment_type: 'permban',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'off',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { connection: null },
+    );
+    saveCustomEventConfig(guildId, 'gun_game', {
+      enabled: true,
+      center: { x: 1, y: 1, z: 1 },
+      options: {
+        requiresLobby: false,
+        gunLadder: [{ weapon: 'rock', ammo: null, ammoQuantity: 0, label: 'Rock' }],
+        clearCommand: 'inventory.clear "{user}"',
+        giveCommand: 'inventory.giveto "{user}" "{shortname}" {quantity}',
+      },
+    });
+    const staffMember = {
+      id: staffId,
+      user: { id: staffId, username: 'eventeditstaff' },
+      displayName: 'Event Edit Staff',
+      roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
+      permissions: { has: () => false },
+    };
+    const guild = {
+      id: guildId,
+      name: 'Admin Scope Event Edit Guild',
+      ownerId: OWNER,
+      channels: { cache: new Map() },
+      members: {
+        cache: new Map(),
+        fetch: async (id) => (String(id) === staffId ? staffMember : null),
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      rest: { get: async () => ({ id: guildId, owner_id: OWNER }) },
+      users: { cache: new Map(), fetch: async () => null },
+    };
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+    await startCustomEvent({
+      guildId,
+      type: 'gun_game',
+      actorId: OWNER,
+      client,
+      connection,
+      now: Date.now(),
+    });
+    saveCustomEventConfig(guildId, 'gun_game', {
+      options: {
+        gunLadder: [{ weapon: 'rocket.launcher', ammo: null, ammoQuantity: 0, label: 'RPG' }],
+      },
+    });
+    sent.length = 0;
+    let joinError = null;
+    await joinEventPlayer({
+      guildId,
+      type: 'gun_game',
+      userId: staffId,
+      client,
+      connection,
+      source: 'discord',
+      gamertag: 'EventEditStaffGT',
+      now: Date.now() + 1000,
+    }).catch((error) => {
+      joinError = error;
+    });
+    if (
+      !String(joinError?.message ?? '').includes('Admin Scope blocked') ||
+      sent.some((command) => command.includes('inventory.giveto')) ||
+      sent.some((command) => command.startsWith('banid'))
+    ) {
+      throw new Error(`edited event follow-up was not blocked: ${JSON.stringify({ message: joinError?.message, sent })}`);
+    }
+    await finishCustomEvent({ guildId, actorId: OWNER, now: Date.now() + 2000, client, connection });
+  });
+
+  await okAsync('Blocked scheduled event uses cooldown instead of a new case every tick', async () => {
+    const guildId = '930000000000000193';
+    ensureGuild({ id: guildId, name: 'Admin Scope Event Scheduler Guild' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        restricted_kits: [],
+        punishment_type: 'permban',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'off',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { connection: null },
+    );
+    saveCustomEventConfig(guildId, 'gun_game', {
+      enabled: true,
+      center: { x: 1, y: 1, z: 1 },
+      options: {
+        requiresLobby: false,
+        intervalMinutes: 60,
+        gunLadder: [{ weapon: 'rocket.launcher', ammo: null, ammoQuantity: 0, label: 'RPG' }],
+        clearCommand: 'inventory.clear "{user}"',
+        giveCommand: 'inventory.giveto "{user}" "{shortname}" {quantity}',
+      },
+    });
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+    const rconManager = {
+      connectionFor: () => connection,
+      onlinePlayers: () => [],
+    };
+    const base = Date.now();
+    const scheduler = new EventScheduler({ client: null, rconManager, now: () => base });
+    await scheduler.tick({ rconManager, now: base, tickMaintenance: async () => {} });
+    const afterFirst = listAdminScopeLogs(guildId, 10).length;
+    if (afterFirst !== 1 || sent.some((command) => command.includes('inventory.giveto'))) {
+      throw new Error(`first blocked scheduled tick failed: ${JSON.stringify({ afterFirst, sent })}`);
+    }
+    await scheduler.tick({ rconManager, now: base + 30_000, tickMaintenance: async () => {} });
+    const afterSecond = listAdminScopeLogs(guildId, 10).length;
+    if (
+      afterSecond !== 1 ||
+      Number(getCustomEventConfigForSmoke(guildId, 'gun_game')?.options?.lastAutoRunAt) !== base
+    ) {
+      throw new Error(`blocked scheduled event retried too soon: ${JSON.stringify({ afterFirst, afterSecond })}`);
+    }
+    // Keep this row out of later scheduler checks that use a future clock.
+    saveCustomEventConfig(guildId, 'gun_game', { enabled: false });
   });
 
   await okAsync('Admin Scope config schema normalizes defaults and patches', async () => {

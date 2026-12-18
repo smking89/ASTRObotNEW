@@ -43,6 +43,10 @@ export default {
     const section = resolveSection(panelId, sectionId);
     if (!section) throw new ValidationError('That settings section no longer exists.');
 
+    if (action === 'cancel') {
+      return refresh(ctx, panelId, sectionId);
+    }
+
     const pathValue = pathArg ?? ctx.values?.[0];
     const field = section.fields.find((entry) => entry.path === pathValue);
     if (!field) throw new ValidationError('Unknown setting.');
@@ -146,10 +150,6 @@ export default {
       const { settings } = patchGuildSetting(ctx.guildId, field.path, value, { actorId: ctx.userId });
       ctx.guildConfig = settings;
       return refresh(ctx, panelId, sectionId, `${field.label} cleared.`);
-    }
-
-    if (action === 'cancel') {
-      return refresh(ctx, panelId, sectionId);
     }
 
     if (action === 'save') {

@@ -565,8 +565,8 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
   violation is log-only: no player is punished. A missing-actor line never targets the recipient.
 - Punishments: Log & Block Only, Kick, Temp-Ban (with modal duration such as `1h`, `12h`, `24h`,
   `7d`, `30d`) and Permanent Ban. Target the staff violator only or both staff and recipient.
-- Inventory cleanup is off by default. **Strip Banned Item (All Players)** runs
-  `inventory.clearitemfromplayers` for the restricted item across every player, not only the
+- Inventory cleanup is off by default (`inventory_cleanup_mode: 'off'`). **Strip Banned Item (All Players)** runs
+  `inventory.clearitemfromplayers` for the restricted item across every player on the server, not only the
   recipient. **Full Recipient Inventory Wipe** runs `inventory.clearinventory` for the recipient.
   Optional corpse cleanup uses `inventory.removefromcorpses`.
 - Optional public ban messages: **Discord Ban Message** posts in the Admin Scope log channel and

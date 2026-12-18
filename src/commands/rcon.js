@@ -4,7 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { createPendingBatch, destructiveCommands, runRconBatch, splitRconCommands } from '../services/rcon-batch.js';
-import { interceptRconAdminScope } from '../services/admin-scope.js';
+import { adminScopeBlockDescription, interceptRconAdminScope } from '../services/admin-scope.js';
 import { button, customId, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
@@ -50,11 +50,7 @@ export default {
       client: ctx.client,
     });
     if (scope?.blocked) {
-      const kind = scope.violation?.violationType === 'kit' ? 'kit' : 'item';
-      const target = scope.violation?.kitName ?? scope.violation?.itemShortname ?? 'restricted';
-      throw new ValidationError(
-        `Admin Scope blocked this batch: unauthorized restricted ${kind} (${target}). Case ${scope.caseId}. No commands were sent.`,
-      );
+      throw new ValidationError(`Admin Scope blocked this batch: ${adminScopeBlockDescription(scope)}`);
     }
 
     const dangerous = destructiveCommands(commands);

@@ -17,6 +17,12 @@ export const ADMIN_SCOPE_TARGET_LABELS = Object.freeze({
   both: 'Both (Staff Violator + Recipient)',
 });
 
+/**
+ * Inventory cleanup labels. The schema default is `off`.
+ * `item_only` runs `inventory.clearitemfromplayers`, so it strips the restricted
+ * item from every player on the server, not only the recipient.
+ * `full_wipe` clears the recipient's inventory.
+ */
 export const ADMIN_SCOPE_CLEANUP_LABELS = Object.freeze({
   off: 'Off',
   item_only: 'Strip Banned Item (All Players)',

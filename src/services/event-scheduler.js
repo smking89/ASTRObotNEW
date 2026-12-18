@@ -8,6 +8,7 @@ import {
   eventDef,
   eventStartBlockProblem,
   normalizeEventConfig,
+  saveCustomEventConfig,
 } from './custom-event-service.js';
 import { LobbyManager, startConfiguredEvent } from './event-lobby-service.js';
 
@@ -198,7 +199,19 @@ export class EventScheduler {
             `Scheduler started ${def.label} in ${guildId} (${gate.mode}, ${gate.reason}, ${count} online).`,
           );
         } catch (error) {
-          log.debug(`Scheduler skipped ${def.label} in ${guildId}: ${error.message}`);
+          if (error?.adminScopeBlocked) {
+            // One blocked attempt uses the normal event cooldown, not a new case every tick.
+            saveCustomEventConfig(guildId, row.event_type, {
+              options: {
+                lastAutoRunAt: Number(now),
+                lastRunCooldownMinutes: Number(options.intervalMinutes ?? options.repeatMinutes) || 0,
+                lastRunWasCancelled: false,
+              },
+            });
+            log.warn(`Scheduler blocked ${def.label} in ${guildId}: ${error.message}`);
+          } else {
+            log.debug(`Scheduler skipped ${def.label} in ${guildId}: ${error.message}`);
+          }
         }
       }
       return { skipped: null, started, cancelled, transitions };

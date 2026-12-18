@@ -985,6 +985,52 @@ async function main() {
   ok('config select saves a dropdown choice', getGuildSettings(GUILD).lfg.scope === 'global');
   patchGuildSetting(GUILD, 'lfg.scope', 'local', { actorId: ALICE });
 
+  await okAsync('config editor handles Cancel before it looks up a setting', async () => {
+    const cancelCtx = makeCtx();
+    cancelCtx.isComponent = true;
+    cancelCtx.args = ['cancel', 'config', 'onboarding'];
+    await registry.components.get('cfg').execute(cancelCtx);
+    const last = cancelCtx.panelCalls.at(-1);
+    if (last?.id !== 'config' || last?.params?.section !== 'onboarding') {
+      throw new Error(`cancel did not refresh the settings section: ${JSON.stringify(last)}`);
+    }
+  });
+
+  await okAsync('config editor saves a channel picker choice', async () => {
+    const channelId = '900000000000000099';
+    const channel = { id: channelId, name: 'welcome', parent: null };
+    const channelCtx = makeCtx();
+    channelCtx.isComponent = true;
+    channelCtx.args = ['channelsave', 'config', 'onboarding', 'onboarding.welcome.channelId'];
+    channelCtx.values = [channelId];
+    channelCtx.guild.channels.fetch = async (id) => (String(id) === channelId ? channel : null);
+    await registry.components.get('cfg').execute(channelCtx);
+    if (getGuildSettings(GUILD).onboarding.welcome.channelId !== channelId) {
+      throw new Error('channel picker choice was not saved');
+    }
+    patchGuildSetting(GUILD, 'onboarding.welcome.channelId', null, { actorId: ALICE });
+  });
+
+  await okAsync('config editor saves and clears a role picker choice', async () => {
+    const roleId = '900000000000000098';
+    const roleCtx = makeCtx();
+    roleCtx.isComponent = true;
+    roleCtx.args = ['rolesave', 'config', 'onboarding', 'onboarding.borderwall.verifiedRoleId'];
+    roleCtx.values = [roleId];
+    await registry.components.get('cfg').execute(roleCtx);
+    if (getGuildSettings(GUILD).onboarding.borderwall.verifiedRoleId !== roleId) {
+      throw new Error('role picker choice was not saved');
+    }
+    const clearCtx = makeCtx();
+    clearCtx.isComponent = true;
+    clearCtx.args = ['roleclear', 'config', 'onboarding', 'onboarding.borderwall.verifiedRoleId'];
+    clearCtx.values = [];
+    await registry.components.get('cfg').execute(clearCtx);
+    if (getGuildSettings(GUILD).onboarding.borderwall.verifiedRoleId !== null) {
+      throw new Error('role picker choice was not cleared');
+    }
+  });
+
   const MIGRATE = `${GUILD}7`;
   ensureGuild({ id: MIGRATE, name: 'Migrate Guild' });
   credit({ guildId: MIGRATE, userId: DAVE, amount: 44 });

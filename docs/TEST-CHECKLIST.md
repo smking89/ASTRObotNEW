@@ -507,3 +507,14 @@ unless the owner asks for it.
 | [ ] | Have 27 or more assignments and press Refresh in Zones & Assign | Every assignment is checked by `zones.customzoneinfo`; an external change on assignment 27 shows **Needs reapply**; none are stamped synced without a check | `syncZoneHudAssignments` |
 | [ ] | Replace an active HUD while the server refuses `entermessage` after `showchatmessage` changed | Old assignment stays **Active** when the old message and verified chat restore are confirmed; it becomes **Needs reapply** if the zone changed or the chat restore is not confirmed, never **Error** | `applyZoneHudAssignment` |
 | [ ] | Run `npm run check` and `npm run smoke` | Structure checks pass; all runtime checks pass (including `scripts/test-zone-hud.js`) | Fix the failing check |
+
+## 25. Admin Scope and config panels
+
+| Done | Feature | Action | Expected result | If it fails |
+| --- | --- | --- | --- | --- |
+| [ ] | Config picker Cancel `[DISCORD]` | `/config` → Onboarding → pick a channel or role, press **Cancel** | The settings section returns with no `Unknown setting.` error | `src/components/config-editor.js` |
+| [ ] | Config picker save `[DISCORD]` | Choose a channel, save a role, then press **Clear** on the role | Channel and role save; role clears and the notice confirms it | `src/components/config-editor.js` |
+| [ ] | Admin Scope cleanup default `[DISCORD]` | Open `/admin-scope panel` with a new config | Inventory cleanup shows **Off** by default; the item-only choice is labelled **Strip Banned Item (All Players)** | `src/config/admin-scope-schema.js`, `src/panels/admin-scope.js` |
+| [ ] | Admin Scope RCON guard `[DISCORD]` | Non-owner staff run `/rcon` with a restricted item or kit | The batch is blocked; audit log shows one Case ID; no RCON item or kit command is sent | `src/services/admin-scope.js`, `src/commands/rcon.js`, `src/components/rcon.js` |
+| [ ] | Admin Scope event guard `[DISCORD]` | Non-owner staff start or join a custom event with restricted content | Event start or delivery is blocked; no event commands are sent; unknown or non-staff actors are log-only | `src/services/custom-event-service.js` |
+| [ ] | Blocked scheduled event cooldown | Let a scheduled event with restricted content fail twice within its cooldown | One blocked Case ID is logged and the next tick waits for the normal cooldown | `src/services/event-scheduler.js` |
