@@ -16,6 +16,7 @@ import {
   insertZoneHudTemplateRow,
   listZoneHudAssignments as readZoneHudAssignments,
   listZoneHudEvents as readZoneHudEvents,
+  listZoneHudTemplatesMissingGeneratedMessage,
   listZoneHudTemplates as readZoneHudTemplates,
   recordZoneHudEvent,
   updateZoneHudAssignmentRow,
@@ -86,17 +87,37 @@ export function listZoneHudServers(guildId) {
   }));
 }
 
-/** Short custom-id token for a server row. Indexes follow created_at order. */
+const SERVER_TOKEN_SPACE = 36 ** 5;
+
+function serverTokenForId(serverId) {
+  const text = String(serverId ?? '');
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return (hash % SERVER_TOKEN_SPACE).toString(36).padStart(5, '0');
+}
+
+/** Stable short custom-id token for a server row (does not shift when other servers change). */
 export function zoneHudServerToken(guildId, serverId) {
-  const servers = listZoneHudServers(guildId);
-  const index = servers.findIndex((entry) => entry.id === String(serverId ?? ''));
-  return index >= 0 ? index.toString(36) : '';
+  const wanted = String(serverId ?? '');
+  if (!wanted) return '';
+  return listZoneHudServers(guildId).some((entry) => entry.id === wanted) ? serverTokenForId(wanted) : '';
 }
 
 export function zoneHudServerIdFromToken(guildId, token) {
-  const servers = listZoneHudServers(guildId);
-  const index = Number.parseInt(String(token ?? ''), 36);
-  return Number.isInteger(index) && index >= 0 && servers[index] ? servers[index].id : '';
+  const wanted = String(token ?? '');
+  if (!wanted) return '';
+  return listZoneHudServers(guildId).find((entry) => serverTokenForId(entry.id) === wanted)?.id ?? '';
+}
+
+function assertConnectionScope(serverId, connection) {
+  const scope = String(serverId ?? '');
+  const connectionServerId = connection?.serverId;
+  if (scope && connectionServerId != null && String(connectionServerId) !== scope) {
+    throw new ValidationError('The selected Rust server is not connected. Open /zonehud and pick the server again.');
+  }
 }
 
 /** Picks the selected Rust server, or one connected server when none is given. */
@@ -119,6 +140,50 @@ export function resolveZoneHudServerId({ guildId, requestedServerId = null, mana
   }
   if (!serverId && servers.length > 0) serverId = servers[0].id;
   return serverId;
+}
+
+function repairTemplateMessage(template) {
+  if (!template || template.generated_message) return template;
+  const message = buildZoneHudMessage(template);
+  if (!message) return template;
+  try {
+    updateZoneHudTemplateRow(
+      template.guild_id,
+      template.server_id ?? '',
+      template.id,
+      { generated_message: message },
+      template.updated_at ?? Date.now(),
+    );
+  } catch {
+    // A read must still work if an old row cannot be repaired right now.
+  }
+  return { ...template, generated_message: message };
+}
+
+function readTemplate(guildId, id, serverId = '') {
+  return repairTemplateMessage(getZoneHudTemplate(guildId, id, serverId));
+}
+
+function readTemplates(guildId, serverId = '') {
+  return readZoneHudTemplates(guildId, serverId).map(repairTemplateMessage);
+}
+
+/** Fills stored native messages for templates created before migration 098. */
+export function backfillZoneHudGeneratedMessages() {
+  let filled = 0;
+  for (const template of listZoneHudTemplatesMissingGeneratedMessage()) {
+    const message = buildZoneHudMessage(template);
+    if (!message) continue;
+    updateZoneHudTemplateRow(
+      template.guild_id,
+      template.server_id ?? '',
+      template.id,
+      { generated_message: message },
+      Date.now(),
+    );
+    filled += 1;
+  }
+  return filled;
 }
 
 /** Returns the RCON connection for one server scope, never another server's link. */
@@ -346,11 +411,11 @@ function logEvent({ guildId, serverId = '', templateId = null, zoneName = null, 
 }
 
 export function listZoneHudTemplates(guildId, serverId = '') {
-  return readZoneHudTemplates(guildId, serverId);
+  return readTemplates(guildId, serverId);
 }
 
 export function getZoneHudTemplateById(guildId, id, serverId = '') {
-  return getZoneHudTemplate(guildId, id, serverId);
+  return readTemplate(guildId, id, serverId);
 }
 
 export function getZoneHudTemplateByName(guildId, name, serverId = '') {
@@ -403,7 +468,7 @@ export function createZoneHudTemplate({ guildId, serverId = '', input = {}, name
 
 export function updateZoneHudTemplate({ guildId, serverId = '', id, patch = {}, actorId = null, now = Date.now() }) {
   const scopeServerId = String(serverId ?? '');
-  const current = getZoneHudTemplate(guildId, id, scopeServerId);
+  const current = readTemplate(guildId, id, scopeServerId);
   if (!current) throw new ValidationError('That HUD design no longer exists. Open /zonehud to pick a saved design.');
   const cleaned = normalizeTemplateFields({ ...current, sections: current.sections }, patch);
   if (cleaned.name.toLowerCase() !== current.name.toLowerCase()) {
@@ -420,7 +485,7 @@ export function updateZoneHudTemplate({ guildId, serverId = '', id, patch = {}, 
 
 export function duplicateZoneHudTemplate({ guildId, serverId = '', id, name, actorId = null, now = Date.now() }) {
   const scopeServerId = String(serverId ?? '');
-  const source = getZoneHudTemplate(guildId, id, scopeServerId);
+  const source = readTemplate(guildId, id, scopeServerId);
   if (!source) throw new ValidationError('That HUD design no longer exists. Open /zonehud to pick a saved design.');
   const nextName = cleanHudName(name || `${source.name} copy`);
   if (getZoneHudTemplateRowByName(guildId, nextName, scopeServerId)) {
@@ -443,7 +508,7 @@ export function duplicateZoneHudTemplate({ guildId, serverId = '', id, name, act
 
 export function deleteZoneHudTemplate({ guildId, serverId = '', id, actorId = null, now = Date.now() }) {
   const scopeServerId = String(serverId ?? '');
-  const template = getZoneHudTemplate(guildId, id, scopeServerId);
+  const template = readTemplate(guildId, id, scopeServerId);
   if (!template) throw new ValidationError('That HUD design no longer exists.');
   const assigned = countZoneHudAssignmentsForTemplate(guildId, id, scopeServerId);
   if (assigned > 0) {
@@ -685,6 +750,19 @@ function markAssignmentError(assignment, error, now) {
   );
 }
 
+function markAssignmentStale(assignment, error, now) {
+  if (!assignment) return;
+  updateZoneHudAssignmentRow(
+    assignment.id,
+    {
+      status: 'stale',
+      last_error: String(error.message ?? error).slice(0, 300),
+      last_synced_at: now,
+    },
+    now,
+  );
+}
+
 export function listZoneHudAssignments(guildId, serverId = '') {
   return readZoneHudAssignments(guildId, serverId);
 }
@@ -711,7 +789,8 @@ export async function applyZoneHudAssignment({
   now = Date.now(),
 }) {
   const scopeServerId = String(serverId || connection?.serverId || '');
-  const template = getZoneHudTemplate(guildId, templateId, scopeServerId);
+  assertConnectionScope(scopeServerId, connection);
+  const template = readTemplate(guildId, templateId, scopeServerId);
   if (!template) throw new ValidationError('That HUD design no longer exists. Open /zonehud to pick a saved design.');
   if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
   const wanted = String(zoneName ?? '').trim();
@@ -805,9 +884,10 @@ export async function applyZoneHudAssignment({
     }
   } catch (error) {
     let partialNote = '';
+    let restoreFailed = false;
     if (chatSent && !enterSent) {
       // Command 1 changed the chat flag but command 2 failed. Put the old flag
-      // back so a failed apply does not leave a half-changed zone.
+      // back and read the zone again before saying that it was restored.
       const restoreValue = info.showChatMessage ? 1 : 0;
       try {
         await sendHudCommandWithRetry({
@@ -817,8 +897,23 @@ export async function applyZoneHudAssignment({
           attempts: retryAttempts,
           retryDelayMs,
         });
-        partialNote = ` Restored showchatmessage to ${restoreValue}.`;
+        let restoreInfo;
+        try {
+          restoreInfo = await readZoneHudState({ guildId, connection, zoneName: actual });
+        } catch (readError) {
+          restoreInfo = { found: false, error: readError.message };
+        }
+        if (!restoreInfo.found) {
+          restoreFailed = true;
+          partialNote = ` Could not confirm restoring showchatmessage to ${restoreValue}: ${restoreInfo.error ?? 'no zone info'}.`;
+        } else if (restoreInfo.showChatMessage !== Boolean(info.showChatMessage)) {
+          restoreFailed = true;
+          partialNote = ` Could not confirm restoring showchatmessage to ${restoreValue}; server shows ${restoreInfo.showChatMessage ? 1 : 0}.`;
+        } else {
+          partialNote = ` Restored showchatmessage to ${restoreValue}.`;
+        }
       } catch (restoreError) {
+        restoreFailed = true;
         partialNote = ` Could not restore showchatmessage to ${restoreValue}: ${restoreError.message}`;
       }
     }
@@ -828,7 +923,19 @@ export async function applyZoneHudAssignment({
         ? new ValidationError(messageText)
         : new ValidationError(`The HUD was not applied: ${messageText}`);
     // A failed replacement must not mark the old, different HUD as broken.
-    if (existing && sameTemplate) markAssignmentError(existing, failure, now);
+    // If the server zone changed anyway (or the restore was not confirmed),
+    // mark the old assignment stale instead of leaving it Active or Error.
+    let oldKeptNote = '';
+    if (existing && sameTemplate) {
+      markAssignmentError(existing, failure, now);
+    } else if (existing && !sameTemplate) {
+      if (enterSent || restoreFailed) {
+        markAssignmentStale(existing, failure, now);
+        oldKeptNote = '; old assignment kept as stale';
+      } else {
+        oldKeptNote = '; old assignment kept';
+      }
+    }
     logEvent({
       guildId,
       serverId: scopeServerId,
@@ -836,7 +943,7 @@ export async function applyZoneHudAssignment({
       zoneName: actual,
       actorId,
       action: 'apply_failed',
-      detail: `${String(failure.message ?? failure).slice(0, 170)}${existing && !sameTemplate ? '; old assignment kept' : ''}`,
+      detail: `${String(failure.message ?? failure).slice(0, 170)}${oldKeptNote}`,
     });
     throw failure;
   }
@@ -924,6 +1031,7 @@ export async function syncZoneHudAssignments({
   now = Date.now(),
 }) {
   const scopeServerId = String(serverId || connection?.serverId || '');
+  assertConnectionScope(scopeServerId, connection);
   const before = readZoneHudAssignments(guildId, scopeServerId);
   if (!connection?.connected) {
     return { synced: false, assignments: before, zones: null, note: 'Rust server is not connected. Showing saved statuses.' };
@@ -945,7 +1053,7 @@ export async function syncZoneHudAssignments({
       status = 'invalid';
       lastError = 'Zone no longer exists on the server.';
     } else {
-      const template = getZoneHudTemplate(guildId, assignment.template_id, scopeServerId);
+      const template = readTemplate(guildId, assignment.template_id, scopeServerId);
       const check = template ? zoneHudMessageCheck(template) : null;
       if (!template) {
         status = 'invalid';

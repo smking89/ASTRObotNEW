@@ -181,15 +181,23 @@ Actions:
 - **Never claims success before the server confirms it.** If the server stores
   a different or shorter message, the apply fails with the exact mismatch. If
   a new assignment fails, it is not saved as active. If a replace fails, the
-  old assignment stays as it was (the old HUD remains assigned and active).
-  If the chat flag changed before the enter message failed, KOBA sends the old
-  `showchatmessage` value back and reports it in the error.
+  old assignment is never marked Error. It stays active when the old message
+  is still on the server. It becomes stale if the server zone changed or a
+  restore was not confirmed. If the chat flag changed before the enter message
+  failed, KOBA sends the old `showchatmessage` value back, reads the zone again
+  to confirm it, and only then says it was restored. If the restore cannot be
+  confirmed, the error says so and the old assignment becomes stale.
+- Calls to apply or sync are refused when the given connection belongs to a
+  different Rust server than the requested server scope.
 
 ## Persistent storage
 
 Migration `097_zone_huds.sql` adds the HUD tables. Migration
 `098_zone_hud_server_scope.sql` adds `server_id` to templates, assignments and
-events, and adds the stored `generated_message` column to templates.
+events, adds the stored `generated_message` column to templates, and backfills
+single-server guilds. Migration `099_zone_hud_legacy_scope.sql` moves any
+remaining legacy HUD rows to the guild's first Rust server. Old templates with
+an empty generated message are filled at bot startup and when they are read.
 
 - `zone_hud_templates`: HUD id, `guild_id` + `server_id`, name, header/badge/
   body settings, colours, formatting flags, sections JSON, stored native
@@ -256,12 +264,13 @@ server.
   independent colour changes, message tags/validation/100-character limit/
   escaping, no-create/no-delete command guard, preview PNG exact-colour
   pixels, apply/read-back/confirmation/retry/refusal/truncation mismatch,
-  failed replace keeping the old assignment and restoring `showchatmessage`,
-  external zone deletion (invalid, no recreate), sync stale/active/invalid
-  with all 27 assignments checked, remove assignment, reconnect persistence,
-  server-scoped templates/assignments/panel picker/component tokens/
-  `/clearzones` protection, panel/component editor flow, real zone dropdown
-  with pagination, and `/clearzones` protection.
+  failed replace keeping the old assignment active or stale and verifying the
+  `showchatmessage` restore, mismatched connection refusal, external zone
+  deletion (invalid, no recreate), sync stale/active/invalid with all 27
+  assignments checked, remove assignment, generated message backfill,
+  reconnect persistence, server-scoped templates/assignments/panel picker/
+  stable component tokens/`/clearzones` protection, panel/component editor
+  flow, real zone dropdown with pagination, and `/clearzones` protection.
 
 ## Acceptance checklist
 

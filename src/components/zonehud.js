@@ -47,6 +47,7 @@ function serverIdFor(ctx, token) {
   if (token !== undefined && token !== null && token !== '') {
     const fromToken = zoneHudServerIdFromToken(ctx.guildId, token);
     if (fromToken) return fromToken;
+    throw new ValidationError('That Rust server is no longer available. Open /zonehud and pick the server again.');
   }
   return resolveZoneHudServerId({ guildId: ctx.guildId, manager: runtime.rconManager });
 }
@@ -93,7 +94,7 @@ export default {
     if (action === 'server') {
       return ctx.panel('zonehud', {
         serverId: ctx.values?.[0],
-        view: arg1 === 'assign' ? 'assign' : 'editor',
+        view: ['editor', 'assign', 'colors'].includes(arg1) ? arg1 : 'editor',
       });
     }
 

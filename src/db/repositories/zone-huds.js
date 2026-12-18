@@ -58,6 +58,13 @@ export function listZoneHudTemplates(guildId, serverId = '') {
     .map(mapTemplate);
 }
 
+export function listZoneHudTemplatesMissingGeneratedMessage() {
+  return getDb()
+    .prepare("SELECT * FROM zone_hud_templates WHERE generated_message = '' ORDER BY id ASC")
+    .all()
+    .map(mapTemplate);
+}
+
 export function getZoneHudTemplate(guildId, id, serverId = '') {
   return mapTemplate(
     getDb()

@@ -14,6 +14,7 @@ import { clearGlobalCommands, deployCommands } from './services/command-deploy.j
 import { deployToGuilds } from './services/startup-deploy.js';
 import { restartNoticeOn, restartNoticeText, sendStaffAlert } from './services/staff-alerts.js';
 import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
+import { backfillZoneHudGeneratedMessages } from './services/zone-hud-service.js';
 
 /**
  * AstroBot bootstrap.
@@ -37,6 +38,12 @@ async function main() {
   const releasedClaims = releaseRollbackClaims();
   if (releasedClaims > 0) {
     logger.warn(`Released ${releasedClaims} unfinished template undo claim(s) from a previous run.`);
+  }
+
+  // Old HUD templates stored before migration 098 get their native message filled in.
+  const filledHudMessages = backfillZoneHudGeneratedMessages();
+  if (filledHudMessages > 0) {
+    logger.info(`Stored generated message for ${filledHudMessages} existing HUD template(s).`);
   }
 
   const loaded = await loadRegistry();

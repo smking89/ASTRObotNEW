@@ -1,5 +1,6 @@
 import { ensureGuild } from '../src/db/repositories/guilds.js';
 import { addServer, removeServer } from '../src/db/repositories/servers.js';
+import { updateZoneHudTemplateRow } from '../src/db/repositories/zone-huds.js';
 import { ValidationError } from '../src/core/errors.js';
 import { runtime } from '../src/core/runtime.js';
 import { customId } from '../src/ui/components.js';
@@ -10,6 +11,7 @@ import {
   ZONE_HUD_NOTE_ALIGN,
   ZONE_HUD_PALETTE,
   applyZoneHudAssignment,
+  backfillZoneHudGeneratedMessages,
   buildZoneHudCommands,
   buildZoneHudMessage,
   createZoneHudTemplate,
@@ -46,6 +48,7 @@ class FakeHudServer {
     this.allowDelete = false;
     this.failNext = null;
     this.failSettingOnce = null;
+    this.ignoreSettingOnce = null;
     this.truncateEnterChars = null;
     this.infoCalls = 0;
     for (const name of zoneNames) this.addZone(name, initial[name] ?? {});
@@ -108,6 +111,14 @@ class FakeHudServer {
         this.failSettingOnce = null;
         if (fail.throw) throw new Error(fail.throw);
         return fail.reply ?? 'Command failed: refused';
+      }
+      if (
+        this.ignoreSettingOnce &&
+        this.ignoreSettingOnce.setting === key &&
+        this.ignoreSettingOnce.value === edit[3]
+      ) {
+        this.ignoreSettingOnce = null;
+        return 'Command executed';
       }
       if (key === 'showchatmessage') state.showChatMessage = edit[3] === '1';
       else if (key === 'entermessage') {
@@ -226,6 +237,11 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
     }
     if (loaded.generated_message !== buildZoneHudMessage(loaded) || !loaded.generated_message.includes('TARGETS')) {
       throw new Error('created HUD did not store its generated message');
+    }
+    updateZoneHudTemplateRow(guildId, '', created.id, { generated_message: '' }, 1500);
+    if (backfillZoneHudGeneratedMessages() !== 1) throw new Error('old HUD generated message backfill missed a row');
+    if (getZoneHudTemplateById(guildId, created.id)?.generated_message !== buildZoneHudMessage(loaded)) {
+      throw new Error('old HUD generated message was not backfilled and stored');
     }
     if (listZoneHudTemplates(guildId).length !== 1) throw new Error('template list is wrong');
     let duplicateNameError = null;
@@ -717,8 +733,8 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       throw new Error(`read-back mismatch was not refused: ${mismatch?.message}`);
     }
     const targetsAfterMismatch = listZoneHudAssignments(zoneGuild).find((entry) => entry.zone_name === 'Targets');
-    if (targetsAfterMismatch?.status !== 'active' || targetsAfterMismatch?.template_id !== other.id) {
-      throw new Error('failed replacement changed the old assignment instead of keeping it');
+    if (targetsAfterMismatch?.status !== 'stale' || targetsAfterMismatch?.template_id !== other.id) {
+      throw new Error('failed replacement did not keep the old assignment as stale');
     }
 
     // Externally deleted zone becomes invalid and is never recreated.
@@ -1261,9 +1277,50 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
     ) {
       throw new Error(`partial failed replace was not restored: ${secondError?.message}`);
     }
+    // Server ignores the restore command: the error must not claim a restore,
+    // and the old assignment becomes stale (not error).
+    fake.zones.get('Targets').showChatMessage = true;
+    fake.sent.length = 0;
+    const third = createZoneHudTemplate({
+      guildId: g,
+      name: 'HUD C',
+      input: { header_text: 'CCC', description: 'New C.', show_chat_message: false },
+    });
+    fake.failSettingOnce = { setting: 'entermessage', reply: 'Command failed: enter refused again' };
+    fake.ignoreSettingOnce = { setting: 'showchatmessage', value: '1' };
+    let thirdError = null;
+    try {
+      await applyZoneHudAssignment({
+        guildId: g,
+        templateId: third.id,
+        zoneName: 'Targets',
+        connection: fake,
+        confirmOverwrite: true,
+        retryAttempts: 1,
+        now: 400,
+      });
+    } catch (error) {
+      thirdError = error;
+    }
+    row = listZoneHudAssignments(g).find((entry) => entry.zone_name === 'Targets');
+    if (
+      !(thirdError instanceof ValidationError) ||
+      !thirdError.message.includes('Could not confirm restoring showchatmessage to 1') ||
+      thirdError.message.includes('Restored showchatmessage to 1') ||
+      row?.template_id !== first.id ||
+      row?.status !== 'stale' ||
+      fake.zones.get('Targets').showChatMessage !== false ||
+      fake.zones.get('Targets').enterMessage !== firstMessage
+    ) {
+      throw new Error(`ignored chat restore was reported wrongly: ${thirdError?.message}`);
+    }
     const failedEvents = listZoneHudEvents(g, 100).filter((event) => event.action === 'apply_failed');
-    if (failedEvents.length < 2 || !failedEvents.some((event) => String(event.detail).includes('old assignment kept'))) {
-      throw new Error('failed replace was not logged as keeping the old assignment');
+    if (
+      failedEvents.length < 3 ||
+      !failedEvents.some((event) => String(event.detail).includes('old assignment kept')) ||
+      !failedEvents.some((event) => String(event.detail).includes('old assignment kept as stale'))
+    ) {
+      throw new Error('failed replace was not logged with the old assignment state');
     }
     return true;
   });
@@ -1322,11 +1379,18 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       connectionFor: (id) => (id === g ? fakeA : null),
     };
     try {
+      const tokenA = zoneHudServerToken(g, serverA.id);
+      const tokenB = zoneHudServerToken(g, serverB.id);
       if (
         listZoneHudServers(g).length !== 2 ||
-        zoneHudServerToken(g, serverA.id) !== '0' ||
-        zoneHudServerToken(g, serverB.id) !== '1' ||
-        zoneHudServerIdFromToken(g, '1') !== serverB.id ||
+        !tokenA ||
+        !tokenB ||
+        tokenA === tokenB ||
+        tokenA.length > 5 ||
+        tokenB.length > 5 ||
+        zoneHudServerIdFromToken(g, tokenA) !== serverA.id ||
+        zoneHudServerIdFromToken(g, tokenB) !== serverB.id ||
+        zoneHudServerIdFromToken(g, 'nnnnn') !== '' ||
         resolveZoneHudServerId({ guildId: g, requestedServerId: serverB.id, manager }) !== serverB.id ||
         zoneHudConnectionFor({ guildId: g, serverId: serverB.id, manager }) !== fakeB ||
         zoneHudConnectionFor({ guildId: g, serverId: serverA.id, manager }) !== fakeA
@@ -1369,6 +1433,35 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
         connection: fakeA,
         now: 200,
       });
+      // A mismatched connection is refused at the service boundary.
+      let crossApply = null;
+      try {
+        await applyZoneHudAssignment({
+          guildId: g,
+          serverId: serverA.id,
+          templateId: a.id,
+          zoneName: 'Targets',
+          connection: fakeB,
+          confirmOverwrite: true,
+        });
+      } catch (error) {
+        crossApply = error;
+      }
+      let crossSync = null;
+      try {
+        await syncZoneHudAssignments({ guildId: g, serverId: serverA.id, connection: fakeB });
+      } catch (error) {
+        crossSync = error;
+      }
+      if (
+        !(crossApply instanceof ValidationError) ||
+        !/not connected/.test(crossApply.message) ||
+        !(crossSync instanceof ValidationError) ||
+        !/not connected/.test(crossSync.message) ||
+        fakeB.zones.get('Targets').enterMessage !== ''
+      ) {
+        throw new Error('mismatched server connection was accepted');
+      }
       const appliedB = await applyZoneHudAssignment({
         guildId: g,
         serverId: serverB.id,
@@ -1447,7 +1540,7 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       }
 
       // Component token keeps edits on the selected server and the picker switches.
-      const colorCtx = componentCtx(makeCtx, g, ['colorpick', String(b.id), 'header_text', '1'], ['#123456']);
+      const colorCtx = componentCtx(makeCtx, g, ['colorpick', String(b.id), 'header_text', tokenB], ['#123456']);
       await handler.execute(colorCtx);
       if (
         getZoneHudTemplateById(g, b.id, serverB.id)?.header_text_color !== '#123456' ||
@@ -1455,6 +1548,21 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
         colorCtx.panelCalls[0]?.params?.serverId !== serverB.id
       ) {
         throw new Error('component edit leaked across servers');
+      }
+      const staleTokenCtx = componentCtx(makeCtx, g, ['colorpick', String(b.id), 'header_text', 'nnnnn'], ['#abcdef']);
+      let staleTokenError = null;
+      try {
+        await handler.execute(staleTokenCtx);
+      } catch (error) {
+        staleTokenError = error;
+      }
+      if (
+        !(staleTokenError instanceof ValidationError) ||
+        !/no longer available/.test(staleTokenError.message) ||
+        getZoneHudTemplateById(g, b.id, serverB.id)?.header_text_color !== '#123456' ||
+        staleTokenCtx.panelCalls.length !== 0
+      ) {
+        throw new Error('stale server token edited a server');
       }
       const switchCtx = componentCtx(makeCtx, g, ['server', 'assign'], [serverA.id]);
       await handler.execute(switchCtx);
@@ -1487,6 +1595,11 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       }
       if (!(blocked instanceof ValidationError) || !/protected/.test(blocked.message) || !fakeB.zones.has('Targets')) {
         throw new Error('server B protected zone was not protected');
+      }
+      // A server token stays stable when another server row is removed.
+      removeServer(serverA.id);
+      if (zoneHudServerToken(g, serverB.id) !== tokenB || zoneHudServerIdFromToken(g, tokenB) !== serverB.id) {
+        throw new Error('server token shifted after removing another server');
       }
     } finally {
       runtime.rconManager = previous;
