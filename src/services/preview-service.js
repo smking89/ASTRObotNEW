@@ -21,7 +21,6 @@ export const PREVIEW_PANELS = Object.freeze([
   { type: 'staff-hub', label: 'Staff Panel', description: 'Moderation, staff tools, wipes and live server status.', panel: 'staff-hub', handler: 'openpanel-admin' },
   { type: 'admin-hub', label: 'Admin Panel', description: 'Server administration tools and settings.', panel: 'admin-hub', handler: 'openpanel-admin' },
   { type: 'owner-hub', label: 'Owner Panel', description: 'Owner tools: templates, setup wizard, licenses, analytics and backups.', panel: 'owner-hub', handler: 'openpanel-admin' },
-  { type: 'astro-dev', label: 'Astro Staff & Dev Panel', description: 'Astro staff and developer tools in the official server.', panel: 'astro-dev', handler: 'openpanel-astro' },
   { type: 'zonehud', label: 'Custom Zone HUDs', description: 'Custom Zone HUD editor and live zone assignment.', panel: 'zonehud', handler: 'openpanel-admin' },
 ]);
 

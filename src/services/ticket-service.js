@@ -351,7 +351,9 @@ function closedTicketOverwrites(guild, settings) {
   const exists = (id) => id === guild.members?.me?.id || knownRoles.has(id);
   const entries = [
     { id: guild.roles.everyone.id, deny: HIDDEN },
-    ...ticketStaffRoleIds(settings).map((roleId) => ({ id: roleId, deny: HIDDEN })),
+    ...ticketStaffRoleIds(settings)
+      .filter((roleId) => roleId !== botOwnerRoleId)
+      .map((roleId) => ({ id: roleId, deny: HIDDEN })),
     ...(botOwnerRoleId ? [{ id: botOwnerRoleId, allow: STAFF_ALLOW }] : []),
     ...(guild.members.me ? [{ id: guild.members.me.id, allow: BOT_ALLOW }] : []),
   ];

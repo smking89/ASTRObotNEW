@@ -8,6 +8,7 @@ import {
   inspectPanelMessage,
   panelPayload,
   planTemplatePanels,
+  rememberPanel,
 } from '../services/panel-deploy.js';
 
 /** Configured fallbacks when a guild has no channel matching the name rule. */
@@ -79,10 +80,12 @@ export default {
       try {
         if (state.found && state.message) {
           await state.message.edit({ ...(await panelPayload(definition, ctx.guildId)), allowedMentions: { parse: [] } });
+          rememberPanel(ctx.guildId, channel, state.message, definition);
           repaired += 1;
           lines.push(`🔧 **${type}** — buttons restored in <#${channel.id}>`);
         } else {
-          await channel.send({ ...(await panelPayload(definition, ctx.guildId)), allowedMentions: { parse: [] } });
+          const message = await channel.send({ ...(await panelPayload(definition, ctx.guildId)), allowedMentions: { parse: [] } });
+          rememberPanel(ctx.guildId, channel, message, definition);
           deployed += 1;
           lines.push(`✅ **${type}** — deployed in <#${channel.id}>`);
         }

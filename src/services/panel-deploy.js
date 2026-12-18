@@ -9,7 +9,7 @@ import { hubPayload, staffHubPayload } from '../panels/hub.js';
 import { supportPayload } from '../panels/support.js';
 import { invitePayload } from '../config/invite.js';
 import playerProfilePanel from '../panels/player-profile.js';
-import { deletePostedPanel, getPostedPanel, savePostedPanel } from '../db/repositories/posted-panels.js';
+import { deletePostedPanel, getPostedPanel, listPostedPanels, savePostedPanel } from '../db/repositories/posted-panels.js';
 import { commandIdsFor, commandLink } from './command-links.js';
 
 /**
@@ -60,9 +60,8 @@ export function featuresPayload(ids = null) {
           { name: '🎪 Event Engine', value: 'Open `/events` to join or leave events and `/events-config` to configure each event. Every event has its own announcement channel, in-game and Discord join/leave messages, Quick Chat/global-chat triggers, optional Discord reaction emojis, and manual, repeat-every-X-minutes or X-players-online triggers. Event types: Node Pyramid, Node Houses, Bridge Building, Gun Game, Docked Cargo, Alpha Pack, Shark Infestation, Boss Madness, Most Wanted, Fallout Nuke and The Booth. The RCON queue sends one command every 200ms.', inline: false },
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
           { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, staff tickets, moderation and backups. The read-only **players-queue** and **global-players-queue** channels run RCON `serverinfo` on every refresh and show `🌐players｜⏰queue`; set the interval with `STATS_CHANNELS_INTERVAL_SECONDS`.', inline: false },
-          { name: '🎮 Player Panel & role panels', value: 'The **Player Panel** (`/player-panel` or the posted card) puts every player tool in one menu: profile, history, timeline, teleports and raids, daily rewards, kits and rides, shop, marketplace, free roles, events, games, jackpot, wallet, leaderboards, battle pass, challenges, bounties, teams, LFG, referrals and support. The private staff channel has the **Staff Panel**, **Admin Panel** and **Owner Panel**; the official server also has the **Astro Staff & Dev Panel**.', inline: false },
-          { name: '🎨 Custom Zone HUDs', value: 'Use `/zonehud` or the Admin/Owner/Astro panels to design native Custom Zone HUD messages with header, badge, body, equipment rows, colours and preview. Assign a HUD to a real Custom Zone from the live server; sync changes only `showchatmessage` and `entermessage`, and never creates or deletes a zone.', inline: false },
-          { name: '📸 Bot previews', value: 'The official **#bot-previews** channel shows screenshots of the Player, Staff, Admin, Owner, Astro Staff & Dev and Custom Zone HUD panels with a pinned index. Staff add or replace screenshots with `/preview`; `/deploy-panels` checks and repairs posted panel cards.', inline: false },
+          { name: '🎮 Player Panel & role panels', value: 'The **Player Panel** (`/player-panel` or the posted card) puts every player tool in one menu: profile, history, timeline, teleports and raids, daily rewards, kits and rides, shop, marketplace, free roles, events, games, jackpot, wallet, leaderboards, battle pass, challenges, bounties, teams, LFG, referrals and support. The private staff channel has the **Staff Panel**, **Admin Panel** and **Owner Panel**.', inline: false },
+          { name: '🎨 Custom Zone HUDs', value: 'Use `/zonehud` or the Admin/Owner panels to design native Custom Zone HUD messages with header, badge, body, equipment rows, colours and preview. Assign a HUD to a real Custom Zone from the live server; sync changes only `showchatmessage` and `entermessage`, and never creates or deletes a zone.', inline: false },
           { name: '📺 QR broadcasts, signs and placeholders', value: 'QR codes from `/qr` and repeating QR broadcast presets from `/qrbroadcast` use `serverbroadcastmessage` with rich-text marks. Entity and neon signs come from `/sign`, and `/placeholders` lists every killfeed and game feed token with PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official panel-first layouts with Server, Global, Support and Staff categories: local feeds in Server, the global player count/queue and killfeed in Global, ticket panels in Support, and owner/admin/moderator command panels in Staff. Includes a full template builder, **Update & prune** to update a live server while keeping matching channels and messages, template repair, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, an Admin Panel for admin tools and an Owner Panel for every server setting.', inline: false },
           {
@@ -71,7 +70,7 @@ export function featuresPayload(ids = null) {
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v16',
+        footer: 'AstroBot panel · astro features · v17',
       }),
     ],
     components: [
@@ -130,12 +129,14 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
   { label: 'Templates', tokens: [/template/i] },
   { label: 'Astro Pro', tokens: [/Astro Pro/i] },
   { label: 'Command discovery', tokens: [/\/commands/, /\/features/] },
-  { label: 'Player and role panels', tokens: [/Player Panel/i, /Staff Panel/i, /Admin Panel/i, /Owner Panel/i, /Astro Staff & Dev Panel/i] },
+  { label: 'Player and role panels', tokens: [/Player Panel/i, /Staff Panel/i, /Admin Panel/i, /Owner Panel/i] },
   { label: 'Live player queue', tokens: [/players-queue/i, /serverinfo/i, /read.only/i] },
   { label: 'Custom Zone HUDs', tokens: [/Custom Zone HUD/i, /showchatmessage/i] },
-  { label: 'Bot previews', tokens: [/bot-previews/i, /\/preview/] },
   { label: 'Template prune', tokens: [/Update & prune/i] },
 ]);
+
+/** Staff and developer tools belong in their own panels, not the public guide. */
+const FEATURE_CATALOGUE_DEV_ONLY = Object.freeze([/bot-previews/i, /\/preview\b/i, /Astro Staff & Dev Panel/i]);
 
 /**
  * Keeps the advertised feature catalogue honest as the product changes. The
@@ -164,6 +165,9 @@ export function featureCatalogueIssues() {
     if (!requirement.tokens.every((token) => token.test(text))) {
       issues.push(`Feature catalogue is missing the ${requirement.label} capability.`);
     }
+  }
+  for (const token of FEATURE_CATALOGUE_DEV_ONLY) {
+    if (token.test(text)) issues.push(`Feature catalogue exposes developer-only text: ${token}`);
   }
   return issues;
 }
@@ -502,7 +506,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 16,
+    revision: 17,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },
@@ -592,7 +596,7 @@ function describeMessage(message, definition) {
 const guildIdOf = (channel) => channel.guildId ?? channel.guild?.id ?? null;
 
 /** Remembers the card this deploy posted or repaired. */
-function rememberPanel(guildId, channel, message, definition) {
+export function rememberPanel(guildId, channel, message, definition) {
   if (!guildId || !message?.id || !channel?.id) return;
   try {
     savePostedPanel({ guildId, marker: definition.marker, channelId: channel.id, messageId: message.id });
@@ -662,12 +666,37 @@ export async function refreshPanelCards({ guild } = {}) {
   if (!guild?.channels?.cache) return 0;
   const template = { channels: [...guild.channels.cache.values()].map((channel) => ({ name: channel.name })) };
   const plan = planTemplatePanels(template);
+  const entries = new Map(plan.map((entry) => [entry.type, entry]));
+
+  // Channel rules only know the main cards. Remembered cards cover every
+  // other panel the bot posted, such as the staff-channel tools.
+  let stored = [];
+  try {
+    stored = listPostedPanels(guild.id);
+  } catch {
+    stored = [];
+  }
+  for (const row of stored) {
+    const match = Object.entries(PANEL_DEFINITIONS).find(([, definition]) => definition.marker === row.marker);
+    if (!match || entries.has(match[0])) continue;
+    const [type, definition] = match;
+    let channel = guild.channels.cache.get(String(row.channel_id)) ?? null;
+    if (!isPostable(channel) && typeof guild.channels.fetch === 'function') {
+      try {
+        channel = await guild.channels.fetch(String(row.channel_id));
+      } catch {
+        channel = null;
+      }
+    }
+    if (isPostable(channel)) entries.set(type, { type, channelName: channel.name, channel });
+  }
+
   let refreshed = 0;
 
-  for (const entry of plan) {
+  for (const entry of entries.values()) {
     const definition = PANEL_DEFINITIONS[entry.type];
     if (!definition) continue;
-    const channel = findPanelChannel(guild, entry.channelName);
+    const channel = entry.channel ?? findPanelChannel(guild, entry.channelName);
     if (!channel) continue;
     const state = await inspectPanelMessage(channel, definition);
     if (!state.found || !state.message) continue;

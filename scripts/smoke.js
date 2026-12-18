@@ -237,7 +237,7 @@ import {
   undoState,
   wipeGuildStructure,
 } from '../src/services/template-service.js';
-import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels } from '../src/services/panel-deploy.js';
+import { PANEL_DEFINITIONS, deployTemplatePanels, planTemplatePanels, refreshPanelCards } from '../src/services/panel-deploy.js';
 import {
   buildQrBroadcastCommand,
   buildQrLines,
@@ -3894,15 +3894,15 @@ async function main() {
 
   await okAsync('preview uploads accept images only and cover all panel previews', async () => {
     const { PREVIEW_PANELS, isPreviewImage } = await import('../src/services/preview-service.js');
-    if (PREVIEW_PANELS.length !== 11) throw new Error(`expected 11 panels, got ${PREVIEW_PANELS.length}`);
-    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'astro-dev', 'zonehud'];
+    if (PREVIEW_PANELS.length !== 10) throw new Error(`expected 10 panels, got ${PREVIEW_PANELS.length}`);
+    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
     if (!required.every((type) => PREVIEW_PANELS.some((entry) => entry.type === type))) {
       throw new Error(`missing preview entries: ${required.filter((type) => !PREVIEW_PANELS.some((entry) => entry.type === type)).join(', ')}`);
     }
-    if (
-      PREVIEW_PANELS.find((entry) => entry.type === 'staff-hub')?.handler !== 'openpanel-admin' ||
-      PREVIEW_PANELS.find((entry) => entry.type === 'astro-dev')?.handler !== 'openpanel-astro'
-    ) {
+    if (PREVIEW_PANELS.some((entry) => entry.type === 'astro-dev')) {
+      throw new Error('developer panel must not be in the public preview list');
+    }
+    if (PREVIEW_PANELS.find((entry) => entry.type === 'staff-hub')?.handler !== 'openpanel-admin') {
       throw new Error('staff preview buttons use the wrong gated handler');
     }
     const playerMenu = PREVIEW_PANELS.find((entry) => entry.type === 'player-panel');
@@ -4184,6 +4184,47 @@ async function main() {
       );
     })(),
   );
+
+  await okAsync('panel refresh covers remembered cards outside channel rules', async () => {
+    const guildId = `${GUILD}refresh`;
+    ensureGuild({ id: guildId, name: 'Refresh Guild' });
+    const { savePostedPanel } = await import('../src/db/repositories/posted-panels.js');
+    const messages = new Map();
+    const makeMessage = (type, id) => {
+      const message = {
+        id,
+        author: { id: 'bot' },
+        embeds: [{ footer: { text: PANEL_DEFINITIONS[type].marker } }],
+        components: [{ type: 1 }],
+        edit: async () => {
+          edited.add(type);
+        },
+      };
+      messages.set(id, message);
+      return message;
+    };
+    const edited = new Set();
+    makeMessage('staff-hub', 'msg-staff');
+    makeMessage('astro-dev', 'msg-astro');
+    makeMessage('zonehud', 'msg-zone');
+    const channel = {
+      id: 'chan-staff',
+      name: 'astrobot-staff',
+      type: ChannelType.GuildText,
+      guildId,
+      client: { user: { id: 'bot' } },
+      messages: {
+        fetch: async (arg) => (typeof arg === 'string' ? messages.get(arg) : [...messages.values()]),
+      },
+    };
+    const guild = { id: guildId, channels: { cache: new Map([['chan-staff', channel]]) } };
+    savePostedPanel({ guildId, marker: PANEL_DEFINITIONS['astro-dev'].marker, channelId: 'chan-staff', messageId: 'msg-astro' });
+    savePostedPanel({ guildId, marker: PANEL_DEFINITIONS.zonehud.marker, channelId: 'chan-staff', messageId: 'msg-zone' });
+    const refreshed = await refreshPanelCards({ guild });
+    if (!(refreshed >= 3 && edited.has('staff-hub') && edited.has('astro-dev') && edited.has('zonehud'))) {
+      throw new Error(`only refreshed ${[...edited].join(', ') || 'none'}`);
+    }
+  });
 
   ok('every deployed panel card opens a public panel', () => {
     const opened = [];
@@ -7658,7 +7699,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v16') &&
+    footerHas(featureData.footer.text, 'v17') &&
       /Server, Global, Support and Staff categories/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
@@ -7670,11 +7711,15 @@ async function main() {
     featureText.slice(0, 300),
   );
   ok(
-    'public features guide hides white-label and developer commands',
+    'public features guide hides white-label, developer commands and preview tools',
     !/white-label/i.test(featureText) &&
       !/\/dev\b/i.test(featureText) &&
       !/\/superadmin-panel\b/i.test(featureText) &&
-      !/developer only/i.test(featureText),
+      !/developer only/i.test(featureText) &&
+      !/Astro Staff & Dev/i.test(featureText) &&
+      !/bot-previews/i.test(featureText) &&
+      !/\/preview\b/i.test(featureText) &&
+      !/\/deploy-panels\b/i.test(featureText),
     featureText.slice(-600),
   );
   const wikiData = wikiPayload().embeds[0].data ?? wikiPayload().embeds[0];
@@ -7700,7 +7745,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 16 && panelDefinitions.wiki.revision === 9,
+    panelDefinitions.features.revision === 17 && panelDefinitions.wiki.revision === 9,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -7723,18 +7768,15 @@ async function main() {
     JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),
   );
   ok(
-    'features guide covers panels, live queues, Zone HUDs, previews and prune',
+    'features guide covers panels, live queues, Zone HUDs and prune',
     /Player Panel/i.test(featureText) &&
       /Staff Panel/i.test(featureText) &&
       /Admin Panel/i.test(featureText) &&
       /Owner Panel/i.test(featureText) &&
-      /Astro Staff & Dev Panel/i.test(featureText) &&
       /read-only/i.test(featureText) &&
       /serverinfo/i.test(featureText) &&
       /Custom Zone HUD/i.test(featureText) &&
       /\/zonehud/.test(featureText) &&
-      /bot-previews/i.test(featureText) &&
-      /\/preview/.test(featureText) &&
       /Update & prune/i.test(featureText),
     featureText.slice(0, 300),
   );
@@ -8410,7 +8452,7 @@ async function main() {
   const { previewHealthIssues } = await import('../src/services/preview-health.js');
   const previewGuild = '100000000000000009';
   const previewChannel = '400000000000000009';
-  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'staff-hub', 'admin-hub', 'owner-hub', 'astro-dev', 'zonehud'];
+  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
   const previewPost = (type, index) => ({
     id: `9000000000000000${index}`,
     pinned: true,

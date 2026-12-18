@@ -24,6 +24,12 @@ export function getPostedPanel(guildId, marker) {
   );
 }
 
+export function listPostedPanels(guildId) {
+  return getDb()
+    .prepare('SELECT * FROM posted_panels WHERE guild_id = ? ORDER BY updated_at ASC')
+    .all(String(guildId));
+}
+
 export function deletePostedPanel(guildId, marker) {
   return (
     getDb()
