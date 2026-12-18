@@ -7,7 +7,6 @@ import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
 import { hasAccess, resolveGrants } from '../core/permissions.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
-import { getGuild } from '../db/repositories/guilds.js';
 import { getLink, getLinkByGamertag, listLinks } from '../db/repositories/links.js';
 import {
   createAdminScopeTempban,
@@ -841,9 +840,6 @@ async function executeAdminScopeEnforcement({
       }
     }
   }
-  for (const step of executed) {
-    if (step.action === 'cleanup' && step.ok) cleanup.commands = cleanup.commands;
-  }
   if (cleanup.commands.length > 0) {
     const cleanupSteps = executed.filter((step) => step.action === 'cleanup');
     const okCount = cleanupSteps.filter((step) => step.ok).length;
@@ -974,6 +970,11 @@ export function buildAdminScopeBanMessage({
 /** Example messages shown in the Admin Scope panel preview. */
 export function adminScopeBanMessagePreview(config = {}) {
   const shortname = config.restricted_items?.[0] ?? 'rocket.launcher';
+  if (!['tempban', 'permban'].includes(config.punishment_type)) {
+    const label = ADMIN_SCOPE_PUNISHMENT_LABELS[config.punishment_type] ?? 'Log & Block Only';
+    const text = `Preview only — no ban message is sent while punishment is ${label}. Choose Temp-Ban or Permanent Ban to send this message.`;
+    return { discord: text, ingame: text, shortname };
+  }
   const violation = {
     violationType: 'item',
     itemShortname: shortname,
@@ -985,7 +986,7 @@ export function adminScopeBanMessagePreview(config = {}) {
     ...buildAdminScopeBanMessage({
       violation,
       violator: { gamertag: 'ExampleAdmin' },
-      punishment: config.punishment_type === 'tempban' ? 'tempban' : 'permban',
+      punishment: config.punishment_type,
       tempbanDurationSeconds: config.tempban_duration_seconds ?? 86400,
     }),
     shortname,
@@ -1608,6 +1609,7 @@ async function resolveActiveConsoleStaff({
 
   const recipient = String(recipientTag ?? '').trim().toLowerCase();
   const ownerTag = ownerId ? String(getLink(guildId, ownerId)?.gamertag ?? '').trim().toLowerCase() : '';
+  const ownerOnline = Boolean(ownerTag && online.has(ownerTag));
   const links = listLinks(guildId);
   const linksByTag = new Map(
     links
@@ -1632,16 +1634,20 @@ async function resolveActiveConsoleStaff({
     candidates.set(key, { tag: link.gamertag, identity });
   }
   const list = [...candidates.values()];
+  const actor = !ownerOnline && list.length === 1 ? list[0] : null;
   return {
     onlineNames: [...online.values()],
     candidates: list,
-    actor: list.length === 1 ? list[0] : null,
+    ownerOnline,
+    actor,
     reason:
-      list.length === 1
-        ? 'Matched one active staff member'
-        : list.length > 1
-          ? 'Several active staff members matched; actor is ambiguous'
-          : 'No linked active staff member matched',
+      ownerOnline
+        ? 'Owner is online; staff actor is ambiguous'
+        : list.length === 1
+          ? 'Matched one active staff member'
+          : list.length > 1
+            ? 'Several active staff members matched; actor is ambiguous'
+            : 'No linked active staff member matched',
   };
 }
 

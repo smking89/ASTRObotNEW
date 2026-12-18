@@ -113,6 +113,11 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       throw new Error(`Admin Scope panel rendered wrong: ${title}`);
     }
     if (payload.components.length > 5) throw new Error(`Admin Scope blacklist view has ${payload.components.length} action rows`);
+    await updateAdminScopeSettings(
+      ctx.guildId,
+      { punishment_type: 'tempban', tempban_duration_seconds: 86400, restricted_items: ['rocket.launcher'] },
+      { connection: null },
+    );
     const previewPayload = await adminScopePanel.render({ ctx, params: { view: 'enforcement', preview: 'ban' } });
     if (previewPayload.components.length > 5) {
       throw new Error(`Admin Scope enforcement view has ${previewPayload.components.length} action rows (Discord maximum is 5)`);
@@ -127,6 +132,7 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       !fieldNames.includes('Discord Ban Message Preview') ||
       !fieldNames.includes('In-Game Ban Message Preview') ||
       !previewText.includes('ExampleAdmin') ||
+      !previewText.includes('temporarily banned (1d)') ||
       !previewText.includes('2x') ||
       !previewText.includes('rocket.launcher') ||
       !previewText.includes('Preview only') ||
@@ -179,7 +185,10 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
         serverName: 'Rusthaven',
       });
       const preview = adminScopeBanMessagePreview({ restricted_items: ['lmg.m249'], punishment_type: 'permban' });
+      const blockPreview = adminScopeBanMessagePreview({ restricted_items: ['lmg.m249'], punishment_type: 'block' });
       return (
+        blockPreview.discord.includes('no ban message is sent') &&
+        blockPreview.ingame.includes('Log & Block Only') &&
         messages.discord.includes('ModGT') &&
         messages.discord.includes('temporarily banned (2h)') &&
         messages.discord.includes('2x **Rocket Launcher**') &&
@@ -463,6 +472,97 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     }
     if (result.enforcement.recipientPunishable !== false) {
       throw new Error('missing-actor result marked the recipient as punishable');
+    }
+  });
+
+  await okAsync('missing staff actor stays log-only when the owner is online', async () => {
+    const guildId = '930000000000000146';
+    const staffRoleId = '930000000000000147';
+    const staffId = '930000000000000148';
+    const recipientId = '930000000000000149';
+    ensureGuild({ id: guildId, name: 'Admin Scope Owner Online Guild' });
+    patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
+    upsertLink({ guildId, userId: OWNER, platform: 'xbox', gamertag: 'OwnerOnlineGT' });
+    upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'OwnerOnlineStaffGT' });
+    upsertLink({ guildId, userId: recipientId, platform: 'xbox', gamertag: 'OwnerOnlineRecipientGT' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        punishment_type: 'permban',
+        target_scope: 'both',
+        inventory_cleanup_mode: 'full_wipe',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: true,
+        ingame_ban_message: true,
+      },
+      { connection: null },
+    );
+    const staffMember = {
+      id: staffId,
+      user: { id: staffId, username: 'staffuser' },
+      displayName: 'Staff',
+      roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
+      permissions: { has: () => false },
+    };
+    const guild = {
+      id: guildId,
+      name: 'Admin Scope Owner Online Guild',
+      ownerId: OWNER,
+      channels: { cache: new Map() },
+      members: {
+        cache: new Map(),
+        fetch: async (id) => (String(id) === staffId ? staffMember : null),
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      rest: { get: async () => ({ id: guildId, owner_id: OWNER }) },
+      users: { cache: new Map(), fetch: async () => null },
+    };
+    const enforcementCommands = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        if (command === 'global.players') {
+          return ' id ;name ;ping ;\n0 ;OwnerOnlineGT ;10 ;\n1 ;OwnerOnlineStaffGT ;12 ;\n2 ;OwnerOnlineRecipientGT ;22 ;\n';
+        }
+        if (command === 'global.users') {
+          return '<slot:"name">\n0:"OwnerOnlineGT"\n1:"OwnerOnlineStaffGT"\n2:"OwnerOnlineRecipientGT"\n3users\n';
+        }
+        enforcementCommands.push(command);
+        return 'Command executed';
+      },
+    };
+    const event = parseLine('[SERVER] Giving OwnerOnlineRecipientGT 2 x rocket.launcher', {
+      guildId,
+      serverId: 'default',
+    });
+    const result = await handleAdminScopeConsoleEvent({
+      connection,
+      event,
+      client,
+      rconManager: { onlinePlayers: () => [] },
+    });
+    if (!result.handled || !result.unknownActor || result.actorIdentified) {
+      throw new Error(`expected owner-online log-only result: ${JSON.stringify(result)}`);
+    }
+    if (result.staffLookup?.ownerOnline !== true || result.staffLookup?.actor !== null) {
+      throw new Error(`owner-online lookup was not ambiguous: ${JSON.stringify(result.staffLookup)}`);
+    }
+    if (result.enforcement.phase !== 'Logged Only — Staff Actor Unknown') {
+      throw new Error(`wrong owner-online phase: ${result.enforcement.phase}`);
+    }
+    if (result.enforcement.commands.length > 0 || enforcementCommands.length > 0) {
+      throw new Error(`owner-online unknown actor sent enforcement commands: ${enforcementCommands.join('; ')}`);
     }
   });
 

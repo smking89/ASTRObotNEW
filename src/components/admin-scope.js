@@ -23,11 +23,6 @@ function categoryFromArg(arg) {
     : 'Explosives';
 }
 
-function categoryArg(category) {
-  const index = ADMIN_SCOPE_ITEM_CATEGORIES.indexOf(category);
-  return String(index >= 0 ? index : 0);
-}
-
 function noticeForSync(result, notice) {
   const sync = result.nativeSync;
   if (!sync || sync.commands.length === 0) return notice;
