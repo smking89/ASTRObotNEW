@@ -36,14 +36,10 @@ function canManageTickets(ctx, settings) {
   return Boolean(ctx.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
 }
 
-/** Closed tickets are a private archive for bot owners and admins only. */
+/** Closed tickets are a private archive for the bot owner role only. */
 function canSeeClosedArchive(ctx, settings) {
   const roleId = settings.tickets?.botOwnerRoleId;
-  if (roleId && ctx.member?.roles?.cache?.has?.(roleId)) return true;
-  return Boolean(
-    ctx.member?.permissions?.has?.(PermissionFlagsBits.Administrator) ||
-      ctx.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild),
-  );
+  return Boolean(roleId && ctx.member?.roles?.cache?.has?.(roleId));
 }
 
 /** /support panel buttons and the pre-ticket modal. */

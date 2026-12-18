@@ -868,10 +868,13 @@ async function applyGuildTemplateUnlocked(
         templateStaffIds.find((id) => /support|staff/i.test(roleNameById.get(id) ?? '')) ??
         templateStaffIds[0] ??
         null;
-      const templateBotOwnerName = (template.roles ?? [])
-        .map((entry) => String(entry.name ?? ''))
-        .find((name) => /^(astro(bot)? owner|bot owner)$/i.test(name));
-      const templateBotOwnerId = templateBotOwnerName ? roleMap.get(keyOf(templateBotOwnerName)) ?? null : null;
+      const templateOwnerIds = (template.roles ?? [])
+        .map((entry) => ({ name: String(entry.name ?? ''), id: roleMap.get(keyOf(entry.name)) }))
+        .filter((entry) => entry.id);
+      const templateBotOwnerId =
+        templateOwnerIds.find((entry) => /^(astro(bot)? owner|bot owner)$/i.test(entry.name))?.id ??
+        templateOwnerIds.find((entry) => /\bowner\b/i.test(entry.name))?.id ??
+        null;
       const existingSupportIds = Array.isArray(tickets.supportRoleIds) ? tickets.supportRoleIds : [];
       const supportRoleIds = [...new Set([...existingSupportIds, ...templateStaffIds])];
       const nextTickets = {

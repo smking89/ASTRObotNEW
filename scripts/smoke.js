@@ -1267,6 +1267,9 @@ async function main() {
     if (tickets?.staffRoleId !== roleId('Server Owner')) {
       throw new Error(`primary staff role is wrong: ${tickets?.staffRoleId}`);
     }
+    if (tickets?.botOwnerRoleId !== roleId('Server Owner')) {
+      throw new Error(`bot owner role is wrong: ${tickets?.botOwnerRoleId}`);
+    }
     if (!expected.every((id) => tickets?.supportRoleIds?.includes(id))) {
       throw new Error(`ticket staff roles missing: ${JSON.stringify(tickets?.supportRoleIds)}`);
     }

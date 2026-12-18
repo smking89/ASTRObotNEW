@@ -443,7 +443,8 @@ export async function archiveTicketChannel({ guild, channel, ticket, closedBy, s
     if (!channel.name.startsWith('closed-')) {
       await channel.setName(`closed-${channel.name}`.slice(0, 100)).catch(() => null);
     }
-    await channel.permissionOverwrites.set(closedTicketOverwrites(guild, settings)).catch(() => null);
+    // Never mark the ticket closed unless the archive permissions were saved.
+    await channel.permissionOverwrites.set(closedTicketOverwrites(guild, settings));
   }
 
   closeTicket(ticket.id, { closedBy });

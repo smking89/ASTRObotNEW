@@ -136,7 +136,12 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
 ]);
 
 /** Staff and developer tools belong in their own panels, not the public guide. */
-const FEATURE_CATALOGUE_DEV_ONLY = Object.freeze([/bot-previews/i, /\/preview\b/i, /Astro Staff & Dev Panel/i]);
+const FEATURE_CATALOGUE_DEV_ONLY = Object.freeze([
+  /bot-previews/i,
+  /\/preview\b/i,
+  /\/deploy-panels\b/i,
+  /Astro Staff & Dev Panel/i,
+]);
 
 /**
  * Keeps the advertised feature catalogue honest as the product changes. The
@@ -689,6 +694,21 @@ export async function refreshPanelCards({ guild } = {}) {
       }
     }
     if (isPostable(channel)) entries.set(type, { type, channelName: channel.name, channel });
+  }
+
+  // Older staff-channel cards may not have a remembered row yet. Only refresh
+  // cards that exist in that channel; never post a new card here.
+  const staffChannel = [...guild.channels.cache.values()].find(
+    (channel) =>
+      isPostable(channel) &&
+      /astrobot.staff|staff.panel|admin.panel/i.test(normalizeStructureName(channel.name)),
+  );
+  if (staffChannel) {
+    for (const type of ['astro-dev', 'qrbroadcast', 'zonehud', 'signs']) {
+      if (PANEL_DEFINITIONS[type] && !entries.has(type)) {
+        entries.set(type, { type, channelName: staffChannel.name, channel: staffChannel });
+      }
+    }
   }
 
   let refreshed = 0;
