@@ -715,6 +715,34 @@ async function applyGuildTemplateUnlocked(
     }
   }
 
+  // Template channels that deny posting stay read-only when an apply reuses
+  // an existing channel. Rewrite the policy overwrites so old or hand-made
+  // channels cannot keep open posting permissions.
+  const readOnlyEntries = (template.channels ?? []).filter((entry) => {
+    const everyone = (entry.overwrites ?? []).find(
+      (overwrite) => overwrite.type === 'role' && keyOf(overwrite.name) === keyOf('@everyone'),
+    );
+    try {
+      return Boolean(everyone) && (BigInt(everyone.deny ?? 0) & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages;
+    } catch {
+      return false;
+    }
+  });
+  for (const entry of readOnlyEntries) {
+    const key = templateChannelKey(entry);
+    const channelId = channelIds.get(key);
+    const channel = (channelId && (guild.channels?.cache?.get?.(channelId) ?? channels.get?.(channelId))) ?? null;
+    if (!channel || typeof channel.permissionOverwrites?.edit !== 'function') continue;
+    for (const overwrite of resolveOverwrites(entry.overwrites, roleMap, guild.id)) {
+      if (overwrite.type !== OverwriteType.Role) continue;
+      await channel.permissionOverwrites
+        .edit(overwrite.id, { allow: overwrite.allow, deny: overwrite.deny }, { reason })
+        .catch((error) => {
+          errors.push(`read-only permissions ${entry.name}: ${error.message}`);
+        });
+    }
+  }
+
   // Support panels are read-only. Keep the applier's own access so it can post
   // and repair the support cards on a fresh apply.
   if (me) {

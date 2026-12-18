@@ -3771,8 +3771,15 @@ async function main() {
     if (!queue) throw new Error('players-queue channel was not created');
     saveStatsChannelName({ channelId: queue.id, guildId: fresh.guild.id, scope: 'regional', base: 'players-queue' });
     queue.name = '🌐 12 | ⏰️ 3';
+    // An existing queue channel with open posting permissions must be locked again.
+    const everyoneId = String(fresh.guild.roles.everyone.id);
+    queue.permissionOverwrites.cache.set(everyoneId, { allow: PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages, deny: 0n });
     const second = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
     if (second.errors.length > 0) throw new Error(second.errors.join('; '));
+    const locked = queue.permissionOverwrites.cache.get(everyoneId);
+    if ((BigInt(locked?.deny ?? 0) & PermissionFlagsBits.SendMessages) !== PermissionFlagsBits.SendMessages) {
+      throw new Error('reapply did not lock the existing players-queue channel to read-only');
+    }
     const queues = [...fresh.channels.values()].filter(
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'players-queue',
     );
