@@ -59,16 +59,19 @@ export function featuresPayload(ids = null) {
           { name: '🛡️ Teams & wars', value: 'Clans, team tags, member ranks, rival wins, team wars, ORP zones and shared clan identity.', inline: false },
           { name: '🎪 Event Engine', value: 'Open `/events` to join or leave events and `/events-config` to configure each event. Every event has its own announcement channel, in-game and Discord join/leave messages, Quick Chat/global-chat triggers, optional Discord reaction emojis, and manual, repeat-every-X-minutes or X-players-online triggers. Event types: Node Pyramid, Node Houses, Bridge Building, Gun Game, Docked Cargo, Alpha Pack, Shark Infestation, Boss Madness, Most Wanted, Fallout Nuke and The Booth. The RCON queue sends one command every 200ms.', inline: false },
           { name: '👋 Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
-          { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
+          { name: '🖥️ Server operations', value: 'RCON servers, live status, wipe scripts, killfeed, raid alerts, staff tickets, moderation and backups. The read-only **players-queue** and **global-players-queue** channels run RCON `serverinfo` on every refresh and show `🌐 players | ⏰️ queue`; set the interval with `STATS_CHANNELS_INTERVAL_SECONDS`.', inline: false },
+          { name: '🎮 Player Panel & role panels', value: 'The **Player Panel** (`/player-panel` or the posted card) puts every player tool in one menu: profile, history, timeline, teleports and raids, daily rewards, kits and rides, shop, marketplace, free roles, events, games, jackpot, wallet, leaderboards, battle pass, challenges, bounties, teams, LFG, referrals and support. The private staff channel has the **Staff Panel**, **Admin Panel** and **Owner Panel**; the official server also has the **Astro Staff & Dev Panel**.', inline: false },
+          { name: '🎨 Custom Zone HUDs', value: 'Use `/zonehud` or the Admin/Owner/Astro panels to design native Custom Zone HUD messages with header, badge, body, equipment rows, colours and preview. Assign a HUD to a real Custom Zone from the live server; sync changes only `showchatmessage` and `entermessage`, and never creates or deletes a zone.', inline: false },
+          { name: '📸 Bot previews', value: 'The official **#bot-previews** channel shows screenshots of the Player, Staff, Admin, Owner, Astro Staff & Dev and Custom Zone HUD panels with a pinned index. Staff add or replace screenshots with `/preview`; `/deploy-panels` checks and repairs posted panel cards.', inline: false },
           { name: '📺 QR broadcasts, signs and placeholders', value: 'QR codes from `/qr` and repeating QR broadcast presets from `/qrbroadcast` use `serverbroadcastmessage` with rich-text marks. Entity and neon signs come from `/sign`, and `/placeholders` lists every killfeed and game feed token with PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
-          { name: '🧱 Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, and an Admin Panel for every admin tool.', inline: false },
+          { name: '🧱 Templates & control panels', value: 'Official panel-first layouts with one Server category and one Staff category, a full template builder, **Update & prune** to update a live server while keeping matching channels and messages, template repair, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, an Admin Panel for admin tools and an Owner Panel for every server setting.', inline: false },
           {
             name: '⌨️ Command list',
             value: `Open ${commandLink('commands', ids)} to see every command your roles unlock. Jump straight in with ${commandLink('player-panel', ids)}, ${commandLink('claim', ids)}, ${commandLink('shop', ids)}, ${commandLink('play', ids)}, ${commandLink('team', ids)}, ${commandLink('placeholders', ids)} or ${commandLink('support', ids)}.`,
             inline: false,
           },
         ],
-        footer: 'AstroBot panel · astro features · v13',
+        footer: 'AstroBot panel · astro features · v14',
       }),
     ],
     components: [
@@ -127,6 +130,11 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
   { label: 'Templates', tokens: [/template/i] },
   { label: 'Astro Pro', tokens: [/Astro Pro/i] },
   { label: 'Command discovery', tokens: [/\/commands/, /\/features/] },
+  { label: 'Player and role panels', tokens: [/Player Panel/i, /Staff Panel/i, /Admin Panel/i, /Owner Panel/i, /Astro Staff & Dev Panel/i] },
+  { label: 'Live player queue', tokens: [/players-queue/i, /serverinfo/i, /read.only/i] },
+  { label: 'Custom Zone HUDs', tokens: [/Custom Zone HUD/i, /showchatmessage/i] },
+  { label: 'Bot previews', tokens: [/bot-previews/i, /\/preview/] },
+  { label: 'Template prune', tokens: [/Update & prune/i] },
 ]);
 
 /**
@@ -494,7 +502,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   },
   features: {
     marker: 'AstroBot panel · astro features',
-    revision: 13,
+    revision: 14,
     commandLinks: true,
     payload: (ids) => featuresPayload(ids),
   },

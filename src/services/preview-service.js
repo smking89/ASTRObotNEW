@@ -11,12 +11,17 @@ import { normalizeStructureName } from './template-builder.js';
  */
 
 export const PREVIEW_PANELS = Object.freeze([
-  { type: 'hub', label: 'Control panel', panel: 'hub' },
-  { type: 'support', label: 'Support tickets', panel: 'support' },
+  { type: 'hub', label: 'Player Panel', description: 'The Player Panel home menu with every player tool.', panel: 'hub' },
+  { type: 'player-panel', label: 'Player commands menu', description: 'The player command panel for teleports, kits, rewards and raids.', panel: 'player-panel' },
   { type: 'player-profile', label: 'Player profile', panel: 'player-profile' },
+  { type: 'support', label: 'Support tickets', panel: 'support' },
   { type: 'shop', label: 'Shop and kits', panel: 'shop' },
-  { type: 'player-panel', label: 'Player panel', panel: 'player-panel' },
   { type: 'leaderboards', label: 'Leaderboards', panel: 'leaderboards' },
+  { type: 'staff-hub', label: 'Staff Panel', description: 'Moderation, staff tools, wipes and live server status.', panel: 'staff-hub', handler: 'openpanel-admin' },
+  { type: 'admin-hub', label: 'Admin Panel', description: 'Server administration tools and settings.', panel: 'admin-hub', handler: 'openpanel-admin' },
+  { type: 'owner-hub', label: 'Owner Panel', description: 'Owner tools: templates, setup wizard, licenses, analytics and backups.', panel: 'owner-hub', handler: 'openpanel-admin' },
+  { type: 'astro-dev', label: 'Astro Staff & Dev Panel', description: 'Astro staff and developer tools in the official server.', panel: 'astro-dev', handler: 'openpanel-astro' },
+  { type: 'zonehud', label: 'Custom Zone HUDs', description: 'Custom Zone HUD editor and live zone assignment.', panel: 'zonehud', handler: 'openpanel-admin' },
 ]);
 
 const marker = (type) => `AstroBot preview · ${type}`;
@@ -79,7 +84,9 @@ export async function upsertPreview({ guild, type, image, caption = null, channe
     // No actor id in the footer: customer-facing embeds show names, not Discord ids.
     footer: marker(type),
   });
-  const components = [row(button({ id: customId('openpanel', entry.panel), label: 'Open live', emoji: '▶️' }))];
+  const components = [
+    row(button({ id: customId(entry.handler ?? 'openpanel', entry.panel), label: 'Open live', emoji: '▶️' })),
+  ];
 
   if (existing) {
     await existing.edit({ embeds: [embed], components, files });

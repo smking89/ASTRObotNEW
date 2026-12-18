@@ -177,6 +177,15 @@ function allComponents(payload) {
   return componentRows(payload).flatMap((row) => row.components ?? []);
 }
 
+/** Discord rejects a message when two components share one custom_id. */
+function assertUniqueCustomIds(payload, label) {
+  const ids = allComponents(payload)
+    .map((component) => component.custom_id)
+    .filter(Boolean);
+  const duplicate = ids.find((id, index) => ids.indexOf(id) !== index);
+  if (duplicate) throw new Error(`${label} has duplicate custom_id ${duplicate}`);
+}
+
 function embedText(embed) {
   const data = embed?.data ?? embed?.toJSON?.() ?? {};
   return [data.title, data.description, ...(data.fields ?? []).map((field) => `${field.name}\n${field.value}`), data.footer?.text]
@@ -958,6 +967,16 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       for (const rowData of componentRows(editor)) {
         if (rowData.components.filter((entry) => entry.type === 3).length > 1) throw new Error('two selects share one action row');
       }
+      assertUniqueCustomIds(editor, 'editor panel');
+      const noZoneAssign = await renderPanel({
+        registry,
+        runtime,
+        makeCtx,
+        guildId: panelGuild,
+        connection: fake,
+        params: { view: 'assign', templateId: String(template.id), zonePage: 1 },
+      });
+      assertUniqueCustomIds(noZoneAssign, 'assign panel without a selected zone');
 
       // Apply through the button, then reapply after an edit, then confirm overwrite and remove.
       const small = createZoneHudTemplate({
@@ -979,6 +998,7 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       const zoneLabels = (zoneSelect?.options ?? []).map((option) => option.label);
       const assignButton = allComponents(assignView).find((entry) => String(entry.custom_id).includes(':assign:'));
       const removeButton = allComponents(assignView).find((entry) => String(entry.custom_id).includes(':remove:'));
+      assertUniqueCustomIds(assignView, 'assign panel with a selected zone');
       if (
         !zoneSelect ||
         !['Targets', 'Aim Training', 'PVP Arena', 'Safe Zone', 'Building Zone', 'Custom Zone 6'].every((name) => zoneLabels.includes(name)) ||
@@ -1531,6 +1551,7 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
         ctx: panelCtx,
         params: { view: 'assign', serverId: serverB.id, templateId: String(b.id) },
       });
+      assertUniqueCustomIds(assignPanel, 'server assign panel');
       if (
         !embedText(assignPanel.embeds[0]).includes('**Server:** Server B') ||
         assignPanel.components.length > 5 ||

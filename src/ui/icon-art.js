@@ -271,6 +271,7 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🎨': 'star',
   '❓': 'support',
   '❔': 'support',
+  '📸': 'features',
   '📣': 'bell',
   '➕': 'hub',
   '📤': 'mail',

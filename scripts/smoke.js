@@ -3274,7 +3274,7 @@ async function main() {
         hasCategory(/\bserver\b/i) &&
         hasCategory(/\bstaff\b|moderation|management|team|operations/i) &&
         channelNames.length >= 6 &&
-        channelNames.length <= 9 &&
+        channelNames.length <= 10 &&
         hasChannel(/welcome|start.here|introductions?/i) &&
         hasChannel(/players?[- .]?queue|live.?queue/i) &&
         hasChannel(/bot.?updates?|changelog|release.?notes/i) &&
@@ -3645,7 +3645,14 @@ async function main() {
         normalizeStructureName(boldCategoryName('🎮・Server')) === 'server' &&
         normalizeStructureName(thinChannelName('👋・welcome')) === 'welcome' &&
         TEMPLATE_PRESETS.every((preset) => (preset.payload?.categories ?? []).length === 2) &&
-        TEMPLATE_PRESETS.every((preset) => (preset.payload?.channels ?? []).length <= 9)
+        TEMPLATE_PRESETS.every((preset) => (preset.payload?.channels ?? []).length <= 10) &&
+        (getPresetTemplate('astro-official')?.payload.channels ?? []).some(
+          (entry) => normalizeStructureName(entry.name) === 'bot-previews' &&
+            (entry.overwrites ?? []).some((overwrite) => overwrite.name === '@everyone' && BigInt(overwrite.deny ?? 0) !== 0n),
+        ) &&
+        !(getPresetTemplate('rust-community')?.payload.channels ?? []).some(
+          (entry) => normalizeStructureName(entry.name) === 'bot-previews',
+        )
       );
     })(),
   );
@@ -3748,9 +3755,19 @@ async function main() {
     }
   });
 
-  await okAsync('preview uploads accept images only and cover six panels', async () => {
+  await okAsync('preview uploads accept images only and cover all panel previews', async () => {
     const { PREVIEW_PANELS, isPreviewImage } = await import('../src/services/preview-service.js');
-    if (PREVIEW_PANELS.length !== 6) throw new Error(`expected 6 panels, got ${PREVIEW_PANELS.length}`);
+    if (PREVIEW_PANELS.length !== 11) throw new Error(`expected 11 panels, got ${PREVIEW_PANELS.length}`);
+    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'astro-dev', 'zonehud'];
+    if (!required.every((type) => PREVIEW_PANELS.some((entry) => entry.type === type))) {
+      throw new Error(`missing preview entries: ${required.filter((type) => !PREVIEW_PANELS.some((entry) => entry.type === type)).join(', ')}`);
+    }
+    if (
+      PREVIEW_PANELS.find((entry) => entry.type === 'staff-hub')?.handler !== 'openpanel-admin' ||
+      PREVIEW_PANELS.find((entry) => entry.type === 'astro-dev')?.handler !== 'openpanel-astro'
+    ) {
+      throw new Error('staff preview buttons use the wrong gated handler');
+    }
     if (isPreviewImage({ contentType: 'application/pdf', size: 1000 })) throw new Error('accepted a PDF');
     if (isPreviewImage({ contentType: 'image/png', size: 9 * 1024 * 1024 })) throw new Error('accepted a 9 MB image');
     if (!isPreviewImage({ contentType: 'image/png', size: 100 * 1024 })) throw new Error('rejected a PNG');
@@ -7444,7 +7461,7 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v13') &&
+    footerHas(featureData.footer.text, 'v14') &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
       /PvP/i.test(featureText) &&
@@ -7485,7 +7502,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 13 && panelDefinitions.wiki.revision === 9,
+    panelDefinitions.features.revision === 14 && panelDefinitions.wiki.revision === 9,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -7501,11 +7518,40 @@ async function main() {
   );
   const { COMMAND_HIGHLIGHTS } = await import('../src/commands/commands.js');
   ok(
-    'commands guide highlights the new tools',
-    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'sign'].every((name) =>
-      COMMAND_HIGHLIGHTS.some((entry) => entry.name === name),
+    'commands guide highlights the new tools and panels',
+    ['features', 'player-panel', 'claim', 'config', 'placeholders', 'sign', 'zonehud', 'preview', 'mod-panel', 'admin-panel', 'deploy-panels'].every((name) =>
+      COMMAND_HIGHLIGHTS.some((entry) => entry.name === name) && registry.commands.has(name),
     ),
     JSON.stringify(COMMAND_HIGHLIGHTS.map((entry) => entry.name)),
+  );
+  ok(
+    'features guide covers panels, live queues, Zone HUDs, previews and prune',
+    /Player Panel/i.test(featureText) &&
+      /Staff Panel/i.test(featureText) &&
+      /Admin Panel/i.test(featureText) &&
+      /Owner Panel/i.test(featureText) &&
+      /Astro Staff & Dev Panel/i.test(featureText) &&
+      /read-only/i.test(featureText) &&
+      /serverinfo/i.test(featureText) &&
+      /Custom Zone HUD/i.test(featureText) &&
+      /\/zonehud/.test(featureText) &&
+      /bot-previews/i.test(featureText) &&
+      /\/preview/.test(featureText) &&
+      /Update & prune/i.test(featureText),
+    featureText.slice(0, 300),
+  );
+  ok(
+    'embed text never exposes custom emoji ids in notifications',
+    (() => {
+      const embed = buildEmbed({
+        title: '🛠️ Title',
+        description: '🎟️ Ticket and ⚙️ settings',
+        fields: [{ name: '✨ Feature', value: '📸 Previews' }],
+      });
+      const data = embed.toJSON();
+      const text = [data.title, data.description, ...(data.fields ?? []).map((field) => `${field.name}\n${field.value}`)].join('\n');
+      return !/<a?:[A-Za-z0-9_]+:\d+>/.test(text) && /🛠️/.test(text) && /⚙️/.test(text);
+    })(),
   );
 
   const commandsMember = {
@@ -8150,7 +8196,7 @@ async function main() {
   const { previewHealthIssues } = await import('../src/services/preview-health.js');
   const previewGuild = '100000000000000009';
   const previewChannel = '400000000000000009';
-  const previewTypes = ['hub', 'support', 'player-profile', 'shop', 'player-panel', 'leaderboards'];
+  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'staff-hub', 'admin-hub', 'owner-hub', 'astro-dev', 'zonehud'];
   const previewPost = (type, index) => ({
     id: `9000000000000000${index}`,
     pinned: true,
@@ -8183,7 +8229,7 @@ async function main() {
   ok(
     'the preview check reports a missing image and a missing index link',
     brokenIssues.some((issue) => issue.includes('Shop and kits: no image.')) &&
-      brokenIssues.some((issue) => issue.includes('Control panel: not linked in the index.')),
+      brokenIssues.some((issue) => issue.includes('Player Panel: not linked in the index.')),
     brokenIssues.join(' | '),
   );
 

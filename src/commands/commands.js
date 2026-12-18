@@ -22,13 +22,18 @@ function isPublicCommand(command) {
 /** New tools shown in their own field when the member can use them. */
 export const COMMAND_HIGHLIGHTS = Object.freeze([
   { name: 'features', summary: 'the full AstroBot feature guide' },
-  { name: 'player-panel', summary: 'home slots, TP Home, Team TP and Team Summon' },
+  { name: 'player-panel', summary: 'the Player Panel with every player tool in one menu' },
   { name: 'claim', summary: 'daily rewards, eligible kit claim and Dial-A-Ride vehicle summon' },
-  { name: 'config', summary: 'Combat & Safety, Teleports and Dial-A-Ride settings' },
+  { name: 'config', summary: 'every server setting: Combat & Safety, Teleports, Dial-A-Ride and more' },
   { name: 'builder', summary: 'interactive five-row killfeed and message template builder' },
   { name: 'placeholders', summary: 'every killfeed and game-feed placeholder token' },
   { name: 'qrbroadcast', summary: 'repeating QR broadcasts by preset name' },
   { name: 'sign', summary: 'entity and neon signs by name' },
+  { name: 'zonehud', summary: 'Custom Zone HUD editor and live zone assignment' },
+  { name: 'preview', summary: 'add or replace panel screenshots in #bot-previews' },
+  { name: 'mod-panel', summary: 'the Staff Panel: moderation, staff tools, wipes and status' },
+  { name: 'admin-panel', summary: 'the Admin Panel for server tools and settings' },
+  { name: 'deploy-panels', summary: 'check and deploy missing panel cards' },
 ]);
 
 /** Dropdown categories for /commands. */

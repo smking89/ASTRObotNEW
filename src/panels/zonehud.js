@@ -247,14 +247,14 @@ export default {
       controls.push(
         row(
           button({
-            id: selectedZone ? zid('assign', selected.id, params.selectedZone) : zid('noop'),
+            id: selectedZone ? zid('assign', selected.id, params.selectedZone) : zid('noop', 'assign'),
             label: assignLabel,
             emoji: '✅',
             style: ButtonStyle.Success,
             disabled: !selectedZone || !check?.valid,
           }),
           button({
-            id: selectedZone ? zid('remove', selected.id, params.selectedZone) : zid('noop'),
+            id: selectedZone ? zid('remove', selected.id, params.selectedZone) : zid('noop', 'remove'),
             label: 'Remove assignment',
             emoji: '🗑️',
             style: ButtonStyle.Danger,

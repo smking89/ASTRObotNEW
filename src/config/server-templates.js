@@ -958,6 +958,14 @@ const networkRoles = networkPreset?.payload.roles ?? [];
 // The official guild uses the same two-category panel-first layout as every
 // customer server. The only difference is the Astro Staff & Dev Panel card.
 const officialChannels = [...(networkPreset?.payload.channels ?? [])];
+// The official guild keeps its previews board; customer layouts never get it.
+if (!officialChannels.some((entry) => templateKey(entry.name) === 'bot-previews')) {
+  const after = officialChannels.findIndex((entry) => templateKey(entry.name) === 'bot-updates');
+  officialChannels.splice(after >= 0 ? after + 1 : officialChannels.length, 0, {
+    ...text('bot-previews', 'Server', 'Screenshots of every AstroBot panel. Staff add them with /preview.'),
+    overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
+  });
+}
 const officialPanels = [...(networkPreset?.payload.panels ?? [])];
 if (!officialPanels.some((entry) => entry.type === 'astro-dev')) {
   officialPanels.push({ type: 'astro-dev', channelName: 'astrobot-staff' });

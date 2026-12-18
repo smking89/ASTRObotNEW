@@ -118,6 +118,19 @@ export function applyIcons(text) {
   return output;
 }
 
+/**
+ * Replaces custom emoji mentions in embed text with plain unicode fallback.
+ * Push notifications show custom emoji markup as raw names and ids, so embed
+ * text never carries `<:name:id>` while buttons and selects keep their icons.
+ */
+export function plainIcons(text) {
+  if (text == null || text === '') return text;
+  return String(text).replace(/<a?:([A-Za-z0-9_]+):(\d+)>/g, (match, name) => {
+    const key = name.startsWith('astro_') ? name.slice(6) : null;
+    return (key && ICON_ART[key]?.fallback) || `:${name}:`;
+  });
+}
+
 /** Maps one button or select emoji to our icon. Custom emoji pass through. */
 export function iconEmoji(emoji) {
   if (typeof emoji !== 'string' || emoji === '' || emoji.startsWith('<')) return emoji;

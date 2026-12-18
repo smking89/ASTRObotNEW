@@ -79,12 +79,20 @@ export default {
   async execute(ctx) {
     const [action, arg1, arg2, arg3, arg4] = ctx.args;
 
-    if (action === 'open' || action === 'noop') {
-      const token = action === 'open' ? arg2 : arg1;
-      const scope = scopeFor(ctx, token);
+    if (action === 'open') {
+      const scope = scopeFor(ctx, arg2);
       const params = { serverId: scope.serverId };
-      if (action === 'open' && arg1 && arg1 !== 'none') params.templateId = arg1;
+      if (arg1 && arg1 !== 'none') params.templateId = arg1;
       return ctx.panel('zonehud', params);
+    }
+
+    if (action === 'noop') {
+      // Disabled placeholder buttons keep unique ids; never resolve their label as a token.
+      const token = arg1 === 'assign' || arg1 === 'remove' ? arg2 : arg1;
+      const fromToken = token ? zoneHudServerIdFromToken(ctx.guildId, token) : null;
+      return ctx.panel('zonehud', {
+        serverId: fromToken ?? resolveZoneHudServerId({ guildId: ctx.guildId, manager: runtime.rconManager }),
+      });
     }
 
     if (action === 'adminhub') {
