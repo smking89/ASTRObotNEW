@@ -259,7 +259,9 @@ server.
 
 - `npm run check` — structure, migrations, command loader, panel limits,
   command deploy and feature catalogue.
-- `npm run smoke` — 769 runtime checks, including `scripts/test-zone-hud.js`:
+- `npm run smoke` — 774 runtime checks, including `scripts/test-zone-hud.js`
+  and focused tests in `scripts/test-zone-hud-apply.js` that import
+  `zone-hud-apply.js` directly for failed replace and sync:
   template CRUD/duplicate/delete guard and stored generated message,
   independent colour changes, message tags/validation/100-character limit/
   escaping, no-create/no-delete command guard, preview PNG exact-colour

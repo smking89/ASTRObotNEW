@@ -389,6 +389,7 @@ import { deliverPurchase } from '../src/services/purchase-delivery-service.js';
 import { testEventsTools } from './test-events-tools.js';
 import { testRaidAndNodes } from './test-raid-nodes.js';
 import { testZoneHud } from './test-zone-hud.js';
+import { testZoneHudApply } from './test-zone-hud-apply.js';
 import { classifyDeliveryReply, sendDelivery } from '../src/services/rcon/delivery.js';
 import { runtime } from '../src/core/runtime.js';
 import { CONFIG_SECTIONS } from '../src/config/settings-schema.js';
@@ -7473,6 +7474,7 @@ async function main() {
   await testEventsTools({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
   await testRaidAndNodes({ ok, okAsync, makeCtx, registry });
   await testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPixels });
+  await testZoneHudApply({ okAsync, GUILD });
 
   // --- analytics --------------------------------------------------------
   const tracker = await import('../src/services/analytics-tracker.js');
