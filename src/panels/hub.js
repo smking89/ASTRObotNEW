@@ -40,10 +40,10 @@ export function hubPayload() {
         }),
       ),
       row(
-        button({ id: customId('openpanel', 'claim'), label: 'Daily & Kits', emoji: '🎁', style: ButtonStyle.Success }),
-        button({ id: customId('openpanel', 'shop'), label: 'Shop', emoji: '🛒' }),
-        button({ id: customId('openpanel', 'play'), label: 'Play', emoji: '🎮' }),
-        button({ id: customId('openpanel', 'support'), label: 'Support', emoji: '🎫' }),
+        button({ id: customId('openpanel', 'claim'), label: 'Daily & Kits', emoji: icon('rewards'), style: ButtonStyle.Success }),
+        button({ id: customId('openpanel', 'shop'), label: 'Shop', emoji: icon('shop') }),
+        button({ id: customId('openpanel', 'play'), label: 'Play', emoji: icon('games') }),
+        button({ id: customId('openpanel', 'support'), label: 'Support', emoji: icon('ticket') }),
       ),
     ],
   };

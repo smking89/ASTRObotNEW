@@ -9,6 +9,7 @@ import { truncate } from '../utils/format.js';
 import { planHasFeature } from '../services/plan-service.js';
 import { rollbackIsOpen, undoState } from '../services/template-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Admin panel for built-in layouts and saved server templates. */
 export default {
   id: 'templates',
@@ -72,7 +73,7 @@ export default {
               ? button({
                   id: customId('templates', 'restore-confirm', pendingUndo.id),
                   label: 'Restore old copy',
-                  emoji: '⚠️',
+                  emoji: icon('warning'),
                   style: ButtonStyle.Danger,
                 })
               : button({
@@ -132,7 +133,7 @@ export default {
             button({
               id: customId('templates', 'undo-confirm', pendingUndo.id),
               label: 'Confirm undo',
-              emoji: '↩️',
+              emoji: icon('back'),
               style: ButtonStyle.Danger,
             }),
             button({
@@ -230,7 +231,7 @@ export default {
           button({
             id: customId('templates', 'undo', rollback.id),
             label: `Undo apply (${age} old)`,
-            emoji: '↩️',
+            emoji: icon('back'),
             style: ButtonStyle.Primary,
           }),
         ),
@@ -239,12 +240,12 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('templates', 'save'), label: 'Save current server', emoji: '💾', style: ButtonStyle.Success }),
-        button({ id: customId('templates', 'new'), label: 'Build a template', emoji: '✍️', disabled: !customTemplates }),
+        button({ id: customId('templates', 'save'), label: 'Save current server', emoji: icon('item'), style: ButtonStyle.Success }),
+        button({ id: customId('templates', 'new'), label: 'Build a template', emoji: icon('templates'), disabled: !customTemplates }),
         button({
           id: customId('templates', 'preview', params.selected ?? 'none'),
           label: 'Preview selected',
-          emoji: '👁️',
+          emoji: icon('preview'),
           disabled: !chosen,
         }),
       ),
@@ -252,20 +253,20 @@ export default {
         button({
           id: customId('templates', 'apply', params.selected ?? 'none'),
           label: preset ? 'Preview & apply layout' : 'Preview & apply',
-          emoji: '🏗️',
+          emoji: icon('templates'),
           style: ButtonStyle.Primary,
           disabled: !chosen,
         }),
         button({
           id: customId('templates', 'edit', selected?.id ?? 'none'),
           label: 'Edit selected',
-          emoji: '✏️',
+          emoji: icon('config'),
           disabled: !selected,
         }),
         button({
           id: customId('templates', 'delete', selected?.id ?? 'none'),
           label: 'Delete selected',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: !selected,
         }),

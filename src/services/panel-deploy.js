@@ -4,7 +4,7 @@ import { footerHas } from '../ui/embed-markers.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { normalizeStructureName } from './template-builder.js';
-import { runWithIcons } from '../ui/icons.js';
+import { icon, runWithIcons } from '../ui/icons.js';
 import { hubPayload, staffHubPayload } from '../panels/hub.js';
 import { supportPayload } from '../panels/support.js';
 import { invitePayload } from '../config/invite.js';
@@ -74,9 +74,9 @@ export function featuresPayload(ids = null) {
       }),
     ],
     components: [
-      row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: '✨', style: ButtonStyle.Success })),
+      row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: icon('hub'), style: ButtonStyle.Success })),
       row(
-        button({ id: customId('openpanel', 'timeline'), label: 'History & Timeline', emoji: '📜', style: ButtonStyle.Primary }),
+        button({ id: customId('openpanel', 'timeline'), label: 'History & Timeline', emoji: icon('timeline'), style: ButtonStyle.Primary }),
       ),
     ],
   };
@@ -112,7 +112,7 @@ export function wikiPayload() {
         footer: 'AstroBot panel · astro wiki · v9',
       }),
     ],
-    components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: '✨', style: ButtonStyle.Success }))],
+    components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', emoji: icon('hub'), style: ButtonStyle.Success }))],
   };
 }
 
@@ -227,7 +227,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           button({
             id: customId('openpanel-admin', 'admin-hub'),
             label: 'Open Admin Panel',
-            emoji: '🛡️',
+            emoji: icon('admin'),
             style: ButtonStyle.Success,
           }),
         ),
@@ -252,7 +252,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           button({
             id: customId('openpanel-admin', 'owner-hub'),
             label: 'Open Owner Panel',
-            emoji: '👑',
+            emoji: icon('crown'),
             style: ButtonStyle.Success,
           }),
         ),
@@ -277,7 +277,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           button({
             id: customId('openpanel-astro', 'astro-dev'),
             label: 'Open Astro Staff & Dev Panel',
-            emoji: '🛠️',
+            emoji: icon('dev'),
             style: ButtonStyle.Success,
           }),
         ),
@@ -296,7 +296,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           footer: 'AstroBot panel · qr broadcast · v2',
         }),
       ],
-      components: [row(button({ id: customId('qrbroadcast', 'open'), label: 'Open QR Broadcasts', emoji: '📺', style: ButtonStyle.Success }))],
+      components: [row(button({ id: customId('qrbroadcast', 'open'), label: 'Open QR Broadcasts', emoji: icon('qr'), style: ButtonStyle.Success }))],
     }),
   },
   zonehud: {
@@ -313,7 +313,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
         }),
       ],
       components: [
-        row(button({ id: customId('zonehud', 'open'), label: 'Open Custom Zone HUDs', emoji: '🎨', style: ButtonStyle.Success })),
+        row(button({ id: customId('zonehud', 'open'), label: 'Open Custom Zone HUDs', emoji: icon('palette'), style: ButtonStyle.Success })),
       ],
     }),
   },
@@ -344,7 +344,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           footer: 'AstroBot panel · shop',
         }),
       ],
-      components: [row(button({ id: customId('shop', 'open'), label: 'Open shop', emoji: '🛒', style: ButtonStyle.Success }))],
+      components: [row(button({ id: customId('shop', 'open'), label: 'Open shop', emoji: icon('shop'), style: ButtonStyle.Success }))],
     }),
   },
   lfg: {
@@ -358,7 +358,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
           footer: 'AstroBot panel · lfg',
         }),
       ],
-      components: [row(button({ id: customId('lfg', 'browse'), label: 'Browse listings', emoji: '🔎', style: ButtonStyle.Success }))],
+      components: [row(button({ id: customId('lfg', 'browse'), label: 'Browse listings', emoji: icon('search'), style: ButtonStyle.Success }))],
     }),
   },
   games: {

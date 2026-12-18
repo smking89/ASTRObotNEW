@@ -13,6 +13,7 @@ import { beginLinkChallenge, CHALLENGE_TTL_MS } from '../services/link-challenge
 import { beginSteamChallenge, fetchSteamProfile, STEAM_CHALLENGE_TTL_MS } from '../services/steam-link-service.js';
 import { button, customId, row } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 /**
  * /link proves the gamertag with an in-game quick chat.
  *
@@ -111,7 +112,7 @@ export default {
             button({
               id: customId('link', 'steamverify', token),
               label: 'Verify Steam',
-              emoji: '✅',
+              emoji: icon('check'),
               style: ButtonStyle.Success,
             }),
           ),

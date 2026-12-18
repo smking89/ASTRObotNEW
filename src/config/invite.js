@@ -2,6 +2,7 @@ import { COLORS } from './constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { linkButton, row } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 /** Bot invite card. The URL needs no login state, so it is safe to cache. */
 export function botInviteUrl(clientId = process.env.DISCORD_CLIENT_ID || process.env.CLIENT_ID) {
   if (!clientId) return null;
@@ -28,6 +29,6 @@ export function invitePayload() {
     footer: 'AstroBot invite',
   });
 
-  const components = url ? [row(linkButton({ label: 'Add to server', url, emoji: '➕' }))] : [];
+  const components = url ? [row(linkButton({ label: 'Add to server', url, emoji: icon('plus') }))] : [];
   return { embeds: [embed], components };
 }

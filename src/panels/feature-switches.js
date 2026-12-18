@@ -6,6 +6,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 /** The same boolean switches the config editor uses, so the two cannot drift. */
 const SWITCHES = CONFIG_SECTIONS.features.fields.filter((field) => field.type === 'boolean');
 
@@ -50,9 +51,9 @@ export default {
           }),
         ),
         row(
-          button({ id: customId('nav', 'back', backPanel), label: 'Back', emoji: '↩️' }),
-          button({ id: customId('feature-switches', 'refresh', backPanel), label: 'Refresh', emoji: '🔄' }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: customId('nav', 'back', backPanel), label: 'Back', emoji: icon('back') }),
+          button({ id: customId('feature-switches', 'refresh', backPanel), label: 'Refresh', emoji: icon('refresh') }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       ],
     };

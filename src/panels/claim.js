@@ -211,12 +211,12 @@ export default {
         button({
           id: customId('claim', 'daily'),
           label: canClaimDaily ? `Claim day ${nextDay}` : blocked ? 'Locked' : 'Claimed today',
-          emoji: '🎁',
+          emoji: icon('rewards'),
           style: ButtonStyle.Success,
           disabled: !canClaimDaily,
         }),
-        button({ id: customId('claim', 'pass'), label: 'Battle pass', emoji: '🎖️' }),
-        button({ id: customId('claim', 'crate'), label: crate ? 'Open crate' : 'No crate', emoji: '🔑', disabled: !crate }),
+        button({ id: customId('claim', 'pass'), label: 'Battle pass', emoji: icon('pass') }),
+        button({ id: customId('claim', 'crate'), label: crate ? 'Open crate' : 'No crate', emoji: icon('lock'), disabled: !crate }),
       ),
     ];
 

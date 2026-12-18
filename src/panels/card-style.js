@@ -8,6 +8,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { assertOwnerAdmin } from '../core/permissions.js';
 
+import { icon } from '../ui/icons.js';
 const BACK_LABELS = Object.freeze({
   classic: 'Classic Red',
   astro: 'Astro Blue',
@@ -59,7 +60,7 @@ export default {
         ),
       ),
       row(
-        button({ id: customId('card', 'custom'), label: 'Upload custom art', emoji: '☁️' }),
+        button({ id: customId('card', 'custom'), label: 'Upload custom art', emoji: icon('image') }),
         button({ id: customId('card', 'reset'), label: 'Reset', style: ButtonStyle.Danger }),
       ),
       navRow({ backPanel: 'card-style' }),

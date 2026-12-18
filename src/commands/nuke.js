@@ -6,6 +6,7 @@ import { ValidationError } from '../core/errors.js';
 import { listSnapshots, loadSnapshot, restoreStructure } from '../services/guild-snapshot.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 function snapshotLabel(id) {
   const match = /^AB-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(String(id ?? ''));
   return match
@@ -101,7 +102,7 @@ export default {
           button({
             id: customId('nuke', 'confirm'),
             label: 'NUKE SERVER',
-            emoji: '☢️',
+            emoji: icon('game_scratch_radiation'),
             style: ButtonStyle.Danger,
           }),
         ),

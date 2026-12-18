@@ -410,6 +410,86 @@ export const ICON_ART = Object.freeze({
     fallback: '🌗',
     body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M14.5 9.5c-.5-.8-4.5-1-4.5 1 0 2.2 4.5 1.2 4.5 3.4 0 1.8-3.5 1.6-4.5.8"/>',
   },
+  admin: {
+    fallback: '🧑‍💼',
+    body: '<path d="M12 3l7 3v5c0 4.4-2.9 8.3-7 9.7C8.9 19.3 6 15.4 6 11V6z"/><path d="M9.2 11.5l1.9 1.9 3.7-4"/>',
+  },
+  header: {
+    fallback: '🔠',
+    body: '<rect x="3.5" y="4.5" width="17" height="6" rx="1.5"/><path d="M7 7.5h5M3.5 14h17M3.5 18h11"/>',
+  },
+  body: {
+    fallback: '🗒️',
+    body: '<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  },
+  badge: {
+    fallback: '🏷️',
+    body: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
+  },
+  preview: {
+    fallback: '👁️',
+    body: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  },
+  edit: {
+    fallback: '📝',
+    body: '<path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  },
+  trash: {
+    fallback: '🗑️',
+    body: '<path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+  },
+  plus: {
+    fallback: '➕',
+    body: '<path d="M12 5v14M5 12h14"/>',
+  },
+  palette: {
+    fallback: '🎨',
+    body: '<path d="M12 3.5a8.5 8.5 0 100 17c1.5 0 2.2-1 1.5-2.2-.6-1.1.2-2.3 1.5-2.3h1.8c1.8 0 3.2-1.4 3.2-3.3A9.3 9.3 0 0012 3.5z"/><circle cx="7.8" cy="10" r="1"/><circle cx="10.5" cy="7.2" r="1"/><circle cx="14" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>',
+  },
+  copy: {
+    fallback: '📑',
+    body: '<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 16V6a2 2 0 012-2h9"/>',
+  },
+  battle: {
+    fallback: '⚔️',
+    body: '<path d="M5 4l14 14M19 4L5 18M16 16l3 3M5 16l-3 3M16 4h3v3M5 4H2v3"/>',
+  },
+  image: {
+    fallback: '🖼️',
+    body: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 17l5-5 3 3 3-4 5 6"/>',
+  },
+  vehicle: {
+    fallback: '🚗',
+    body: '<path d="M4 14l1.8-5.5A2 2 0 017.7 7h8.6a2 2 0 011.9 1.5L20 14v4h-3v-2H7v2H4z"/><circle cx="7.5" cy="14.5" r="1"/><circle cx="16.5" cy="14.5" r="1"/>',
+  },
+  sort: {
+    fallback: '↕️',
+    body: '<path d="M8 4v16M8 4l-3 3M8 4l3 3M16 20V4M16 20l-3-3M16 20l3-3"/>',
+  },
+  prev: {
+    fallback: '◀️',
+    body: '<path d="M14.5 5l-7 7 7 7"/>',
+  },
+  next: {
+    fallback: '⏭️',
+    body: '<path d="M9.5 5l7 7-7 7"/>',
+  },
+  stop: {
+    fallback: '⏹️',
+    body: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  },
+  pause: {
+    fallback: '⏸️',
+    body: '<rect x="6.5" y="5" width="3.5" height="14" rx="1"/><rect x="14" y="5" width="3.5" height="14" rx="1"/>',
+  },
+  up: {
+    fallback: '⬆️',
+    body: '<path d="M12 19V5M12 5l-5 5M12 5l5 5"/>',
+  },
+  down: {
+    fallback: '⬇️',
+    body: '<path d="M12 5v14M12 19l-5-5M12 19l5-5"/>',
+  },
 });
 
 /** Emoji in existing copy that our icons replace. */
@@ -464,17 +544,17 @@ export const EMOJI_TO_ICON = Object.freeze({
   '⚔': 'team',
   '🚀': 'game_crash',
   '👋': 'onboarding',
-  '🎨': 'star',
+  '🎨': 'palette',
   '❓': 'support',
   '❔': 'support',
   '📸': 'features',
   '📣': 'announcements',
-  '➕': 'hub',
+  '➕': 'plus',
   '📤': 'mail',
   '🗑': 'close',
-  '🗑️': 'close',
+  '🗑️': 'trash',
   '✍️': 'templates',
-  '👁️': 'search',
+  '👁️': 'preview',
   '🏗️': 'templates',
   '✏️': 'config',
   '🚮': 'close',
@@ -498,7 +578,7 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🚪': 'back',
   '💎': 'vip',
   '⚡': 'config',
-  '👤': 'lfg',
+  '👤': 'profile',
   '🙋': 'lfg',
   '🧑': 'lfg',
   '🏷': 'item',
@@ -508,7 +588,7 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🔀': 'refresh',
   '♻': 'refresh',
   '♾': 'refresh',
-  '📝': 'features',
+  '📝': 'edit',
   '✏': 'config',
   '✍': 'templates',
   '📌': 'bell',
@@ -649,4 +729,19 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🪓': 'game_scratch_scrap',
   '🆚': 'game_dice_duel',
   '🌗': 'game_coinflip',
+  '🧑‍💼': 'admin',
+  '🔠': 'header',
+  '🗒️': 'body',
+  '🏷️': 'badge',
+  '📑': 'copy',
+  '⚔️': 'battle',
+  '🖼️': 'image',
+  '🚗': 'vehicle',
+  '↕️': 'sort',
+  '◀️': 'prev',
+  '⏭️': 'next',
+  '⏹️': 'stop',
+  '⏸️': 'pause',
+  '⬆️': 'up',
+  '⬇️': 'down',
 });

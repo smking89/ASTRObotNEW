@@ -13,6 +13,7 @@ import {
   quickSetupState,
 } from '../services/shop-quick-setup.js';
 
+import { icon } from '../ui/icons.js';
 /** Quick setup: price profile, currency, optional role, optional Tier 3 / explosives. */
 export default {
   id: 'shop-quick-setup',
@@ -106,28 +107,28 @@ export default {
         button({
           id: customId('shopqs', 'tier3'),
           label: state.tier3 ? 'Hide Tier 3' : 'Include Tier 3',
-          emoji: '🧪',
+          emoji: icon('check'),
         }),
         button({
           id: customId('shopqs', 'explosives'),
           label: state.explosives ? 'Hide explosives' : 'Include explosives',
-          emoji: '💥',
+          emoji: icon('fire'),
         }),
         button({
           id: customId('shopqs', 'mode'),
           label: state.mode === 'auction' ? 'Use buy now' : 'Use auctions',
-          emoji: '⚖️',
+          emoji: icon('gavel'),
         }),
         button({
           id: customId('shopqs', 'clearrole'),
           label: 'No role',
-          emoji: '🚫',
+          emoji: icon('ban'),
           disabled: !state.roleId,
         }),
         button({
           id: customId('shopqs', 'create'),
           label: 'Create shop',
-          emoji: '⚡',
+          emoji: icon('config'),
           style: ButtonStyle.Success,
           disabled: itemCount === 0,
         }),

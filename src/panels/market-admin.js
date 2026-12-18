@@ -5,6 +5,7 @@ import { button, customId, navRow, row } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
 import { marketCurrency, marketDashboard } from '../services/marketplace-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Owner/staff marketplace analytics and treasury surface. */
 export default {
   id: 'market-admin',
@@ -69,9 +70,9 @@ export default {
       embeds: [embed],
       components: [
         row(
-          button({ id: customId('cfg', 'section', 'config', 'marketplace'), label: 'Marketplace settings', emoji: '⚙️' }),
-          button({ id: customId('openpanel', 'market'), label: 'Open marketplace', emoji: '🏪' }),
-          button({ id: customId('market-admin', 'refresh'), label: 'Refresh', emoji: '🔄' }),
+          button({ id: customId('cfg', 'section', 'config', 'marketplace'), label: 'Marketplace settings', emoji: icon('config') }),
+          button({ id: customId('openpanel', 'market'), label: 'Open marketplace', emoji: icon('market') }),
+          button({ id: customId('market-admin', 'refresh'), label: 'Refresh', emoji: icon('refresh') }),
         ),
         navRow({ backPanel: 'market-admin', showRefresh: false }),
       ],

@@ -11,6 +11,7 @@ import { button, customId, navRow, row } from '../ui/components.js';
 import { formatNumber, formatDuration, truncate } from '../utils/format.js';
 import { assertDevGuild } from '../core/dev-guild.js';
 
+import { icon } from '../ui/icons.js';
 /** /dev fallback panel: platform-wide overview and entry points. */
 export default {
   id: 'dev',
@@ -62,10 +63,10 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('dev', 'pending'), label: 'Pending guilds', emoji: '⏳' }),
-        button({ id: customId('dev', 'licenses'), label: 'Licenses', emoji: '🪪' }),
-        button({ id: customId('dev', 'diagnostics'), label: 'Diagnostics', emoji: '📊' }),
-        button({ id: customId('dev', 'approve'), label: 'Approve guild', emoji: '✅', style: ButtonStyle.Success }),
+        button({ id: customId('dev', 'pending'), label: 'Pending guilds', emoji: icon('clock') }),
+        button({ id: customId('dev', 'licenses'), label: 'Licenses', emoji: icon('lock') }),
+        button({ id: customId('dev', 'diagnostics'), label: 'Diagnostics', emoji: icon('stats') }),
+        button({ id: customId('dev', 'approve'), label: 'Approve guild', emoji: icon('check'), style: ButtonStyle.Success }),
       ),
       navRow({ backPanel: 'dev' }),
     ];

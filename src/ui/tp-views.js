@@ -5,7 +5,6 @@ import { COLORS } from '../config/constants.js';
 import { boothDestination, boothMessages, normaliseBoothRules } from '../services/zones/box-booths.js';
 import { colourLabel } from '../config/colour-words.js';
 import { icon } from './icons.js';
-
 const number = (value) => Math.round(Number(value) * 100) / 100;
 const onOff = (value) => (value ? 'on' : 'off');
 
@@ -97,8 +96,8 @@ export function domeView({ dome, notice = null } = {}) {
     components: dome
       ? [
           row(
-            button({ id: customId('tp', 'dome-save', dome.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
-            button({ id: customId('tp', 'dome-messages', dome.name), label: 'Messages', emoji: '💬' }),
+            button({ id: customId('tp', 'dome-save', dome.name), label: 'Gather POS here', emoji: icon('map'), style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'dome-messages', dome.name), label: 'Messages', emoji: icon('support') }),
           ),
         ]
       : [],
@@ -115,10 +114,10 @@ export function boothAdjustRows(booth) {
   return [
     // Move the way the box faces, not the way the world points.
     row(
-      button({ id: customId('tp', 'booth-nudge', booth.name, 'forward', '0.5'), label: 'Forward 0.5', emoji: '⬆️' }),
-      button({ id: customId('tp', 'booth-nudge', booth.name, 'back', '0.5'), label: 'Back 0.5', emoji: '⬇️' }),
-      button({ id: customId('tp', 'booth-nudge', booth.name, 'left', '0.5'), label: 'Left 0.5', emoji: '⬅️' }),
-      button({ id: customId('tp', 'booth-nudge', booth.name, 'right', '0.5'), label: 'Right 0.5', emoji: '➡️' }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'forward', '0.5'), label: 'Forward 0.5', emoji: icon('up') }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'back', '0.5'), label: 'Back 0.5', emoji: icon('down') }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'left', '0.5'), label: 'Left 0.5', emoji: icon('back') }),
+      button({ id: customId('tp', 'booth-nudge', booth.name, 'right', '0.5'), label: 'Right 0.5', emoji: icon('next') }),
     ),
     row(
       button({ id: id('x', '-0.1'), label: 'X -0.1' }),
@@ -136,7 +135,7 @@ export function boothAdjustRows(booth) {
       button({ id: customId('tp', 'booth-snap', booth.name), label: 'Snap to 3 m grid' }),
       button({ id: customId('tp', 'booth-snap', booth.name, 'force'), label: 'Snap anyway' }),
       button({ id: customId('tp', 'booth-grid', booth.name), label: 'Use this booth as grid' }),
-      button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: '🎯' }),
+      button({ id: customId('tp', 'booth-go', booth.name), label: 'Teleport me there', emoji: icon('bounty') }),
     ),
   ];
 }
@@ -169,18 +168,18 @@ export function boothRulesView({ booth, notice = null } = {}) {
     ],
     components: [
       row(
-        button({ id: pick('pvp'), label: `PvP: ${onOff(rules.pvp)}`, emoji: '⚔️', style: toggle(rules.pvp) }),
-        button({ id: pick('building'), label: `Building: ${onOff(rules.building)}`, emoji: '🧱', style: toggle(rules.building) }),
+        button({ id: pick('pvp'), label: `PvP: ${onOff(rules.pvp)}`, emoji: icon('battle'), style: toggle(rules.pvp) }),
+        button({ id: pick('building'), label: `Building: ${onOff(rules.building)}`, emoji: icon('templates'), style: toggle(rules.building) }),
       ),
       row(
-        button({ id: pick('buildingDamage'), label: `Building damage: ${onOff(rules.buildingDamage)}`, emoji: '💥', style: toggle(rules.buildingDamage) }),
-        button({ id: pick('npc'), label: `NPC damage: ${onOff(rules.npc)}`, emoji: '🧟', style: toggle(rules.npc) }),
+        button({ id: pick('buildingDamage'), label: `Building damage: ${onOff(rules.buildingDamage)}`, emoji: icon('fire'), style: toggle(rules.buildingDamage) }),
+        button({ id: pick('npc'), label: `NPC damage: ${onOff(rules.npc)}`, emoji: icon('game_mines'), style: toggle(rules.npc) }),
       ),
       row(
         button({
           id: pick('radiation'),
           label: `Radiation: ${rules.radiation ? 'on' : 'off'}`,
-          emoji: '☢️',
+          emoji: icon('game_scratch_radiation'),
           style: toggle(rules.radiation > 0),
         }),
       ),
@@ -198,7 +197,7 @@ export function boothRulesView({ booth, notice = null } = {}) {
           })),
         }),
       ),
-      row(button({ id: pick('back'), label: 'Back', emoji: '↩️' })),
+      row(button({ id: pick('back'), label: 'Back', emoji: icon('back') })),
     ],
   };
 }
@@ -249,11 +248,11 @@ export function boothView({ booth, notice = null } = {}) {
     components: booth
       ? [
           row(
-            button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS here', emoji: '📍', style: ButtonStyle.Primary }),
-            button({ id: customId('tp', 'booth-back', booth.name), label: 'Return box here', emoji: '🔁', style: ButtonStyle.Primary }),
-            button({ id: customId('tp', 'booth-move', booth.name), label: 'Center box on me', emoji: '📦' }),
-            button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: '💬' }),
-            button({ id: customId('tp', 'booth-rules', booth.name, 'open'), label: 'Rules', emoji: '⚙️' }),
+            button({ id: customId('tp', 'booth-save', booth.name), label: 'Gather POS here', emoji: icon('map'), style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'booth-back', booth.name), label: 'Return box here', emoji: icon('refresh'), style: ButtonStyle.Primary }),
+            button({ id: customId('tp', 'booth-move', booth.name), label: 'Center box on me', emoji: icon('item') }),
+            button({ id: customId('tp', 'booth-messages', booth.name), label: 'Messages', emoji: icon('support') }),
+            button({ id: customId('tp', 'booth-rules', booth.name, 'open'), label: 'Rules', emoji: icon('config') }),
           ),
           ...boothAdjustRows(booth),
         ]

@@ -7,6 +7,7 @@ import { formatCoins, formatNumber, relativeTimestamp, truncate } from '../utils
 import { economyScopeKey } from '../services/economy-service.js';
 import { activeMintedVote, mintedVoteTally } from '../services/minted-vote-service.js';
 
+import { icon } from '../ui/icons.js';
 /** /shop-mint: supply, burn and wallet caps. */
 export default {
   id: 'shop-mint',
@@ -45,14 +46,14 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('mint', 'mint'), label: 'Mint', emoji: '🪙', style: ButtonStyle.Success, disabled: minted }),
-        button({ id: customId('mint', 'burn'), label: 'Burn', emoji: '🔥', style: ButtonStyle.Danger }),
-        button({ id: customId('mint', 'setcap'), label: 'Set cap', emoji: '📏' }),
-        button({ id: customId('mint', 'history'), label: 'Recent flow', emoji: '📜' }),
+        button({ id: customId('mint', 'mint'), label: 'Mint', emoji: icon('money'), style: ButtonStyle.Success, disabled: minted }),
+        button({ id: customId('mint', 'burn'), label: 'Burn', emoji: icon('fire'), style: ButtonStyle.Danger }),
+        button({ id: customId('mint', 'setcap'), label: 'Set cap', emoji: icon('stats') }),
+        button({ id: customId('mint', 'history'), label: 'Recent flow', emoji: icon('wiki') }),
         button({
           id: customId('mint', 'startvote'),
           label: vote ? 'Vote open' : 'Removal vote',
-          emoji: '🗳️',
+          emoji: icon('poll'),
           disabled: !minted || Boolean(vote),
         }),
       ),

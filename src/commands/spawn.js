@@ -16,6 +16,7 @@ import {
 } from '../services/node-spawner-service.js';
 import { nodeTypeSelect } from '../components/nodezone.js';
 
+import { icon } from '../ui/icons.js';
 export default {
   data: new SlashCommandBuilder()
     .setName('spawn')
@@ -248,9 +249,9 @@ export default {
     // to take the entity back out of the world.
     const controls = [];
     if (spawned > 0 && ids.length > 0) {
-      controls.push(row(button({ id: customId('spawn', 'undo', ...ids), label: 'Remove this spawn', emoji: '🗑️', style: ButtonStyle.Danger })));
+      controls.push(row(button({ id: customId('spawn', 'undo', ...ids), label: 'Remove this spawn', emoji: icon('trash'), style: ButtonStyle.Danger })));
     } else if (spawned === 0) {
-      controls.push(row(button({ id: customId('spawn', 'dismiss'), label: 'Dismiss', emoji: '✖️', style: ButtonStyle.Secondary })));
+      controls.push(row(button({ id: customId('spawn', 'dismiss'), label: 'Dismiss', emoji: icon('close'), style: ButtonStyle.Secondary })));
     }
 
     await ctx.reply({

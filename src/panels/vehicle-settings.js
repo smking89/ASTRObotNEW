@@ -158,7 +158,7 @@ export default {
           button({
             id: customId('vehicle-settings', 'rolesclear', selected.id),
             label: 'Clear Custom Roles',
-            emoji: '🧹',
+            emoji: icon('refresh'),
           }),
           button({
             id: customId('vehicle-settings', 'reset', selected.id),

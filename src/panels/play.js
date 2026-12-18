@@ -103,14 +103,14 @@ export default {
       }
       controls.push(
         row(
-          button({ id: customId('play', 'mode', 'multiplayer'), label: '1v1', emoji: '⚔️' }),
-          jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: '💎' }) : null,
-          isAdmin ? button({ id: customId('setup', 'open'), label: 'Configure', emoji: '⚙️' }) : null,
+          button({ id: customId('play', 'mode', 'multiplayer'), label: '1v1', emoji: icon('battle') }),
+          jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('vip') }) : null,
+          isAdmin ? button({ id: customId('setup', 'open'), label: 'Configure', emoji: icon('config') }) : null,
           isAdmin
-            ? button({ id: customId('setup', 'quick'), label: 'Quick Setup', emoji: '⚡', style: ButtonStyle.Primary })
+            ? button({ id: customId('setup', 'quick'), label: 'Quick Setup', emoji: icon('config'), style: ButtonStyle.Primary })
             : null,
           isAdmin
-            ? button({ id: customId('setup', 'reset'), label: 'Reset', emoji: '🔄', style: ButtonStyle.Danger })
+            ? button({ id: customId('setup', 'reset'), label: 'Reset', emoji: icon('refresh'), style: ButtonStyle.Danger })
             : null,
         ),
       );

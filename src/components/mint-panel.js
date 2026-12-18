@@ -10,6 +10,7 @@ import { formatCoins, formatNumber } from '../utils/format.js';
 import { ValidationError } from '../core/errors.js';
 import { activeMintedVote, MINTED_REMOVAL_THRESHOLD, startMintedVote } from '../services/minted-vote-service.js';
 
+import { icon } from '../ui/icons.js';
 /** /shop-mint panel buttons. */
 export default {
   id: 'mint',
@@ -113,13 +114,13 @@ export default {
                     button({
                       id: customId('cvote', 'yes'),
                       label: 'Vote Yes (remove)',
-                      emoji: '✅',
+                      emoji: icon('check'),
                       style: 4,
                     }),
                     button({
                       id: customId('cvote', 'no'),
                       label: 'Vote No (keep)',
-                      emoji: '❌',
+                      emoji: icon('close'),
                       style: 2,
                     }),
                   ),

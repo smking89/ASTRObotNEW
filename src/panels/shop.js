@@ -10,6 +10,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /shop panel. Products are managed in /shop-panel and stored in settings.shop. */
 export default {
   id: 'shop',
@@ -234,7 +235,7 @@ export default {
         button({
           id: customId('shop', 'search'),
           label: searchQuery ? 'Search again' : 'Search catalog',
-          emoji: '🔎',
+          emoji: icon('search'),
         }),
         button({
           id: customId('shop', selected?.mode === 'auction' ? 'bid' : 'buy', params.selected ?? 'none'),
@@ -243,7 +244,7 @@ export default {
               ? `Bid on ${selected.name}`
               : `Buy ${products.find((entry) => String(entry.id) === params.selected)?.name ?? 'selected'}`
             : 'Select a product first',
-          emoji: selected?.mode === 'auction' ? '🔨' : '🛒',
+          emoji: icon(selected?.mode === 'auction' ? 'mod' : 'shop'),
           style: ButtonStyle.Success,
           disabled: !settings.shop.enabled || !params.selected || selectedSoldOut || !hasRequiredRole,
         }),

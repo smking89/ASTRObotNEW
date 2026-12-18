@@ -10,6 +10,7 @@ import { supportPayload } from '../panels/support.js';
 import { SUPPORT, SUPPORT_PERMISSIONS, permissionList } from '../config/support.js';
 import { normalizeStructureName } from './template-builder.js';
 
+import { icon } from '../ui/icons.js';
 /** Names and markers used by the AstroBot ticket layout, from the shared rules. */
 export const TICKET_LAYOUT = Object.freeze({
   supportCategory: SUPPORT.category,
@@ -379,7 +380,7 @@ function ticketPayload({ ticket, meta, answers }) {
       }),
     ],
     components: [
-      row(button({ id: customId('ticket', 'close', ticket.id), label: 'Close ticket', emoji: '🔒', style: ButtonStyle.Danger })),
+      row(button({ id: customId('ticket', 'close', ticket.id), label: 'Close ticket', emoji: icon('lock'), style: ButtonStyle.Danger })),
     ],
   };
 }

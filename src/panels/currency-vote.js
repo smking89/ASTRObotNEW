@@ -12,6 +12,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { relativeTimestamp } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** Server vote panel for removing minted currency (>= 60% yes). */
 export default {
   id: 'currency-vote',
@@ -58,13 +59,13 @@ export default {
           button({
             id: customId('cvote', 'yes'),
             label: 'Vote Yes (remove)',
-            emoji: '✅',
+            emoji: icon('check'),
             style: ButtonStyle.Danger,
           }),
           button({
             id: customId('cvote', 'no'),
             label: 'Vote No (keep)',
-            emoji: '❌',
+            emoji: icon('close'),
             style: ButtonStyle.Secondary,
           }),
         ),

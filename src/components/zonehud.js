@@ -27,6 +27,7 @@ import {
   zoneHudServerToken,
 } from '../services/zone-hud-service.js';
 
+import { icon } from '../ui/icons.js';
 const onOff = (value) => [
   { label: 'On', value: '1' },
   { label: 'Off', value: '0' },
@@ -358,13 +359,13 @@ export default {
               button({
                 id: zid('deleteconfirm', template.id),
                 label: 'Confirm delete',
-                emoji: '🗑️',
+                emoji: icon('trash'),
                 style: 4,
               }),
               button({
                 id: zid('open', template.id),
                 label: 'Cancel',
-                emoji: '↩️',
+                emoji: icon('back'),
               }),
             ),
           ],
@@ -603,7 +604,7 @@ export default {
               button({
                 id: idsFor(ctx, serverId)('assignview', template.id),
                 label: 'Choose zone & apply',
-                emoji: '🗺️',
+                emoji: icon('map'),
                 style: 3,
               }),
             ),
@@ -659,13 +660,13 @@ export default {
                 button({
                   id: zid('confirmapply', template.id, encoded),
                   label: 'Confirm overwrite',
-                  emoji: '✅',
+                  emoji: icon('check'),
                   style: 4,
                 }),
                 button({
                   id: zid('assignview', template.id),
                   label: 'Cancel',
-                  emoji: '↩️',
+                  emoji: icon('back'),
                 }),
               ),
             ],

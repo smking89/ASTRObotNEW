@@ -5,6 +5,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** Admin surface for posting a persistent button/select role menu. */
 export default {
   id: 'reaction-roles',
@@ -37,11 +38,11 @@ export default {
           button({
             id: customId('reaction-roles', 'post'),
             label: 'Post role menu',
-            emoji: '📌',
+            emoji: icon('bell'),
             style: ButtonStyle.Success,
             disabled: !config.enabled || entries.length === 0,
           }),
-          button({ id: customId('cfg', 'section', 'config', 'onboarding-roles'), label: 'Configure', emoji: '⚙️' }),
+          button({ id: customId('cfg', 'section', 'config', 'onboarding-roles'), label: 'Configure', emoji: icon('config') }),
         ),
         navRow({ backPanel: 'reaction-roles' }),
       ],

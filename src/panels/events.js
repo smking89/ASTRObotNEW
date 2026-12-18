@@ -19,6 +19,7 @@ import {
 import { activeTheBoothRound } from '../services/the-booth-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect, userSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 function isAdmin(ctx) {
   return Boolean(ctx.grants?.has?.('admin') || ctx.grants?.has?.('restricted'));
 }
@@ -180,14 +181,14 @@ export default {
       button({
         id: customId('events', 'join', selected),
         label: def.booth ? 'Join' : participant || signedUp ? 'Joined' : 'Join',
-        emoji: '✅',
+        emoji: icon('check'),
         style: ButtonStyle.Success,
         disabled: (!def.booth && !config.enabled) || participant || signedUp,
       }),
       button({
         id: customId('events', 'leave', selected),
         label: 'Leave',
-        emoji: '↩️',
+        emoji: icon('back'),
         disabled: !participant && !signedUp,
       }),
     ];
@@ -197,14 +198,14 @@ export default {
         button({
           id: customId('events', 'finish', 'bridge_building'),
           label: 'I Finished',
-          emoji: '🏁',
+          emoji: icon('check'),
           style: ButtonStyle.Primary,
         }),
       );
     }
 
     playerButtons.push(
-      button({ id: customId('events', 'refresh', selected), label: 'Refresh', emoji: '🔄' }),
+      button({ id: customId('events', 'refresh', selected), label: 'Refresh', emoji: icon('refresh') }),
     );
     controls.push(row(...playerButtons));
 
@@ -213,7 +214,7 @@ export default {
         button({
           id: customId('events', 'config', selected),
           label: def.booth ? 'Booth settings' : 'Configure',
-          emoji: '⚙️',
+          emoji: icon('config'),
         }),
       ];
 
@@ -223,7 +224,7 @@ export default {
           button({
             id: customId('events', 'stop', selected),
             label: def.booth ? 'Stop Booth' : 'End event',
-            emoji: '⏹️',
+            emoji: icon('stop'),
             style: ButtonStyle.Danger,
           }),
         );
@@ -232,7 +233,7 @@ export default {
           button({
             id: customId('events', 'start', selected),
             label: def.booth ? 'Start Booth' : 'Start event',
-            emoji: '▶️',
+            emoji: icon('play'),
             style: ButtonStyle.Success,
             disabled: Boolean(startProblem),
           }),
@@ -244,7 +245,7 @@ export default {
           button({
             id: customId('events', 'winner', selected),
             label: 'Declare winner',
-            emoji: '🏆',
+            emoji: icon('trophy'),
             style: ButtonStyle.Primary,
           }),
         );

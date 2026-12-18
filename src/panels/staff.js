@@ -7,6 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /staff fallback panel. */
 export default {
   id: 'staff',
@@ -42,9 +43,9 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('staff', 'apply'), label: 'Apply', emoji: '📝', style: ButtonStyle.Success, disabled: !settings.staff.applicationsOpen }),
-        button({ id: customId('staff', 'publish'), label: 'Publish apply panel', emoji: '📌' }),
-        button({ id: customId('staff', 'recruit'), label: 'Recruit to hub', emoji: '📡' }),
+        button({ id: customId('staff', 'apply'), label: 'Apply', emoji: icon('edit'), style: ButtonStyle.Success, disabled: !settings.staff.applicationsOpen }),
+        button({ id: customId('staff', 'publish'), label: 'Publish apply panel', emoji: icon('bell') }),
+        button({ id: customId('staff', 'recruit'), label: 'Recruit to hub', emoji: icon('status') }),
       ),
       navRow({ backPanel: 'staff-hub', refreshArgs: ['staff'] }),
     ];

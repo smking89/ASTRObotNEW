@@ -12,6 +12,7 @@ import {
   historyTimeframe,
 } from '../services/history-service.js';
 
+import { icon } from '../ui/icons.js';
 const VIEW_LABEL = {
   masthead: '🏛️ Personal trophy case',
   server: '📜 Server timeline',
@@ -44,14 +45,14 @@ function controlRows({ view, target, params }) {
     button({
       id: customId('history', view, target, 'page', params.days, params.filter, params.page - 1),
       label: 'Previous',
-      emoji: '◀️',
+      emoji: icon('prev'),
       style: ButtonStyle.Secondary,
       disabled: params.page <= 1,
     }),
     button({
       id: customId('history', view, target, 'page', params.days, params.filter, params.page + 1),
       label: 'Next',
-      emoji: '▶️',
+      emoji: icon('next'),
       style: ButtonStyle.Secondary,
       disabled: params.page >= params.pages,
     }),

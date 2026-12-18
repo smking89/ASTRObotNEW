@@ -6,6 +6,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { formatCoins, truncate } from '../utils/format.js';
 import { listAuctionHistory, listOpenAuctions, minimumBid } from '../services/shop-auction-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Staff view of the auction shop: live bids, history, and product mode marks. */
 export default {
   id: 'auction-admin',
@@ -128,11 +129,11 @@ export default {
         button({
           id: customId('auctionadm', 'cancel', selected?.id ?? 'none'),
           label: 'Cancel selected auction',
-          emoji: '✖️',
+          emoji: icon('close'),
           style: ButtonStyle.Danger,
           disabled: !selected,
         }),
-        button({ id: customId('nav', 'refresh', 'auction-admin'), label: 'Refresh', emoji: '🔄' }),
+        button({ id: customId('nav', 'refresh', 'auction-admin'), label: 'Refresh', emoji: icon('refresh') }),
       ),
       navRow({ backPanel: 'shop-admin', refreshArgs: ['auction-admin'] }),
     );

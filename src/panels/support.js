@@ -6,6 +6,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { SUPPORT } from '../config/support.js';
 
+import { icon } from '../ui/icons.js';
 /** Bot-owner intakes shown in the private bot-owner channel. */
 const OWNER_CATEGORIES = [
   { category: 'bug', label: 'Bug Report', emoji: '⚠️' },
@@ -62,7 +63,7 @@ export function supportPayload({ audience = 'player', atLimit = false } = {}) {
         button({
           id: customId('ticket', 'open', 'general'),
           label: 'OPEN TICKET',
-          emoji: '🎫',
+          emoji: icon('ticket'),
           style: ButtonStyle.Success,
           disabled: atLimit,
         }),

@@ -8,6 +8,7 @@ import { formatCoins, truncate } from '../utils/format.js';
 import { serverKitNames } from '../services/kit-service.js';
 import { assertOwnerAdmin } from '../core/permissions.js';
 
+import { icon } from '../ui/icons.js';
 const findKit = (kits, name) =>
   kits.find((kit) => String(kit.name).toLowerCase() === String(name ?? '').toLowerCase()) ?? null;
 
@@ -80,8 +81,8 @@ export default {
           ),
         );
       }
-      controls.push(row(button({ id: customId('kit', 'add'), label: 'Refresh list', emoji: '🔄' })));
-      controls.push(row(button({ id: customId('kit', 'list'), label: 'Back to kits', emoji: '↩️' })));
+      controls.push(row(button({ id: customId('kit', 'add'), label: 'Refresh list', emoji: icon('refresh') })));
+      controls.push(row(button({ id: customId('kit', 'list'), label: 'Back to kits', emoji: icon('back') })));
       return { embeds: [embed], components: controls };
     }
 
@@ -147,7 +148,7 @@ export default {
               button({
                 id: customId('kit', 'confirmremove', selected.name),
                 label: 'Yes, remove',
-                emoji: '🗑️',
+                emoji: icon('trash'),
                 style: ButtonStyle.Danger,
               }),
               button({ id: customId('kit', 'manage', selected.name), label: 'Cancel' }),
@@ -155,16 +156,16 @@ export default {
           ]
         : [
             row(
-              button({ id: customId('kit', 'price', selected.name), label: 'Set price', emoji: '💰' }),
-              button({ id: customId('kit', 'bind', selected.name), label: 'Trigger phrase', emoji: '⌨️' }),
-              button({ id: customId('kit', 'limits', selected.name), label: 'Cooldown & messages', emoji: '⏱️' }),
+              button({ id: customId('kit', 'price', selected.name), label: 'Set price', emoji: icon('wallet') }),
+              button({ id: customId('kit', 'bind', selected.name), label: 'Trigger phrase', emoji: icon('edit') }),
+              button({ id: customId('kit', 'limits', selected.name), label: 'Cooldown & messages', emoji: icon('streak') }),
               button({
                 id: customId('kit', 'remove', selected.name),
                 label: 'Remove kit',
-                emoji: '🗑️',
+                emoji: icon('trash'),
                 style: ButtonStyle.Danger,
               }),
-              button({ id: customId('kit', 'list'), label: 'All kits', emoji: '↩️' }),
+              button({ id: customId('kit', 'list'), label: 'All kits', emoji: icon('back') }),
             ),
             row(
               stringSelect({
@@ -182,11 +183,11 @@ export default {
               }),
             ),
             row(
-              button({ id: customId('kit', 'rename', selected.name), label: 'Rename kit', emoji: '✏️' }),
+              button({ id: customId('kit', 'rename', selected.name), label: 'Rename kit', emoji: icon('config') }),
               button({
                 id: customId('kit', 'roleclear', selected.name),
                 label: 'Clear role',
-                emoji: '✖️',
+                emoji: icon('close'),
                 disabled: !selected.roleId,
               }),
             ),
@@ -224,10 +225,10 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('kit', 'add'), label: 'Register kit', emoji: '➕', style: ButtonStyle.Success }),
-        button({ id: customId('kit', 'sync'), label: 'Sync from game', emoji: '🔄', style: ButtonStyle.Primary }),
-        button({ id: customId('ppanel', 'open'), label: 'Player view', emoji: '👤' }),
-        button({ id: customId('kbuilder', 'open'), label: 'Visual Kit Builder', emoji: '🎨', style: ButtonStyle.Primary }),
+        button({ id: customId('kit', 'add'), label: 'Register kit', emoji: icon('plus'), style: ButtonStyle.Success }),
+        button({ id: customId('kit', 'sync'), label: 'Sync from game', emoji: icon('refresh'), style: ButtonStyle.Primary }),
+        button({ id: customId('ppanel', 'open'), label: 'Player view', emoji: icon('profile') }),
+        button({ id: customId('kbuilder', 'open'), label: 'Visual Kit Builder', emoji: icon('palette'), style: ButtonStyle.Primary }),
       ),
     ];
 

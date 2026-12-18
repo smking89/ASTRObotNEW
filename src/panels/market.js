@@ -15,6 +15,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { formatCoins, relativeTimestamp, truncate } from '../utils/format.js';
 import { normalizeTheme, renderKitCard } from '../services/kit-card-renderer.js';
 
+import { icon } from '../ui/icons.js';
 const MODE_LABEL = { buy_now: 'Buy now', bid: 'Auction', sale: 'On sale' };
 
 const encodeAsset = (value) => Buffer.from(String(value)).toString('base64url');
@@ -176,36 +177,36 @@ export default {
         button({
           id: customId('market', 'sell', selectedAsset ? encodeAsset(selectedAsset.key) : 'none'),
           label: selectedAsset ? 'Sell selected' : 'Select an asset first',
-          emoji: '🏷️',
+          emoji: icon('badge'),
           style: ButtonStyle.Success,
           disabled: !selectedAsset || !settings.marketplace.enabled,
         }),
         button({
           id: customId('market', 'buy', selectedListing?.id ?? 'none'),
           label: 'Buy now',
-          emoji: '🛒',
+          emoji: icon('shop'),
           style: ButtonStyle.Primary,
           disabled: !selectedListing || ownSelected || selectedListing.mode === 'bid' || !settings.marketplace.enabled,
         }),
         button({
           id: customId('market', 'bid', selectedListing?.id ?? 'none'),
           label: 'Place bid',
-          emoji: '🔨',
+          emoji: icon('mod'),
           disabled: !selectedListing || ownSelected || selectedListing.mode !== 'bid' || !settings.marketplace.enabled,
         }),
         button({
           id: customId('market', 'cancel', selectedListing?.id ?? 'none'),
           label: 'Cancel listing',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: !selectedListing || !ownSelected || !settings.marketplace.enabled,
         }),
       ),
       row(
-        button({ id: customId('market', params.mine ? 'all' : 'mine'), label: params.mine ? 'Browse all' : 'My listings', emoji: '📋' }),
-        button({ id: customId('market', 'refresh'), label: 'Refresh', emoji: '🔄' }),
+        button({ id: customId('market', params.mine ? 'all' : 'mine'), label: params.mine ? 'Browse all' : 'My listings', emoji: icon('features') }),
+        button({ id: customId('market', 'refresh'), label: 'Refresh', emoji: icon('refresh') }),
         isAdmin
-          ? button({ id: customId('market', 'admin'), label: 'Market analytics', emoji: '📊' })
+          ? button({ id: customId('market', 'admin'), label: 'Market analytics', emoji: icon('stats') })
           : null,
       ),
       navRow({ backPanel: 'market' }),

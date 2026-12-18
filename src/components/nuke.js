@@ -7,6 +7,7 @@ import { ValidationError } from '../core/errors.js';
 import { button, customId, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 function assertOwner(ctx) {
   if (String(ctx.guild?.ownerId) !== String(ctx.userId)) {
     throw new ValidationError('Only the server owner can nuke this server.');
@@ -93,7 +94,7 @@ export default {
             description: lines.join('\n'),
           }),
         ],
-        components: [row(button({ id: customId('nuke', 'restore', backupId), label: 'Restore this backup', emoji: '↩️' }))],
+        components: [row(button({ id: customId('nuke', 'restore', backupId), label: 'Restore this backup', emoji: icon('back') }))],
       })
       .catch(() => null);
   },

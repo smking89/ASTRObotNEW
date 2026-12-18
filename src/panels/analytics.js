@@ -8,6 +8,7 @@ import { collectAnalytics, insightsFor, TIMEFRAMES, timeframeInfo, viewInfo, VIE
 import { renderAnalyticsCard } from '../services/analytics-image.js';
 import { verifiedActivitySummary } from '../services/ucord-read-model.js';
 
+import { icon } from '../ui/icons.js';
 const format = (value) => Number(value || 0).toLocaleString('en-US');
 const pct = (value) => `${Math.max(0, Math.round(Number(value) || 0))}%`;
 const move = (trend = 0) => (trend > 0 ? ` ▲ ${trend}%` : trend < 0 ? ` ▼ ${Math.abs(trend)}%` : ' · no change');
@@ -200,7 +201,7 @@ function controls({ view, timeframe }) {
       button({
         id: customId('analytics', 'csv', view, timeframe),
         label: 'Export CSV',
-        emoji: '📥',
+        emoji: icon('mail'),
         style: ButtonStyle.Success,
       }),
     ),

@@ -28,7 +28,7 @@ export default {
       ],
       extraRows: [
         row(
-          button({ id: customId('ownertools', 'db-backup'), label: 'Backup database', emoji: '💾', style: 2 }),
+          button({ id: customId('ownertools', 'db-backup'), label: 'Backup database', emoji: icon('item'), style: 2 }),
         ),
       ],
     });

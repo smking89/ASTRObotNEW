@@ -8,6 +8,7 @@ import { formatCoins, inlineCode, truncate } from '../utils/format.js';
 import { applyRestock, groupByCategory, stockLabel } from '../services/shop-stock.js';
 import { allRustItems, getRustItem } from '../services/rust-items.js';
 
+import { icon } from '../ui/icons.js';
 /** /shop-panel: add Rust catalog items, organize categories, stock, limits and roles. */
 export default {
   id: 'shop-admin',
@@ -145,31 +146,31 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('shopadm', 'quick'), label: 'Quick setup', emoji: '⚡', style: ButtonStyle.Primary }),
-        button({ id: customId('shopadm', 'add'), label: 'Add item', emoji: '➕', style: ButtonStyle.Success }),
+        button({ id: customId('shopadm', 'quick'), label: 'Quick setup', emoji: icon('config'), style: ButtonStyle.Primary }),
+        button({ id: customId('shopadm', 'add'), label: 'Add item', emoji: icon('plus'), style: ButtonStyle.Success }),
         button({
           id: customId('shopadm', 'remove'),
           label: 'Remove',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: products.length === 0,
         }),
         button({
           id: customId('shopadm', 'roleall'),
           label: 'Role for all',
-          emoji: '🔐',
+          emoji: icon('lock'),
           disabled: products.length === 0,
         }),
-        button({ id: customId('shopadm', 'advanced'), label: 'Advanced', emoji: '⚙️' }),
+        button({ id: customId('shopadm', 'advanced'), label: 'Advanced', emoji: icon('config') }),
       ),
       row(
-        button({ id: customId('nav', 'back', 'auction-admin'), label: 'Auctions', emoji: '🔨' }),
+        button({ id: customId('nav', 'back', 'auction-admin'), label: 'Auctions', emoji: icon('mod') }),
       ),
       row(
         button({
           id: customId('shopadm', 'deleteshop'),
           label: 'Delete shop',
-          emoji: '🧨',
+          emoji: icon('wipe'),
           style: ButtonStyle.Danger,
         }),
       ),

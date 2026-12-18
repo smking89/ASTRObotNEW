@@ -7,6 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, linkButton, navRow, row } from '../ui/components.js';
 import { formatNumber, progressBar } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /battle-pass panel: tier progress, claim and the real-money premium track. */
 export default {
   id: 'battle-pass',
@@ -73,10 +74,10 @@ export default {
     // checkout URL, so the panel never leads to a dead end.
     const premiumControls = [];
     if (pass.premium) {
-      premiumControls.push(button({ id: customId('bp', 'premium'), label: 'Premium active', emoji: '⭐', disabled: true }));
+      premiumControls.push(button({ id: customId('bp', 'premium'), label: 'Premium active', emoji: icon('star'), disabled: true }));
     } else if (checkoutUrl) {
       premiumControls.push(
-        linkButton({ label: priceLabel ? `Buy premium · ${priceLabel}` : 'Buy premium', url: checkoutUrl, emoji: '⭐' }),
+        linkButton({ label: priceLabel ? `Buy premium · ${priceLabel}` : 'Buy premium', url: checkoutUrl, emoji: icon('star') }),
       );
     }
     if (!pass.premium && coinPurchase) {
@@ -84,7 +85,7 @@ export default {
         button({
           id: customId('bp', 'premium-coins'),
           label: `Buy with ${formatNumber(coinPrice)} ${currency}`.slice(0, 80),
-          emoji: '🪙',
+          emoji: icon('money'),
         }),
       );
     }
@@ -94,7 +95,7 @@ export default {
         button({
           id: customId('bp', 'claim'),
           label: 'Claim unlocked rewards',
-          emoji: '🎁',
+          emoji: icon('rewards'),
           style: ButtonStyle.Success,
           disabled: tier <= claimed.size,
         }),

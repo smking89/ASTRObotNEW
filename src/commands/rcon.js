@@ -7,6 +7,7 @@ import { createPendingBatch, destructiveCommands, runRconBatch, splitRconCommand
 import { button, customId, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 const MAX_COMMANDS = 50;
 
 /**
@@ -57,7 +58,7 @@ export default {
         ],
         components: [
           row(
-            button({ id: customId('rcon', 'confirm', token), label: 'Run batch anyway', emoji: '☢️', style: ButtonStyle.Danger }),
+            button({ id: customId('rcon', 'confirm', token), label: 'Run batch anyway', emoji: icon('game_scratch_radiation'), style: ButtonStyle.Danger }),
             button({ id: customId('rcon', 'cancel', token), label: 'Cancel', style: ButtonStyle.Secondary }),
           ),
         ],

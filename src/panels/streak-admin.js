@@ -115,8 +115,8 @@ export default {
             navRow({
               backPanel: 'admin-hub',
               extra: [
-                button({ id: customId('streakcfg', 'minlevel'), label: 'Requirement', emoji: '🔒' }),
-                button({ id: customId('streakcfg', 'tab', 'main', String(day)), label: 'Rewards', emoji: '🎁' }),
+                button({ id: customId('streakcfg', 'minlevel'), label: 'Requirement', emoji: icon('lock') }),
+                button({ id: customId('streakcfg', 'tab', 'main', String(day)), label: 'Rewards', emoji: icon('rewards') }),
               ],
             }),
           ]
@@ -135,16 +135,16 @@ export default {
               }),
             ),
             row(
-              button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: '🪙' }),
-              button({ id: customId('streakcfg', 'kit', String(day)), label: 'Kit', emoji: '🎒' }),
-              button({ id: customId('streakcfg', 'roleclear', String(day)), label: 'Clear role', emoji: '🎭' }),
+              button({ id: customId('streakcfg', 'coins', String(day)), label: 'Coins', emoji: icon('money') }),
+              button({ id: customId('streakcfg', 'kit', String(day)), label: 'Kit', emoji: icon('kit') }),
+              button({ id: customId('streakcfg', 'roleclear', String(day)), label: 'Clear role', emoji: icon('lfg') }),
               button({
                 id: customId('streakcfg', 'toggle'),
                 label: config.enabled === false ? 'Turn on' : 'Turn off',
-                emoji: '⚡',
+                emoji: icon('config'),
                 style: config.enabled === false ? ButtonStyle.Success : ButtonStyle.Secondary,
               }),
-              button({ id: customId('streakcfg', 'tab', 'access', String(day)), label: 'Access', emoji: '🔒' }),
+              button({ id: customId('streakcfg', 'tab', 'access', String(day)), label: 'Access', emoji: icon('lock') }),
             ),
             row(
               roleSelect({

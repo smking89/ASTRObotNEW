@@ -24,6 +24,7 @@ import {
   zoneHudServerToken,
 } from '../services/zone-hud-service.js';
 
+import { icon } from '../ui/icons.js';
 const ZONE_PAGE_SIZE = 25;
 
 function statusLabel(assignment) {
@@ -220,7 +221,7 @@ export default {
             button({
               id: zid('zonepage', selected.id, page - 1, params.selectedZone ?? 'none'),
               label: 'Previous zones',
-              emoji: '◀️',
+              emoji: icon('prev'),
               disabled: page <= 1,
             }),
             button({
@@ -231,7 +232,7 @@ export default {
             button({
               id: zid('zonepage', selected.id, page + 1, params.selectedZone ?? 'none'),
               label: 'Next zones',
-              emoji: '▶️',
+              emoji: icon('next'),
               disabled: page >= pages,
             }),
           ),
@@ -249,28 +250,28 @@ export default {
           button({
             id: selectedZone ? zid('assign', selected.id, params.selectedZone) : zid('noop', 'assign'),
             label: assignLabel,
-            emoji: '✅',
+            emoji: icon('check'),
             style: ButtonStyle.Success,
             disabled: !selectedZone || !check?.valid,
           }),
           button({
             id: selectedZone ? zid('remove', selected.id, params.selectedZone) : zid('noop', 'remove'),
             label: 'Remove assignment',
-            emoji: '🗑️',
+            emoji: icon('trash'),
             style: ButtonStyle.Danger,
             disabled: !selectedZone || !zoneAssignment,
           }),
           button({
             id: zid('refreshassign', selected.id, page, params.selectedZone ?? 'none'),
             label: 'Refresh',
-            emoji: '🔄',
+            emoji: icon('refresh'),
           }),
           button({
             id: zid('back', selected.id),
             label: 'Back to editor',
-            emoji: '↩️',
+            emoji: icon('back'),
           }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       );
 
@@ -344,20 +345,20 @@ export default {
           button({
             id: zid('customhex', selected.id, field),
             label: 'Custom HEX',
-            emoji: '🎨',
+            emoji: icon('palette'),
             style: ButtonStyle.Primary,
           }),
           button({
             id: zid('accent', selected.id),
             label: `Accent separators: ${selected.accent_enabled ? 'On' : 'Off'}`,
-            emoji: selected.accent_enabled ? '✅' : '⬜',
+            emoji: icon(selected.accent_enabled ? 'check' : 'close'),
           }),
           button({
             id: zid('back', selected.id),
             label: 'Back to editor',
-            emoji: '↩️',
+            emoji: icon('back'),
           }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       ];
       const picker = serverPicker();
@@ -434,24 +435,24 @@ export default {
           }),
         ),
         row(
-          button({ id: zid('edit-header', selected.id), label: 'Header', emoji: '📝' }),
-          button({ id: zid('edit-badge', selected.id), label: 'Badge', emoji: '🏷️' }),
-          button({ id: zid('edit-body', selected.id), label: 'Body', emoji: '📝' }),
+          button({ id: zid('edit-header', selected.id), label: 'Header', emoji: icon('header') }),
+          button({ id: zid('edit-badge', selected.id), label: 'Badge', emoji: icon('badge') }),
+          button({ id: zid('edit-body', selected.id), label: 'Body', emoji: icon('body') }),
           button({
             id: zid('colours', selected.id),
             label: 'Colours',
-            emoji: '🎨',
+            emoji: icon('palette'),
             style: ButtonStyle.Primary,
           }),
         ),
         row(
-          button({ id: zid('new'), label: 'New', emoji: '➕', style: ButtonStyle.Success }),
-          button({ id: zid('duplicate', selected.id), label: 'Duplicate', emoji: '📋' }),
-          button({ id: zid('preview', selected.id), label: 'Preview', emoji: '👁️' }),
+          button({ id: zid('new'), label: 'New', emoji: icon('plus'), style: ButtonStyle.Success }),
+          button({ id: zid('duplicate', selected.id), label: 'Duplicate', emoji: icon('features') }),
+          button({ id: zid('preview', selected.id), label: 'Preview', emoji: icon('preview') }),
           button({
             id: zid('delete', selected.id),
             label: 'Delete',
-            emoji: '🗑️',
+            emoji: icon('trash'),
             style: ButtonStyle.Danger,
             disabled: assignments.some((entry) => Number(entry.template_id) === Number(selected.id)),
           }),
@@ -460,21 +461,21 @@ export default {
           button({
             id: zid('assignview', selected.id),
             label: 'Zones & Assign',
-            emoji: '🗺️',
+            emoji: icon('map'),
             style: ButtonStyle.Primary,
           }),
-          button({ id: zid('refresh', selected.id), label: 'Refresh', emoji: '🔄' }),
-          button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: '🛡️' }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: zid('refresh', selected.id), label: 'Refresh', emoji: icon('refresh') }),
+          button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: icon('admin') }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       );
     } else {
       controls.push(
-        row(button({ id: zid('new'), label: 'New HUD design', emoji: '➕', style: ButtonStyle.Success })),
+        row(button({ id: zid('new'), label: 'New HUD design', emoji: icon('plus'), style: ButtonStyle.Success })),
         row(
-          button({ id: zid('refresh'), label: 'Refresh', emoji: '🔄' }),
-          button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: '🛡️' }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: zid('refresh'), label: 'Refresh', emoji: icon('refresh') }),
+          button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: icon('admin') }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       );
     }

@@ -13,8 +13,7 @@ import {
   ChannelType,
 } from 'discord.js';
 import { COMPONENT_PREFIX, DISCORD_LIMITS } from '../config/constants.js';
-import { iconEmoji } from './icons.js';
-
+import { icon, iconEmoji } from './icons.js';
 // Discord rejects symbols such as `↺` that are not emoji at all. Validate
 // locally so a bad panel fails at render time, not as a 50035 API error.
 const EMOJI_PATTERN = /\p{Emoji}|\p{Extended_Pictographic}/u;
@@ -149,17 +148,17 @@ export function modal({ id, title, fields }) {
 export function navRow({ backPanel = null, refreshArgs = [], showRefresh = true, showClose = true, extra = [] } = {}) {
   const buttons = [...extra];
   const refreshTarget = refreshArgs.length > 0 ? refreshArgs : backPanel ? [backPanel] : [];
-  if (backPanel) buttons.push(button({ id: customId('nav', 'back', backPanel), label: 'Back', emoji: '↩️' }));
-  if (showRefresh) buttons.push(button({ id: customId('nav', 'refresh', ...refreshTarget), label: 'Refresh', emoji: '🔄' }));
-  if (showClose) buttons.push(button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }));
+  if (backPanel) buttons.push(button({ id: customId('nav', 'back', backPanel), label: 'Back', emoji: icon('back') }));
+  if (showRefresh) buttons.push(button({ id: customId('nav', 'refresh', ...refreshTarget), label: 'Refresh', emoji: icon('refresh') }));
+  if (showClose) buttons.push(button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }));
   return row(...buttons);
 }
 
 export function paginationRow({ page, pages, handler = 'nav', args = [], id = 'page' }) {
   return row(
-    button({ id: customId(handler, 'prev', ...args), emoji: '◀️', disabled: page <= 1 }),
+    button({ id: customId(handler, 'prev', ...args), emoji: icon('prev'), disabled: page <= 1 }),
     button({ id: customId(id, 'indicator', `${page}/${pages}`), label: `${page}/${pages}`, disabled: true }),
-    button({ id: customId(handler, 'next', ...args), emoji: '▶️', disabled: page >= pages }),
+    button({ id: customId(handler, 'next', ...args), emoji: icon('next'), disabled: page >= pages }),
   );
 }
 

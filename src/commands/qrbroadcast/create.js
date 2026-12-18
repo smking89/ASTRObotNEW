@@ -5,6 +5,7 @@ import { createQrBroadcast, qrBroadcastLayout, qrBroadcastSummary } from '../../
 import { buildQrPreviewPayload } from '../../services/qr-preview-image.js';
 import { truncate } from '../../utils/format.js';
 
+import { icon } from '../../ui/icons.js';
 /** /qrbroadcast create: save a repeating QR broadcast and show its preview. */
 export default {
   name: 'create',
@@ -140,7 +141,7 @@ export default {
             button({
               id: customId('qrbroadcast', 'preview', broadcast.id),
               label: 'Preview QR',
-              emoji: '👁️',
+              emoji: icon('preview'),
             }),
           ),
         ],

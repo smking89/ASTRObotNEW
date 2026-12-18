@@ -23,6 +23,7 @@ import {
   vipStoreSettings,
 } from '../services/vip-store-service.js';
 
+import { icon } from '../ui/icons.js';
 const STATUS_LABEL = {
   pending: '🟡 Pending',
   delivered: '✅ Delivered',
@@ -112,26 +113,26 @@ export default {
       embeds: [embed],
       components: [
         row(
-          button({ id: customId('vip-store', 'add'), label: 'Add kit', emoji: '➕', style: ButtonStyle.Success }),
-          button({ id: customId('vip-store', 'cashapp'), label: 'Cash App', emoji: '💵', style: ButtonStyle.Primary }),
+          button({ id: customId('vip-store', 'add'), label: 'Add kit', emoji: icon('plus'), style: ButtonStyle.Success }),
+          button({ id: customId('vip-store', 'cashapp'), label: 'Cash App', emoji: icon('money'), style: ButtonStyle.Primary }),
           button({
             id: customId('vip-store', 'pricing'),
             label: 'Price & stock',
-            emoji: '🏷️',
+            emoji: icon('badge'),
             style: ButtonStyle.Secondary,
             disabled: items.length === 0,
           }),
           button({
             id: customId('vip-store', 'remove'),
             label: 'Remove kit',
-            emoji: '🗑️',
+            emoji: icon('trash'),
             style: ButtonStyle.Danger,
             disabled: items.length === 0,
           }),
           button({
             id: customId('vip-store', 'post'),
             label: 'Post store',
-            emoji: '📣',
+            emoji: icon('announcements'),
             style: ButtonStyle.Primary,
             disabled: items.length === 0,
           }),
@@ -140,28 +141,28 @@ export default {
           button({
             id: customId('vip-store', 'reorder'),
             label: 'Move kit',
-            emoji: '↕️',
+            emoji: icon('sort'),
             style: ButtonStyle.Secondary,
             disabled: items.length < 2,
           }),
           button({
             id: customId('vip-store', 'hide'),
             label: store.hideSoldOut === true ? 'Show sold-out kits' : 'Hide sold-out kits',
-            emoji: '👁️',
+            emoji: icon('preview'),
             style: ButtonStyle.Secondary,
             disabled: items.length === 0,
           }),
-          button({ id: customId('vip-store', 'check'), label: 'Check store', emoji: '⚙️', style: ButtonStyle.Secondary }),
+          button({ id: customId('vip-store', 'check'), label: 'Check store', emoji: icon('config'), style: ButtonStyle.Secondary }),
           button({
             id: customId('vip-store', 'purchases'),
             label: 'Purchases',
-            emoji: '🧾',
+            emoji: icon('card'),
             style: ButtonStyle.Secondary,
           }),
           button({
             id: customId('vip-store', 'coupons'),
             label: 'Coupons',
-            emoji: '🏷️',
+            emoji: icon('badge'),
             style: ButtonStyle.Secondary,
           }),
         ),
@@ -211,23 +212,23 @@ function couponView({ ctx, params }) {
     embeds: [embed],
     components: [
       row(
-        button({ id: customId('vip-store', 'couponadd'), label: 'Add coupon', emoji: '➕', style: ButtonStyle.Success }),
+        button({ id: customId('vip-store', 'couponadd'), label: 'Add coupon', emoji: icon('plus'), style: ButtonStyle.Success }),
         button({
           id: customId('vip-store', 'couponremove'),
           label: 'Remove coupon',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: coupons.length === 0,
         }),
         button({
           id: customId('vip-store', 'restock'),
           label: 'Set restock',
-          emoji: '🔄',
+          emoji: icon('refresh'),
           style: ButtonStyle.Secondary,
           disabled: items.length === 0,
         }),
-        button({ id: customId('vip-store', 'storeview'), label: 'Back to kits', emoji: '↩️', style: ButtonStyle.Secondary }),
-        button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+        button({ id: customId('vip-store', 'storeview'), label: 'Back to kits', emoji: icon('back'), style: ButtonStyle.Secondary }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
       navRow({ backPanel: 'admin-hub', showRefresh: false, showClose: false }),
     ],
@@ -271,9 +272,9 @@ function purchaseView({ ctx, params }) {
     embeds: [embed],
     components: [
       row(
-        button({ id: customId('vip-store', 'storeview'), label: 'Back to kits', emoji: '↩️', style: ButtonStyle.Secondary }),
-        button({ id: customId('vip-store', 'purchases'), label: 'Refresh', emoji: '🔄', style: ButtonStyle.Secondary }),
-        button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+        button({ id: customId('vip-store', 'storeview'), label: 'Back to kits', emoji: icon('back'), style: ButtonStyle.Secondary }),
+        button({ id: customId('vip-store', 'purchases'), label: 'Refresh', emoji: icon('refresh'), style: ButtonStyle.Secondary }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
       navRow({ backPanel: 'admin-hub', showRefresh: false, showClose: false }),
     ],

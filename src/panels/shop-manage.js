@@ -6,6 +6,7 @@ import { button, customId, navRow, roleSelect, row } from '../ui/components.js';
 import { formatCoins } from '../utils/format.js';
 import { restockAt, stockLabel, stockOf } from '../services/shop-stock.js';
 
+import { icon } from '../ui/icons.js';
 /** Manage one product (or every product's role) from /shop-panel. */
 export default {
   id: 'shop-manage',
@@ -35,11 +36,11 @@ export default {
             button({
               id: customId('shopmgr', 'roleclear', 'all'),
               label: 'Clear role',
-              emoji: '🚫',
+              emoji: icon('ban'),
               style: ButtonStyle.Danger,
               disabled: products.length === 0,
             }),
-            button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: '↩️' }),
+            button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: icon('back') }),
           ),
           navRow({ backPanel: 'shop-manage' }),
         ],
@@ -57,7 +58,7 @@ export default {
             color: COLORS.warning,
           }),
         ],
-        components: [row(button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: '↩️' }))],
+        components: [row(button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: icon('back') }))],
       };
     }
 
@@ -93,14 +94,14 @@ export default {
       embeds: [embed],
       components: [
         row(
-          button({ id: customId('shopmgr', 'edit', product.id), label: 'Edit details', emoji: '✏️', style: ButtonStyle.Primary }),
-          button({ id: customId('shopmgr', 'limits', product.id), label: 'Limits & restock', emoji: '⏱️' }),
+          button({ id: customId('shopmgr', 'edit', product.id), label: 'Edit details', emoji: icon('config'), style: ButtonStyle.Primary }),
+          button({ id: customId('shopmgr', 'limits', product.id), label: 'Limits & restock', emoji: icon('streak') }),
           button({
             id: customId('shopmgr', 'alerts', product.id),
             label: product.alertMuted ? 'Unmute alerts' : 'Mute alerts',
-            emoji: '🔔',
+            emoji: icon('bell'),
           }),
-          button({ id: customId('shopmgr', 'history', product.id), label: 'Stock history', emoji: '🧾' }),
+          button({ id: customId('shopmgr', 'history', product.id), label: 'Stock history', emoji: icon('card') }),
         ),
         row(
           roleSelect({
@@ -112,22 +113,22 @@ export default {
           button({
             id: customId('shopmgr', 'roleclear', product.id),
             label: 'Clear role',
-            emoji: '🚫',
+            emoji: icon('ban'),
             disabled: !product.requiredRoleId,
           }),
           button({
             id: customId('shopmgr', 'unlimited', product.id),
             label: 'Unlimited stock',
-            emoji: '♾️',
+            emoji: icon('stock'),
             disabled: stockOf(product) === null,
           }),
-          button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: '↩️' }),
+          button({ id: customId('shopmgr', 'back'), label: 'Back', emoji: icon('back') }),
         ),
         row(
           button({
             id: customId('shopmgr', 'delete', product.id),
             label: 'Delete product',
-            emoji: '🗑️',
+            emoji: icon('trash'),
             style: ButtonStyle.Danger,
           }),
         ),

@@ -8,6 +8,7 @@ import { clanRank } from '../services/clan-service.js';
 import { listClanBadges } from '../services/badge-service.js';
 import { badgeAttachment, badgeImage, iconAttachment, iconUrl } from '../ui/badge-assets.js';
 
+import { icon } from '../ui/icons.js';
 /** "vs Name [TAG] · 2-1", always written from the viewing team's side. */
 function warLine(war, team) {
   const mine = String(war.team_id) === String(team.id);
@@ -50,7 +51,7 @@ export default {
         );
       }
       controls.push(
-        row(button({ id: customId('team', 'create'), label: 'Create team', emoji: '➕', style: ButtonStyle.Primary })),
+        row(button({ id: customId('team', 'create'), label: 'Create team', emoji: icon('plus'), style: ButtonStyle.Primary })),
         navRow({ backPanel: 'team' }),
       );
 
@@ -107,10 +108,10 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('team', 'invite'), label: 'Invite', emoji: '✉️', disabled: !isLeader }),
-        button({ id: customId('team', 'config'), label: 'Configure', emoji: '⚙️', disabled: !isLeader }),
-        button({ id: customId('team', 'war'), label: 'War', emoji: '⚔️', disabled: !isLeader }),
-        button({ id: customId('team', 'orp'), label: 'ORP zone', emoji: '🛡️', disabled: !isLeader }),
+        button({ id: customId('team', 'invite'), label: 'Invite', emoji: icon('mail'), disabled: !isLeader }),
+        button({ id: customId('team', 'config'), label: 'Configure', emoji: icon('config'), disabled: !isLeader }),
+        button({ id: customId('team', 'war'), label: 'War', emoji: icon('battle'), disabled: !isLeader }),
+        button({ id: customId('team', 'orp'), label: 'ORP zone', emoji: icon('team'), disabled: !isLeader }),
       ),
       row(button({ id: customId('team', 'leave'), label: 'Leave team', style: ButtonStyle.Danger })),
       navRow({ backPanel: 'team' }),

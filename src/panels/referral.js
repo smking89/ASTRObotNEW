@@ -6,6 +6,7 @@ import { button, customId, navRow, row } from '../ui/components.js';
 import { formatCoins, formatNumber } from '../utils/format.js';
 import { leaderboardBoard } from '../services/leaderboard-service.js';
 
+import { icon } from '../ui/icons.js';
 /**
  * KOBA-style referral card, matching the card language used by the KOBA bot
  * (dark panel, green/cyan accent, author line, one big value, compact fields).
@@ -61,9 +62,9 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('ref', 'create'), label: code ? 'New code' : 'Create code', style: ButtonStyle.Success, emoji: '🎟️' }),
-        button({ id: customId('ref', 'redeem'), label: 'Redeem a code', emoji: '📥' }),
-        button({ id: customId('ref', 'leaderboard'), label: 'Full leaderboard', emoji: '🏆' }),
+        button({ id: customId('ref', 'create'), label: code ? 'New code' : 'Create code', style: ButtonStyle.Success, emoji: icon('ticket') }),
+        button({ id: customId('ref', 'redeem'), label: 'Redeem a code', emoji: icon('mail') }),
+        button({ id: customId('ref', 'leaderboard'), label: 'Full leaderboard', emoji: icon('trophy') }),
       ),
       navRow({ backPanel: 'referral' }),
     ];

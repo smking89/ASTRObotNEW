@@ -6,6 +6,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { truncate } from '../utils/format.js';
 import { planHasFeature } from '../services/plan-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Owner-facing editor for authoring or revising a template inside Discord. */
 export default {
   id: 'template-editor',
@@ -94,11 +95,11 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('template-editor', 'role'), label: 'Add role', emoji: '🎭', style: ButtonStyle.Primary }),
-        button({ id: customId('template-editor', 'category'), label: 'Add category', emoji: '🗂️' }),
-        button({ id: customId('template-editor', 'channel'), label: 'Add channel', emoji: '💬' }),
-        button({ id: customId('template-editor', 'permission'), label: 'Permissions', emoji: '🔐' }),
-        button({ id: customId('template-editor', 'kit'), label: 'Add kit', emoji: '🎒', style: ButtonStyle.Success }),
+        button({ id: customId('template-editor', 'role'), label: 'Add role', emoji: icon('lfg'), style: ButtonStyle.Primary }),
+        button({ id: customId('template-editor', 'category'), label: 'Add category', emoji: icon('item') }),
+        button({ id: customId('template-editor', 'channel'), label: 'Add channel', emoji: icon('support') }),
+        button({ id: customId('template-editor', 'permission'), label: 'Permissions', emoji: icon('lock') }),
+        button({ id: customId('template-editor', 'kit'), label: 'Add kit', emoji: icon('kit'), style: ButtonStyle.Success }),
       ),
     ];
 
@@ -158,10 +159,10 @@ export default {
         button({
           id: customId('template-editor', 'save'),
           label: draft.editingId ? 'Save changes' : 'Save template',
-          emoji: '💾',
+          emoji: icon('item'),
           style: ButtonStyle.Success,
         }),
-        button({ id: customId('template-editor', 'cancel'), label: 'Discard', emoji: '🚮', style: ButtonStyle.Danger }),
+        button({ id: customId('template-editor', 'cancel'), label: 'Discard', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
       navRow({ backPanel: 'templates' }),
     );

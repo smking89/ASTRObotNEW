@@ -5,7 +5,7 @@ import { HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
-import { entryEmoji } from '../ui/icons.js';
+import { entryEmoji, icon } from '../ui/icons.js';
 import { truncate } from '../utils/format.js';
 
 /** /player-panel: one player home for every player panel and action. */
@@ -61,11 +61,11 @@ export default {
           }),
         ),
         row(
-          button({ id: customId('openpanel', 'claim'), label: 'Daily & Kits', emoji: '🎁', style: ButtonStyle.Success }),
-          button({ id: customId('openpanel', 'shop'), label: 'Shop', emoji: '🛒' }),
-          button({ id: customId('openpanel', 'play'), label: 'Games', emoji: '🎮' }),
-          button({ id: customId('openpanel', 'support'), label: 'Support', emoji: '🎫' }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: customId('openpanel', 'claim'), label: 'Daily & Kits', emoji: icon('rewards'), style: ButtonStyle.Success }),
+          button({ id: customId('openpanel', 'shop'), label: 'Shop', emoji: icon('shop') }),
+          button({ id: customId('openpanel', 'play'), label: 'Games', emoji: icon('games') }),
+          button({ id: customId('openpanel', 'support'), label: 'Support', emoji: icon('ticket') }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       ],
     };

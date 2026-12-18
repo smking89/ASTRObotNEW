@@ -15,6 +15,7 @@ import {
   vipStoreItems,
 } from '../services/vip-store-service.js';
 
+import { icon } from '../ui/icons.js';
 /**
  * Buyer purchase buttons.
  *
@@ -176,13 +177,13 @@ export default {
             button({
               id: customId('vip-buy', 'refundyes', purchase.id),
               label: 'Yes, refund',
-              emoji: '↩️',
+              emoji: icon('back'),
               style: ButtonStyle.Danger,
             }),
             button({
               id: customId('vip-buy', 'refundno', purchase.id),
               label: 'No',
-              emoji: '✖️',
+              emoji: icon('close'),
               style: ButtonStyle.Secondary,
             }),
           ),

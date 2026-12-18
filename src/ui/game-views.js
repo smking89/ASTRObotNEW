@@ -17,6 +17,7 @@ import { getPref } from '../db/repositories/prefs.js';
 import { assetAttachment, assetUrl, gameAssetPath, getGameAsset } from '../services/game-asset-service.js';
 import { prizeLine } from '../services/game-prize-service.js';
 
+import { icon } from './icons.js';
 /** Renders engine state to Discord payloads. Engines stay free of Discord imports. */
 
 const gameId = (...args) => customId('game', ...args);
@@ -46,7 +47,7 @@ export async function blackjackView(state, sessionId) {
   });
 
   const controls = ended
-    ? row(button({ id: gameId('bj', 'again', sessionId), label: 'Play again', style: ButtonStyle.Success, emoji: '🔁' }))
+    ? row(button({ id: gameId('bj', 'again', sessionId), label: 'Play again', style: ButtonStyle.Success, emoji: icon('refresh') }))
     : row(
         button({ id: gameId('bj', 'hit', sessionId), label: 'Hit', style: ButtonStyle.Primary }),
         button({ id: gameId('bj', 'stand', sessionId), label: 'Stand', style: ButtonStyle.Secondary }),
@@ -144,7 +145,7 @@ export function towerView(state, sessionId) {
           disabled: state.floor === 0,
         }),
       )
-    : row(button({ id: gameId('tower', 'again', sessionId), label: 'Climb again', style: ButtonStyle.Secondary, emoji: '🔁' }));
+    : row(button({ id: gameId('tower', 'again', sessionId), label: 'Climb again', style: ButtonStyle.Secondary, emoji: icon('refresh') }));
 
   return { embeds: [embed], components: [controls] };
 }
@@ -305,7 +306,7 @@ export function minesView(state, sessionId) {
           disabled: state.safeRevealed === 0,
         }),
       )
-    : row(button({ id: gameId('mines', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: '🔁' }));
+    : row(button({ id: gameId('mines', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: icon('refresh') }));
 
   return { embeds: [embed], components: [...rows, action] };
 }
@@ -360,7 +361,7 @@ export function defuseView(state, sessionId) {
           disabled: state.safeCuts === 0,
         }),
       )
-    : row(button({ id: gameId('defuse', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: '🔁' }));
+    : row(button({ id: gameId('defuse', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: icon('refresh') }));
 
   return { embeds: [embed], components: [row(wires.slice(0, 3)), row(wires.slice(3)), action] };
 }
@@ -419,7 +420,7 @@ export function minefieldView(state, sessionId) {
       ),
     );
   } else {
-    controls.push(row(button({ id: gameId('minefield', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: '🔁' })));
+    controls.push(row(button({ id: gameId('minefield', 'again', sessionId), label: 'Play again', style: ButtonStyle.Secondary, emoji: icon('refresh') })));
   }
 
   return { embeds: [embed], components: controls };
@@ -475,7 +476,7 @@ export function crashView(state, sessionId, { history = [], jackpot = null } = {
           style: ButtonStyle.Success,
         }),
       )
-    : row(button({ id: gameId('crash', 'again', sessionId), label: 'Launch again', style: ButtonStyle.Secondary, emoji: '🔁' }));
+    : row(button({ id: gameId('crash', 'again', sessionId), label: 'Launch again', style: ButtonStyle.Secondary, emoji: icon('refresh') }));
 
   return { embeds: [embed], components: [controls] };
 }
@@ -632,7 +633,7 @@ export function scratchView(state, sessionId) {
   }
 
   if (!playing) {
-    controls.push(row(button({ id: gameId('scratch', 'again', sessionId), label: 'New card', style: ButtonStyle.Success, emoji: '🔁' })));
+    controls.push(row(button({ id: gameId('scratch', 'again', sessionId), label: 'New card', style: ButtonStyle.Success, emoji: icon('refresh') })));
   }
 
   return { embeds: [embed], components: controls };

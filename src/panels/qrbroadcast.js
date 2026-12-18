@@ -5,6 +5,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { listQrBroadcasts, qrBroadcastLayout, qrBroadcastSummary } from '../services/qr-broadcast-service.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 function previewBlock(layout) {
   const lines = (layout?.compactPreview ?? layout?.lines ?? []).join('\n').replaceAll('`', "'");
   return `\`\`\`\n${truncate(lines, 1200)}\n\`\`\``;
@@ -75,31 +76,31 @@ export default {
         button({
           id: customId('qrbroadcast', 'new'),
           label: 'New preset',
-          emoji: '➕',
+          emoji: icon('plus'),
           style: ButtonStyle.Success,
         }),
         button({
           id: customId('qrbroadcast', 'preview', targetId),
           label: 'Preview',
-          emoji: '👁️',
+          emoji: icon('preview'),
           disabled: !selected,
         }),
         button({
           id: customId('qrbroadcast', 'test', targetId),
           label: 'Test now',
-          emoji: '📨',
+          emoji: icon('mail'),
           disabled: !selected,
         }),
         button({
           id: customId('qrbroadcast', 'toggle', targetId),
           label: selected?.enabled ? 'Pause' : 'Resume',
-          emoji: selected?.enabled ? null : '▶️',
+          emoji: selected?.enabled ? null : icon('play'),
           disabled: !selected,
         }),
         button({
           id: customId('qrbroadcast', 'remove', targetId),
           label: 'Delete',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: !selected,
         }),

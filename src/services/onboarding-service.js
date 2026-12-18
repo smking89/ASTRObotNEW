@@ -28,6 +28,7 @@ import { buildWelcomeCard, welcomeCardConfig } from './welcome-card-service.js';
 import { buildChallengeImage, randomChallengeCode } from './captcha-service.js';
 import { memberInviteSummary, trackMemberJoin, trackMemberLeave } from './invite-service.js';
 
+import { icon } from '../ui/icons.js';
 const log = createLogger('onboarding');
 
 export function fillTemplate(text, member, vars = {}) {
@@ -170,7 +171,7 @@ async function sendChallenge(member, settings) {
       embeds: [embed],
       files: [new AttachmentBuilder(buildChallengeImage(code), { name: 'challenge.png' })],
       components: [
-        row(button({ id: customId('onboarding', 'verify', verification.id), label: 'Enter code', emoji: '🔒', style: 3 })),
+        row(button({ id: customId('onboarding', 'verify', verification.id), label: 'Enter code', emoji: icon('lock'), style: 3 })),
       ],
       allowedMentions: { users: [member.id] },
     })
@@ -202,7 +203,7 @@ async function sendPlatformQuestion(member, settings) {
   if (!channel?.isTextBased?.()) return;
 
   const buttons = entries.map(([key, label]) =>
-    button({ id: customId('onboarding', 'platform', key), label, emoji: '🎮' }),
+    button({ id: customId('onboarding', 'platform', key), label, emoji: icon('games') }),
   );
   if (!config.required) {
     buttons.push(button({ id: customId('onboarding', 'platform', 'skip'), label: 'Skip', style: ButtonStyle.Secondary }));

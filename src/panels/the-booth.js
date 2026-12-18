@@ -6,6 +6,7 @@ import { listBooths } from '../services/zones/box-booths.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, channelSelect, customId, roleSelect, row, stringSelect } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 const colourLabel = (value) => (value ? String(value) : 'default');
 
 /** The Booth settings panel, opened from the Server Events panel. */
@@ -33,7 +34,7 @@ export default {
               placeholder: config.channelId ? 'Change the results channel' : 'Pick the results channel',
             }),
           ),
-          row(button({ id: customId('the-booth', 'refresh'), label: 'Back', emoji: '↩️' })),
+          row(button({ id: customId('the-booth', 'refresh'), label: 'Back', emoji: icon('back') })),
         ],
       };
     }
@@ -138,15 +139,15 @@ export default {
         button({
           id: customId('the-booth', 'toggle'),
           label: config.enabled ? 'Turn off' : 'Turn on',
-          emoji: config.enabled ? '⏸️' : '▶️',
+          emoji: icon(config.enabled ? 'pause' : 'play'),
           style: config.enabled ? ButtonStyle.Secondary : ButtonStyle.Success,
         }),
-        button({ id: customId('the-booth', 'rules'), label: 'Rules', emoji: '⚖️' }),
+        button({ id: customId('the-booth', 'rules'), label: 'Rules', emoji: icon('gavel') }),
         round
-          ? button({ id: customId('the-booth', 'stop'), label: 'Stop round', emoji: '⏹️', style: ButtonStyle.Danger })
-          : button({ id: customId('the-booth', 'start'), label: 'Start now', emoji: '🎲', style: ButtonStyle.Primary }),
-        button({ id: customId('the-booth', 'channelpick'), label: 'Results channel', emoji: '📣' }),
-        button({ id: customId('the-booth', 'refresh'), label: 'Refresh', emoji: '🔄' }),
+          ? button({ id: customId('the-booth', 'stop'), label: 'Stop round', emoji: icon('stop'), style: ButtonStyle.Danger })
+          : button({ id: customId('the-booth', 'start'), label: 'Start now', emoji: icon('game_dice'), style: ButtonStyle.Primary }),
+        button({ id: customId('the-booth', 'channelpick'), label: 'Results channel', emoji: icon('announcements') }),
+        button({ id: customId('the-booth', 'refresh'), label: 'Refresh', emoji: icon('refresh') }),
       ),
       row(
         roleSelect({
@@ -159,11 +160,11 @@ export default {
         button({
           id: customId('the-booth', 'roleclear'),
           label: 'Clear role',
-          emoji: '✖️',
+          emoji: icon('close'),
           disabled: !config.roleId,
         }),
-        button({ id: customId('events', 'refresh', 'booth'), label: 'Events panel', emoji: '🎪' }),
-        button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+        button({ id: customId('events', 'refresh', 'booth'), label: 'Events panel', emoji: icon('events') }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
     );
 

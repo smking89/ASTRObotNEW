@@ -15,6 +15,7 @@ import { getJackpotDrawState, JACKPOT_PLACE_LABELS } from '../services/jackpot-r
 import { withGameArt } from '../ui/game-art.js';
 import { planHasFeature } from '../services/plan-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Progressive jackpot, three-place raffle and ticket controls. */
 export default {
   id: 'jackpot',
@@ -133,8 +134,8 @@ export default {
         embeds: [embed],
         components: [
           row(
-            button({ id: customId('jackpot', 'draw-confirm'), label: 'Confirm draw', emoji: '🎲', style: ButtonStyle.Danger }),
-            button({ id: customId('jackpot', 'draw-cancel'), label: 'Cancel', emoji: '↩️' }),
+            button({ id: customId('jackpot', 'draw-confirm'), label: 'Confirm draw', emoji: icon('game_dice'), style: ButtonStyle.Danger }),
+            button({ id: customId('jackpot', 'draw-cancel'), label: 'Cancel', emoji: icon('back') }),
           ),
           navRow({ backPanel: 'play', refreshArgs: ['jackpot'], showRefresh: true, showClose: true }),
         ],
@@ -160,7 +161,7 @@ export default {
           button({
             id: customId('jackpot', 'buy', selectedTier?.id ?? 'none'),
             label: selectedTier ? `Buy ${selectedTier.label} ticket` : 'Buy ticket',
-            emoji: '🎟️',
+            emoji: icon('ticket'),
             style: ButtonStyle.Success,
             disabled: !selectedTier,
           }),
@@ -171,13 +172,13 @@ export default {
     if (isAdmin) {
       components.push(
         row(
-          button({ id: customId('setup', 'jackpot'), label: 'Configure jackpot', emoji: '⚙️' }),
-          button({ id: customId('setup', 'jackpot-raffle'), label: 'Prizes & tickets', emoji: '🎟️' }),
-          button({ id: customId('jackpot', 'channel'), label: 'Alert channel', emoji: '📣' }),
+          button({ id: customId('setup', 'jackpot'), label: 'Configure jackpot', emoji: icon('config') }),
+          button({ id: customId('setup', 'jackpot-raffle'), label: 'Prizes & tickets', emoji: icon('ticket') }),
+          button({ id: customId('jackpot', 'channel'), label: 'Alert channel', emoji: icon('announcements') }),
           button({
             id: customId('jackpot', 'draw'),
             label: 'Draw',
-            emoji: '🎲',
+            emoji: icon('game_dice'),
             style: ButtonStyle.Danger,
             disabled: !drawReady,
           }),

@@ -9,6 +9,7 @@ import {
 import { buildEmbed } from '../ui/embeds.js';
 import { button, channelSelect, customId, navRow, row } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 const SETTINGS_TYPES = new Set([
   'node_pyramid',
   'node_houses',
@@ -91,16 +92,16 @@ export default {
       button({
         id: customId('events-config', 'zone', type),
         label: 'Create Rust zone',
-        emoji: '🗺️',
+        emoji: icon('map'),
       }),
-      button({ id: customId('events', 'refresh', type), label: 'Back', emoji: '↩️' }),
+      button({ id: customId('events', 'refresh', type), label: 'Back', emoji: icon('back') }),
     ];
     if (anyPoint) {
       actionButtons.push(
         button({
           id: customId('events-config', 'clearpos', type),
           label: 'Clear points',
-          emoji: '🧹',
+          emoji: icon('refresh'),
         }),
       );
     }
@@ -109,7 +110,7 @@ export default {
         button({
           id: customId('events-config', 'clearhouses', type),
           label: 'Clear houses',
-          emoji: '🧹',
+          emoji: icon('refresh'),
         }),
       );
     }
@@ -118,7 +119,7 @@ export default {
         button({
           id: customId('events-config', 'channelclear', type),
           label: 'Use default channel',
-          emoji: '📣',
+          emoji: icon('announcements'),
         }),
       );
     }
@@ -128,24 +129,24 @@ export default {
       button({
         id: customId('events-config', 'toggle', type),
         label: config.enabled ? 'Turn off' : 'Turn on',
-        emoji: config.enabled ? '⏸️' : '▶️',
+        emoji: icon(config.enabled ? 'pause' : 'play'),
         style: config.enabled ? ButtonStyle.Secondary : ButtonStyle.Success,
       }),
       button({
         id: customId('events-config', 'rules', type),
         label: 'Rules & trigger',
-        emoji: '📝',
+        emoji: icon('edit'),
         style: ButtonStyle.Primary,
       }),
       button({
         id: customId('events-config', 'messages', type),
         label: 'Join/leave messages',
-        emoji: '💬',
+        emoji: icon('support'),
       }),
       button({
         id: customId('events-config', 'discord', type),
         label: 'Discord post & emojis',
-        emoji: '📣',
+        emoji: icon('announcements'),
       }),
     ];
     if (SETTINGS_TYPES.has(type)) {
@@ -153,7 +154,7 @@ export default {
         button({
           id: customId('events-config', 'settings', type),
           label: 'Game settings',
-          emoji: '⚙️',
+          emoji: icon('config'),
         }),
       );
     }
@@ -173,7 +174,7 @@ export default {
       button({
         id: customId('events-config', 'pos', type, point.key),
         label: `Gather POS (${point.label})`,
-        emoji: '📍',
+        emoji: icon('map'),
         style: ButtonStyle.Success,
       }),
     );
@@ -182,7 +183,7 @@ export default {
         button({
           id: customId('events-config', 'housepos', type),
           label: 'Add Node House POS',
-          emoji: '🏗️',
+          emoji: icon('templates'),
           style: ButtonStyle.Success,
         }),
       );
@@ -197,7 +198,7 @@ export default {
           button({
             id: customId('events-config', 'concurrent', type),
             label: options.allowConcurrent ? 'Concurrent: On' : 'Concurrent: Off',
-            emoji: '🧩',
+            emoji: icon('templates'),
             style: options.allowConcurrent ? ButtonStyle.Success : ButtonStyle.Secondary,
           }),
         ],

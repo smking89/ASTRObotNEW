@@ -6,6 +6,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 const STATUS = (value) => (value ? '✅ On' : '❌ Off');
 
 /** Admin overview for the onboarding suite. */
@@ -54,15 +55,15 @@ export default {
       embeds: [embed],
       components: [
         row(
-          button({ id: customId('cfg', 'section', 'config', 'onboarding'), label: 'Welcome & security', emoji: '⚙️' }),
-          button({ id: customId('cfg', 'section', 'config', 'onboarding-security'), label: 'Leaver & channels', emoji: '🚪' }),
-          button({ id: customId('cfg', 'section', 'config', 'onboarding-roles'), label: 'Roles & events', emoji: '🎭' }),
-          button({ id: customId('openpanel-admin', 'reaction-roles'), label: 'Post role menu', emoji: '📌' }),
-          button({ id: customId('openpanel-admin', 'welcome-card'), label: 'Welcome card', emoji: '🖼️' }),
+          button({ id: customId('cfg', 'section', 'config', 'onboarding'), label: 'Welcome & security', emoji: icon('config') }),
+          button({ id: customId('cfg', 'section', 'config', 'onboarding-security'), label: 'Leaver & channels', emoji: icon('back') }),
+          button({ id: customId('cfg', 'section', 'config', 'onboarding-roles'), label: 'Roles & events', emoji: icon('lfg') }),
+          button({ id: customId('openpanel-admin', 'reaction-roles'), label: 'Post role menu', emoji: icon('bell') }),
+          button({ id: customId('openpanel-admin', 'welcome-card'), label: 'Welcome card', emoji: icon('image') }),
         ),
         row(
-          button({ id: customId('openpanel-admin', 'polls'), label: 'Polls & analytics', emoji: '📊', style: ButtonStyle.Success }),
-          button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: '📣' }),
+          button({ id: customId('openpanel-admin', 'polls'), label: 'Polls & analytics', emoji: icon('stats'), style: ButtonStyle.Success }),
+          button({ id: customId('openpanel-admin', 'announcements'), label: 'Announcements', emoji: icon('announcements') }),
         ),
         navRow({ backPanel: 'onboarding' }),
       ],

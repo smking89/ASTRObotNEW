@@ -37,9 +37,9 @@ export default {
       embeds: [embed],
       components: [
         row(
-          button({ id: customId('pprofile', 'mine'), label: 'My profile', emoji: '👤', style: ButtonStyle.Primary }),
-          button({ id: customId('pprofile', 'link'), label: 'Link account', emoji: '🔗' }),
-          button({ id: customId('pprofile', 'stats'), label: 'Server stats', emoji: '📊' }),
+          button({ id: customId('pprofile', 'mine'), label: 'My profile', emoji: icon('profile'), style: ButtonStyle.Primary }),
+          button({ id: customId('pprofile', 'link'), label: 'Link account', emoji: icon('link') }),
+          button({ id: customId('pprofile', 'stats'), label: 'Server stats', emoji: icon('stats') }),
         ),
       ],
     };

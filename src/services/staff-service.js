@@ -6,6 +6,7 @@ import { ValidationError } from '../core/errors.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { env } from '../config/env.js';
 
+import { icon } from '../ui/icons.js';
 /** Publishes the staff "Apply now" card into a channel. */
 export async function publishApplyPanel(guild, channelId) {
   if (!channelId) throw new ValidationError('Set a staff panel channel in `/config staff` first.');
@@ -22,7 +23,7 @@ export async function publishApplyPanel(guild, channelId) {
         footer: 'Applications are reviewed by the staff team',
       }),
     ],
-    components: [row(button({ id: customId('staff', 'apply'), label: 'Apply now', emoji: '📝', style: ButtonStyle.Success }))],
+    components: [row(button({ id: customId('staff', 'apply'), label: 'Apply now', emoji: icon('edit'), style: ButtonStyle.Success }))],
   });
 }
 

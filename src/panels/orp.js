@@ -5,6 +5,7 @@ import { findOrpZone, orpConfig, orpHex, orpLimitsText, orpPickOptions, orpState
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 const onOff = (value) => (value ? 'on' : 'off');
 
 /** /orp panel: players set and remove their dome, staff change the rules. */
@@ -40,9 +41,9 @@ export default {
         ],
         components: [
           row(
-            button({ id: pick('set'), label: 'Set ORP here', emoji: '🛡️', style: ButtonStyle.Success, disabled: !config.enabled }),
-            button({ id: pick('remove'), label: 'Remove my dome', emoji: '🗑️', style: ButtonStyle.Danger, disabled: !mine }),
-            button({ id: pick('refresh'), label: 'Refresh', emoji: '🔄' }),
+            button({ id: pick('set'), label: 'Set ORP here', emoji: icon('team'), style: ButtonStyle.Success, disabled: !config.enabled }),
+            button({ id: pick('remove'), label: 'Remove my dome', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !mine }),
+            button({ id: pick('refresh'), label: 'Refresh', emoji: icon('refresh') }),
           ),
         ],
       };
@@ -72,7 +73,7 @@ export default {
               })),
             }),
           ),
-          row(button({ id: pick('back'), label: 'Back', emoji: '↩️' })),
+          row(button({ id: pick('back'), label: 'Back', emoji: icon('back') })),
         ],
       };
     }
@@ -98,7 +99,7 @@ export default {
       ],
       components: [
         row(
-          button({ id: pick('enabled'), label: config.enabled ? 'ORP: on' : 'ORP: off', style: toggle(config.enabled), emoji: '🛡️' }),
+          button({ id: pick('enabled'), label: config.enabled ? 'ORP: on' : 'ORP: off', style: toggle(config.enabled), emoji: icon('team') }),
           button({ id: pick('buildingDamage'), label: `Building damage: ${onOff(config.buildingDamage)}`, style: toggle(config.buildingDamage) }),
           button({ id: pick('npcDamage'), label: `NPC damage: ${onOff(config.npcDamage)}`, style: toggle(config.npcDamage) }),
         ),
@@ -110,12 +111,12 @@ export default {
         row(
           button({ id: pick('section', 'expiresHours'), label: `Expires: ${config.expiresHours} h` }),
           button({ id: pick('section', 'radiation'), label: `Radiation: ${config.radiation || 'off'}` }),
-          button({ id: pick('refresh'), label: 'Refresh', emoji: '🔄' }),
+          button({ id: pick('refresh'), label: 'Refresh', emoji: icon('refresh') }),
         ),
         row(
-          button({ id: pick('set'), label: 'Set ORP here', emoji: '🛡️', style: ButtonStyle.Success, disabled: !config.enabled }),
-          button({ id: pick('remove'), label: 'Remove my dome', emoji: '🗑️', style: ButtonStyle.Danger }),
-          button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+          button({ id: pick('set'), label: 'Set ORP here', emoji: icon('team'), style: ButtonStyle.Success, disabled: !config.enabled }),
+          button({ id: pick('remove'), label: 'Remove my dome', emoji: icon('trash'), style: ButtonStyle.Danger }),
+          button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
         ),
       ],
     };

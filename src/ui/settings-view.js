@@ -5,7 +5,6 @@ import { truncate, formatNumber } from '../utils/format.js';
 import { buildEmbed } from './embeds.js';
 import { button, channelSelect, customId, navRow, roleSelect, row, stringSelect } from './components.js';
 import { icon } from './icons.js';
-
 /** Renders a settings section and its editable field picker. */
 
 export function formatSettingValue(value, field = null) {
@@ -107,8 +106,8 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
         }),
       ),
       row(
-        button({ id: customId('cfg', 'roleclear', panelId, section.id, activeRole.path), label: 'Clear', emoji: '🧹' }),
-        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: '↩️' }),
+        button({ id: customId('cfg', 'roleclear', panelId, section.id, activeRole.path), label: 'Clear', emoji: icon('refresh') }),
+        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: icon('back') }),
         button({ id: customId('nav', 'close'), label: 'Close', style: ButtonStyle.Danger }),
       ),
     );
@@ -129,7 +128,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
         }),
       ),
       row(
-        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: '↩️' }),
+        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: icon('back') }),
         button({ id: customId('nav', 'close'), label: 'Close', style: ButtonStyle.Danger }),
       ),
     );
@@ -148,7 +147,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
         }),
       ),
       row(
-        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: '↩️' }),
+        button({ id: customId('cfg', 'cancel', panelId, section.id), label: 'Cancel', emoji: icon('back') }),
         button({ id: customId('nav', 'close'), label: 'Close', style: ButtonStyle.Danger }),
       ),
     );
@@ -172,7 +171,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
   if (panelId === 'set') {
     controls.push(
       row(
-        button({ id: customId('cfg', 'section', 'set'), label: 'All quick settings', emoji: '⚡' }),
+        button({ id: customId('cfg', 'section', 'set'), label: 'All quick settings', emoji: icon('config') }),
         button({ id: customId('nav', 'close'), label: 'Close', style: ButtonStyle.Danger }),
       ),
     );
@@ -183,7 +182,7 @@ export function settingsPanelPayload({ ctx, panelId, section, backPanel = null, 
             button({
               id: customId('cfg', 'vehicles', 'config', section.id),
               label: 'Vehicle Settings Panel',
-              emoji: '🚗',
+              emoji: icon('vehicle'),
               style: ButtonStyle.Primary,
             }),
           ]
@@ -231,13 +230,13 @@ export function sectionListPayload({ sections, panelId, title, description, foot
               button({
                 id: customId('cfg', 'page', panelId, String(Math.max(1, page - 1))),
                 label: 'Previous',
-                emoji: icon('back'),
+                emoji: icon('prev'),
                 disabled: page <= 1,
               }),
               button({
                 id: customId('cfg', 'page', panelId, String(Math.min(pages, page + 1))),
                 label: 'Next',
-                emoji: icon('play'),
+                emoji: icon('next'),
                 disabled: page >= pages,
               }),
             ]

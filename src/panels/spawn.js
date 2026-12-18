@@ -6,6 +6,7 @@ import { listSpawnPoints } from '../services/spawn-points.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
 
+import { icon } from '../ui/icons.js';
 /** The order staff see first: the day-to-day NPCs, then loot and vehicles. */
 const CATEGORY_ORDER = ['npc', 'crate', 'vehicle', 'interactable', 'world'];
 const AMOUNTS = [1, 2, 3, 5, 10];
@@ -111,23 +112,23 @@ export default {
         button({
           id: customId('spawn', 'go', category, String(amount), entityArg, targetArg),
           label: 'Spawn now',
-          emoji: '✨',
+          emoji: icon('hub'),
           style: ButtonStyle.Success,
           disabled: !chosen,
         }),
         button({
           id: customId('spawn', 'repeat', category, String(amount), entityArg, targetArg),
           label: 'Repeat every…',
-          emoji: '⏰',
+          emoji: icon('clock'),
           disabled: !chosen,
         }),
         button({
           id: customId('spawn', 'refresh', category, String(amount), entityArg, targetArg),
           label: 'Refresh',
-          emoji: '🔄',
+          emoji: icon('refresh'),
         }),
-        button({ id: customId('nav', 'back', 'spawn'), label: 'Back', emoji: '↩️' }),
-        button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
+        button({ id: customId('nav', 'back', 'spawn'), label: 'Back', emoji: icon('back') }),
+        button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
       ),
     );
 

@@ -9,6 +9,7 @@ import {
   welcomeCardConfig,
 } from '../services/welcome-card-service.js';
 
+import { icon } from '../ui/icons.js';
 /** Admin preview and controls for the welcome card. Uploads use /welcome-card. */
 export default {
   id: 'welcome-card',
@@ -67,20 +68,20 @@ export default {
         button({
           id: customId('welcome-card', 'toggle'),
           label: config.enabled ? 'Turn card off' : 'Turn card on',
-          emoji: config.enabled ? '✖️' : '✅',
+          emoji: icon(config.enabled ? 'close' : 'check'),
           style: config.enabled ? ButtonStyle.Danger : ButtonStyle.Success,
         }),
         button({
           id: customId('welcome-card', 'removebg'),
           label: 'Remove background',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Secondary,
           disabled: !welcomeAssetFile(ctx.guildId, 'background'),
         }),
         button({
           id: customId('welcome-card', 'removelogo'),
           label: 'Remove logo',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Secondary,
           disabled: !welcomeAssetFile(ctx.guildId, 'logo'),
         }),

@@ -10,6 +10,7 @@ import { relativeTimestamp, truncate } from '../utils/format.js';
 import { formatTimeZone } from '../utils/timezone.js';
 import { timeZoneOptions } from '../config/timezones.js';
 
+import { icon } from '../ui/icons.js';
 /** Admin announcement scheduler: Discord and in-game messages on a clock. */
 export default {
   id: 'announcements',
@@ -125,24 +126,24 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('announcements', 'create'), label: 'New announcement', emoji: '➕', style: ButtonStyle.Success }),
+        button({ id: customId('announcements', 'create'), label: 'New announcement', emoji: icon('plus'), style: ButtonStyle.Success }),
         button({
           id: customId('announcements', 'toggle', selected?.id ?? 'none'),
           label: selected?.enabled ? 'Pause' : 'Resume',
-          emoji: selected?.enabled ? '⏸️' : '▶️',
+          emoji: icon(selected?.enabled ? 'pause' : 'play'),
           disabled: !selected,
         }),
         button({
           id: customId('announcements', 'send', selected?.id ?? 'none'),
           label: 'Send now',
-          emoji: '📤',
+          emoji: icon('mail'),
           style: ButtonStyle.Primary,
           disabled: !selected,
         }),
         button({
           id: customId('announcements', 'remove', selected?.id ?? 'none'),
           label: 'Delete',
-          emoji: '🗑️',
+          emoji: icon('trash'),
           style: ButtonStyle.Danger,
           disabled: !selected,
         }),

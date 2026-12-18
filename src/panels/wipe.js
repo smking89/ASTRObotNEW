@@ -21,6 +21,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { truncate } from '../utils/format.js';
 import { formatTimeZone } from '../utils/timezone.js';
 
+import { icon } from '../ui/icons.js';
 /** Wipe schedules are per server row, so a network can wipe one map at a time. */
 export default {
   id: 'wipe',
@@ -170,7 +171,7 @@ export default {
             button({
               id: customId('wipe', 'runyes', selected.id),
               label: 'Confirm run now',
-              emoji: '▶️',
+              emoji: icon('play'),
               style: ButtonStyle.Danger,
             }),
             button({ id: customId('wipe', 'cancel', selected.id), label: 'Cancel', style: ButtonStyle.Secondary }),
@@ -224,61 +225,61 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('wipe', 'create'), label: 'New profile', emoji: '➕', style: ButtonStyle.Success }),
+        button({ id: customId('wipe', 'create'), label: 'New profile', emoji: icon('plus'), style: ButtonStyle.Success }),
         button({
           id: customId('wipe', 'settime', selected?.id ?? 'none'),
           label: 'Set time',
-          emoji: '🕒',
+          emoji: icon('clock'),
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'messages', selected?.id ?? 'none'),
           label: 'Messages',
-          emoji: '✍️',
+          emoji: icon('templates'),
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'dry', selected?.id ?? 'none'),
           label: 'Dry run',
-          emoji: '🧪',
+          emoji: icon('check'),
           disabled: !selected,
         }),
         button({
           id: customId('history', 'server', ctx.guildId, 'open', 365, 'wipe', 1),
           label: 'History',
-          emoji: '📜',
+          emoji: icon('wiki'),
         }),
       ),
       row(
         button({
           id: customId('wipe', 'ingame', selected?.id ?? 'none'),
           label: selected && Number(selected.announce_in_game) ? 'In-game on' : 'In-game off',
-          emoji: '🎮',
+          emoji: icon('games'),
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'discord', selected?.id ?? 'none'),
           label: selected && Number(selected.announce_in_discord ?? 1) ? 'Discord on' : 'Discord off',
-          emoji: '💬',
+          emoji: icon('support'),
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'restart', selected?.id ?? 'none'),
           label: 'Restart setup',
-          emoji: '🔁',
+          emoji: icon('refresh'),
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'run', selected?.id ?? 'none'),
           label: 'Run now',
-          emoji: '▶️',
+          emoji: icon('play'),
           style: ButtonStyle.Primary,
           disabled: !selected,
         }),
         button({
           id: customId('wipe', 'toggle', selected?.id ?? 'none'),
           label: 'Toggle restart',
-          emoji: '🔄',
+          emoji: icon('refresh'),
           disabled: !selected,
         }),
       ),

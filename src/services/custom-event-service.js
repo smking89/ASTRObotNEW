@@ -44,6 +44,7 @@ import { addZone, listZones } from './zone-service.js';
 import { buildTeleportCommand } from './zones/portal-domes.js';
 import { runZoneCommands } from './zones/zone-store.js';
 
+import { icon } from '../ui/icons.js';
 const log = createLogger('custom-events');
 
 export const CUSTOM_EVENT_DEFS = Object.freeze({
@@ -1054,13 +1055,13 @@ function buildEventCardPayload({ def, event, config, teleported = 0, spawned = 0
           button({
             id: customId('eventpost', 'join', event.id),
             label: 'Join Event',
-            emoji: '✅',
+            emoji: icon('check'),
             style: ButtonStyle.Success,
           }),
           button({
             id: customId('eventpost', 'leave', event.id),
             label: 'Leave Event',
-            emoji: '❌',
+            emoji: icon('close'),
             style: ButtonStyle.Secondary,
           }),
         ),

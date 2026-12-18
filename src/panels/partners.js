@@ -13,6 +13,7 @@ import {
   partnershipEnded,
 } from '../services/partner-board.js';
 
+import { icon } from '../ui/icons.js';
 const isOwner = (ctx) => Boolean(ctx.guild?.ownerId && String(ctx.guild.ownerId) === String(ctx.userId));
 
 export default {
@@ -53,14 +54,14 @@ export default {
               button({
                 id: customId('partners', 'accept', offer.id),
                 label: `Accept ${offer.server_name}`.slice(0, 80),
-                emoji: '🤝',
+                emoji: icon('lfg'),
                 style: ButtonStyle.Success,
               }),
             ),
           ),
         );
       }
-      controls.push(row(button({ id: customId('partners', 'open'), label: 'Back to partners', emoji: '↩️' })));
+      controls.push(row(button({ id: customId('partners', 'open'), label: 'Back to partners', emoji: icon('back') })));
       return { embeds: [embed], components: controls };
     }
 
@@ -133,12 +134,12 @@ export default {
         button({
           id: customId('partners', 'post', duration, currency, String(minutes)),
           label: 'Post offer',
-          emoji: '📝',
+          emoji: icon('edit'),
           style: ButtonStyle.Success,
           disabled: !isOwner(ctx),
         }),
-        button({ id: customId('partners', 'browse'), label: 'Browse offers', emoji: '🔎' }),
-        button({ id: customId('partners', 'open'), label: 'Refresh', emoji: '🔄' }),
+        button({ id: customId('partners', 'browse'), label: 'Browse offers', emoji: icon('search') }),
+        button({ id: customId('partners', 'open'), label: 'Refresh', emoji: icon('refresh') }),
       ),
       ...(isOwner(ctx) && mine.some((offer) => offer.status === 'open')
         ? [
@@ -150,7 +151,7 @@ export default {
                   button({
                     id: customId('partners', 'close', offer.id),
                     label: `Close ${offer.server_name}`.slice(0, 80),
-                    emoji: '✖️',
+                    emoji: icon('close'),
                     style: ButtonStyle.Danger,
                   }),
                 ),

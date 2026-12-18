@@ -9,6 +9,7 @@ import { boothAdjustRows } from '../../ui/tp-views.js';
 import { colourLabel } from '../../config/colour-words.js';
 import { button, customId, row } from '../../ui/components.js';
 
+import { icon } from '../../ui/icons.js';
 export default {
   name: 'create',
   description: 'Make a glowing booth at your feet. Only the name is needed.',
@@ -111,23 +112,23 @@ export default {
           button({
             id: customId('tp', 'booth-save', booth.name),
             label: 'Gather POS here',
-            emoji: '📍',
+            emoji: icon('map'),
             style: ButtonStyle.Primary,
           }),
           button({
             id: customId('tp', 'booth-move', booth.name),
             label: 'Center box on me',
-            emoji: '📦',
+            emoji: icon('item'),
           }),
           button({
             id: customId('tp', 'booth-messages', booth.name),
             label: 'Messages',
-            emoji: '💬',
+            emoji: icon('support'),
           }),
           button({
             id: customId('tp', 'booth-go', booth.name),
             label: 'Teleport me there',
-            emoji: '🎯',
+            emoji: icon('bounty'),
           }),
         ),
         ...boothAdjustRows(booth),

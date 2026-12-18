@@ -14,6 +14,7 @@ import { listGuilds } from '../db/repositories/guilds.js';
 import { trackAction } from './analytics-tracker.js';
 import { normalizeStructureName } from './template-builder.js';
 
+import { icon } from '../ui/icons.js';
 const log = createLogger('vip-store');
 
 export const VIP_STORE_MARKER = 'AstroBot · vip store';
@@ -191,29 +192,29 @@ export function vipItemPayload({ guildId, item }) {
         button({
           id: customId('vip-buy', 'claim', item.id),
           label: 'Claim free kit',
-          emoji: '🎁',
+          emoji: icon('rewards'),
           style: ButtonStyle.Success,
         }),
       );
     } else {
-      if (url) buttons.push(linkButton({ label: `Buy on Cash App · $${price}`, url, emoji: '💵' }));
+      if (url) buttons.push(linkButton({ label: `Buy on Cash App · $${price}`, url, emoji: icon('money') }));
       buttons.push(
         button({
           id: customId('vip-buy', 'paid', item.id),
           label: 'I paid · open ticket',
-          emoji: '🧾',
+          emoji: icon('card'),
           style: ButtonStyle.Primary,
         }),
         button({
           id: customId('vip-buy', 'gift', item.id),
           label: 'Gift this kit',
-          emoji: '🎁',
+          emoji: icon('rewards'),
           style: ButtonStyle.Secondary,
         }),
         button({
           id: customId('vip-buy', 'coupon', item.id),
           label: 'Coupon code',
-          emoji: '🏷️',
+          emoji: icon('badge'),
           style: ButtonStyle.Secondary,
         }),
       );
@@ -487,26 +488,26 @@ export async function openPurchaseTicket({ guild, member, item, giftTo = null, c
                 linkButton({
                   label: `Pay $${purchase.price} on Cash App`,
                   url: cashAppPayUrl(guild.id, purchase.price),
-                  emoji: '💵',
+                  emoji: icon('money'),
                 }),
               ]
             : []),
           button({
             id: customId('vip-buy', 'deliver', purchase.id),
             label: 'Delivered',
-            emoji: '✅',
+            emoji: icon('check'),
             style: ButtonStyle.Success,
           }),
           button({
             id: customId('vip-buy', 'refund', purchase.id),
             label: 'Refund',
-            emoji: '↩️',
+            emoji: icon('back'),
             style: ButtonStyle.Secondary,
           }),
           button({
             id: customId('vip-buy', 'close', purchase.id),
             label: 'Close ticket',
-            emoji: '🔒',
+            emoji: icon('lock'),
             style: ButtonStyle.Danger,
           }),
         ),

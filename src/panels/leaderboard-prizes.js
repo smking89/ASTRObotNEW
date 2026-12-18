@@ -7,6 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 const describe = (amounts) =>
@@ -63,12 +64,12 @@ export default {
         }),
       ),
       row(
-        button({ id: customId('lbprize', 'edit', period, metric), label: 'Set prizes', emoji: '🎁', style: ButtonStyle.Primary }),
-        button({ id: customId('lbprize', 'clear', period, metric), label: 'Clear', emoji: '✖️' }),
+        button({ id: customId('lbprize', 'edit', period, metric), label: 'Set prizes', emoji: icon('rewards'), style: ButtonStyle.Primary }),
+        button({ id: customId('lbprize', 'clear', period, metric), label: 'Clear', emoji: icon('close') }),
         button({
           id: customId('lbprize', 'display', period),
           label: shown === period ? 'Shown on boards' : 'Show this period',
-          emoji: '🖼️',
+          emoji: icon('image'),
           disabled: shown === period,
         }),
       ),

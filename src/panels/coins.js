@@ -8,6 +8,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { formatCoins, formatNumber, formatSigned, relativeTimestamp, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /coins fallback panel. */
 export default {
   id: 'coins',
@@ -46,11 +47,11 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('eco', 'deposit'), label: 'Deposit', emoji: '🏦', style: ButtonStyle.Primary }),
-        button({ id: customId('eco', 'withdraw'), label: 'Withdraw', emoji: '👛' }),
-        button({ id: customId('eco', 'send'), label: 'Send coins', emoji: '✉️' }),
+        button({ id: customId('eco', 'deposit'), label: 'Deposit', emoji: icon('money'), style: ButtonStyle.Primary }),
+        button({ id: customId('eco', 'withdraw'), label: 'Withdraw', emoji: icon('wallet') }),
+        button({ id: customId('eco', 'send'), label: 'Send coins', emoji: icon('mail') }),
       ),
-      row(button({ id: customId('eco', 'daily'), label: 'Daily bonus', emoji: '🎁', style: ButtonStyle.Success })),
+      row(button({ id: customId('eco', 'daily'), label: 'Daily bonus', emoji: icon('rewards'), style: ButtonStyle.Success })),
       navRow({ backPanel: 'coins' }),
     ];
 

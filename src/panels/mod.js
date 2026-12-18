@@ -8,6 +8,7 @@ import { relativeTimestamp, truncate } from '../utils/format.js';
 import { getLink } from '../db/repositories/links.js';
 import { playerCombatLine } from '../services/ucord-read-model.js';
 
+import { icon } from '../ui/icons.js';
 /** /mod opens this panel: punishment tracking, active cases and log routing. */
 export default {
   id: 'mod',
@@ -96,10 +97,10 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('mod', 'warn'), label: 'Warn', emoji: '⚠️' }),
-        button({ id: customId('mod', 'mute'), label: 'Mute', emoji: '🔇' }),
-        button({ id: customId('mod', 'jail'), label: 'Jail', emoji: '⛓️' }),
-        button({ id: customId('mod', 'note'), label: 'Note', emoji: '📝' }),
+        button({ id: customId('mod', 'warn'), label: 'Warn', emoji: icon('warning') }),
+        button({ id: customId('mod', 'mute'), label: 'Mute', emoji: icon('mic') }),
+        button({ id: customId('mod', 'jail'), label: 'Jail', emoji: icon('lock') }),
+        button({ id: customId('mod', 'note'), label: 'Note', emoji: icon('edit') }),
       ),
     ];
 

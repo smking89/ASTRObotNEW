@@ -5,6 +5,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /bounty panel. */
 export default {
   id: 'bounty',
@@ -31,7 +32,7 @@ export default {
     });
 
     const controls = [
-      row(button({ id: customId('bounty', 'place'), label: 'Place a bounty', emoji: '🎯', style: ButtonStyle.Danger })),
+      row(button({ id: customId('bounty', 'place'), label: 'Place a bounty', emoji: icon('bounty'), style: ButtonStyle.Danger })),
       navRow({ backPanel: 'bounty' }),
     ];
 

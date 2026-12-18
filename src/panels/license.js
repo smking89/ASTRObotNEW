@@ -6,6 +6,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row } from '../ui/components.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /license fallback panel. */
 export default {
   id: 'license',
@@ -40,9 +41,9 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('lic', 'activate'), label: 'Activate key', emoji: '🔑', style: ButtonStyle.Success }),
-        button({ id: customId('lic', 'manage'), label: 'Manage', emoji: '⚙️', disabled: licenses.length === 0 }),
-        button({ id: customId('lic', 'transfer'), label: 'Transfer', emoji: '🔁', disabled: licenses.length === 0 }),
+        button({ id: customId('lic', 'activate'), label: 'Activate key', emoji: icon('lock'), style: ButtonStyle.Success }),
+        button({ id: customId('lic', 'manage'), label: 'Manage', emoji: icon('config'), disabled: licenses.length === 0 }),
+        button({ id: customId('lic', 'transfer'), label: 'Transfer', emoji: icon('refresh'), disabled: licenses.length === 0 }),
       ),
       navRow({ backPanel: 'license' }),
     ];

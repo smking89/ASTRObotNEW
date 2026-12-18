@@ -19,6 +19,7 @@ import {
   renderBuilderPreviewImage,
 } from '../services/template-builder-service.js';
 
+import { icon } from '../ui/icons.js';
 const EMOJI_LABELS = Object.freeze({
   '💀': 'Skull',
   '🔫': 'Gun',
@@ -185,27 +186,27 @@ export default {
       button({
         id: customId('builder', 'undo'),
         label: 'Undo',
-        emoji: '↩️',
+        emoji: icon('back'),
       }),
       button({
         id: customId('builder', 'brush'),
         label: doc.brush === 'base' ? 'Target: Message Text' : 'Target: Last Token',
-        emoji: '🎨',
+        emoji: icon('palette'),
       }),
       button({
         id: customId('builder', 'newline'),
         label: 'New Line',
-        emoji: '📝',
+        emoji: icon('edit'),
       }),
       button({
         id: customId('builder', 'word'),
         label: 'Custom Word',
-        emoji: '✏️',
+        emoji: icon('config'),
       }),
       button({
         id: customId('builder', 'save'),
         label: 'Save',
-        emoji: '✅',
+        emoji: icon('check'),
         style: ButtonStyle.Success,
       }),
     );

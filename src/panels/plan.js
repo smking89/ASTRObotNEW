@@ -7,6 +7,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, linkButton, navRow, row, stringSelect } from '../ui/components.js';
 import { relativeTimestamp } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** Self-serve subscription seats for the server owner. */
 export default {
   id: 'plan',
@@ -118,7 +119,7 @@ export default {
             button({
               id: customId('plan', 'detach'),
               label: 'Release this server',
-              emoji: '🔓',
+              emoji: icon('lock'),
               style: ButtonStyle.Danger,
             }),
           );
@@ -127,17 +128,17 @@ export default {
             button({
               id: customId('plan', 'attach'),
               label: 'Use a seat here',
-              emoji: '➕',
+              emoji: icon('plus'),
               style: ButtonStyle.Success,
             }),
           );
         } else {
-          actions.push(button({ id: customId('plan', 'full'), label: 'All seats used', emoji: '🚫', disabled: true }));
+          actions.push(button({ id: customId('plan', 'full'), label: 'All seats used', emoji: icon('ban'), disabled: true }));
         }
 
         const movable = attachedToYou ? others.length : summary.used;
         if (movable > 0) {
-          actions.push(button({ id: customId('plan', 'transfer'), label: 'Move a seat here', emoji: '🔀' }));
+          actions.push(button({ id: customId('plan', 'transfer'), label: 'Move a seat here', emoji: icon('refresh') }));
         }
       }
       if (actions.length > 0) rows.push(row(...actions));
@@ -147,7 +148,7 @@ export default {
             button({
               id: customId('plan', 'trial'),
               label: 'Start 14-day Pro trial',
-              emoji: '🎁',
+              emoji: icon('rewards'),
               style: ButtonStyle.Success,
             }),
           ),
@@ -157,10 +158,10 @@ export default {
 
     const addOns = [];
     if (config.seatMonthlyUrl) {
-      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: config.seatMonthlyUrl, emoji: '➕' }));
+      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: config.seatMonthlyUrl, emoji: icon('plus') }));
     }
     if (config.seatYearlyUrl) {
-      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.yearlyLabel}`, url: config.seatYearlyUrl, emoji: '📅' }));
+      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.yearlyLabel}`, url: config.seatYearlyUrl, emoji: icon('timeline') }));
     }
     if (addOns.length > 0) rows.push(row(...addOns));
 

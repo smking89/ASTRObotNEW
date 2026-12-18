@@ -8,6 +8,7 @@ import { personalRank } from '../ui/rank-icons.js';
 import { badgeAttachment, badgeImage, iconAttachment, iconUrl } from '../ui/badge-assets.js';
 import { badgeDefinition, badgesFor } from '../services/badge-service.js';
 
+import { icon } from '../ui/icons.js';
 const BADGES = [
   { id: 'first_blood', label: 'First Blood', requirement: '1 kill' },
   { id: 'hunter', label: 'Hunter', requirement: '100 kills' },
@@ -69,9 +70,9 @@ export default {
 
     const controls = [
       row(
-        button({ id: customId('bp', 'open'), label: 'Battle pass', emoji: '🎖️' }),
-        button({ id: customId('prog', 'prestige'), label: 'Prestige', emoji: '🌟', style: ButtonStyle.Success, disabled: data.level < MAX_LEVEL }),
-        button({ id: customId('prog', 'board'), label: 'Leaderboards', emoji: '🏆' }),
+        button({ id: customId('bp', 'open'), label: 'Battle pass', emoji: icon('pass') }),
+        button({ id: customId('prog', 'prestige'), label: 'Prestige', emoji: icon('star'), style: ButtonStyle.Success, disabled: data.level < MAX_LEVEL }),
+        button({ id: customId('prog', 'board'), label: 'Leaderboards', emoji: icon('trophy') }),
       ),
       navRow({ backPanel: 'progression' }),
     ];

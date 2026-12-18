@@ -7,6 +7,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { pollAdminEmbed, pollIsOpen } from '../services/poll-service.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** Admin poll manager; basic totals by default, voter profiles on demand. */
 export default {
   id: 'polls',
@@ -66,31 +67,31 @@ export default {
         button({
           id: customId('polls', 'create', ctx.channelId ?? 'none'),
           label: 'Create poll',
-          emoji: '➕',
+          emoji: icon('plus'),
           style: ButtonStyle.Success,
           disabled: !config.enabled,
         }),
         button({
           id: customId('polls', 'view', 'basic', selected?.id ?? 'none'),
           label: 'Basic',
-          emoji: '📊',
+          emoji: icon('poll'),
           disabled: !selected || !advanced,
         }),
         button({
           id: customId('polls', 'view', 'advanced', selected?.id ?? 'none'),
           label: 'Advanced',
-          emoji: '🔎',
+          emoji: icon('search'),
           style: ButtonStyle.Primary,
           disabled: !selected || advanced,
         }),
         button({
           id: customId('polls', 'end', selected?.id ?? 'none'),
           label: 'End selected',
-          emoji: '🏁',
+          emoji: icon('check'),
           style: ButtonStyle.Danger,
           disabled: !selected || !pollIsOpen(selected),
         }),
-        button({ id: customId('polls', 'refresh', selected?.id ?? 'none'), label: 'Refresh', emoji: '🔄' }),
+        button({ id: customId('polls', 'refresh', selected?.id ?? 'none'), label: 'Refresh', emoji: icon('refresh') }),
       ),
     );
 

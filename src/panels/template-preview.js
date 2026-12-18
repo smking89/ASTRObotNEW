@@ -16,6 +16,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /**
  * Confirmation page for a template apply.
  *
@@ -151,18 +152,18 @@ export default {
                 button({
                   id: customId('templates', 'prune', selected, encoded),
                   label: 'Update & prune',
-                  emoji: '♻️',
+                  emoji: icon('game_recycler'),
                   style: ButtonStyle.Primary,
                 }),
                 button({
                   id: customId('templates', 'confirm', selected, encoded),
                   label: 'Confirm & replace server',
-                  emoji: '⚠️',
+                  emoji: icon('warning'),
                   style: ButtonStyle.Danger,
                 }),
               ]
             : []),
-          button({ id: customId('templates', 'open'), label: 'Cancel', emoji: '✖️' }),
+          button({ id: customId('templates', 'open'), label: 'Cancel', emoji: icon('close') }),
         ),
         navRow({ backPanel: 'templates', showClose: false }),
       ],

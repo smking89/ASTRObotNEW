@@ -6,6 +6,7 @@ import { button, customId, navRow, row } from '../ui/components.js';
 import { GAME_PRESETS, SERVER_PRESETS, presetPreview, quickConfigSummary } from '../services/quick-config-service.js';
 import { truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** One screen for the presets a new owner needs first. */
 export default {
   id: 'quick-config',
@@ -36,10 +37,10 @@ export default {
             button({
               id: customId('quickset', 'apply', params.preview, params.kind ?? 'server'),
               label: 'Apply',
-              emoji: '✅',
+              emoji: icon('check'),
               style: ButtonStyle.Success,
             }),
-            button({ id: customId('quickset', 'cancel'), label: 'Cancel', emoji: '✖️', style: ButtonStyle.Secondary }),
+            button({ id: customId('quickset', 'cancel'), label: 'Cancel', emoji: icon('close'), style: ButtonStyle.Secondary }),
           ),
           navRow({ backPanel: 'config', refreshArgs: ['quick-config'] }),
         ],
@@ -83,7 +84,7 @@ export default {
           button({
             id: customId('quickset', 'server', key),
             label: entry.label,
-            emoji: '✨',
+            emoji: icon('hub'),
             style: key === 'balanced' ? ButtonStyle.Primary : ButtonStyle.Secondary,
           }),
         ),
@@ -93,7 +94,7 @@ export default {
           button({
             id: customId('quickset', 'games', key),
             label: `Games: ${entry.label}`,
-            emoji: '🎮',
+            emoji: icon('games'),
             style: ButtonStyle.Secondary,
           }),
         ),

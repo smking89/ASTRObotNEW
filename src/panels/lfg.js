@@ -9,6 +9,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { relativeTimestamp, truncate } from '../utils/format.js';
 
+import { icon } from '../ui/icons.js';
 /** /lfg fallback panel: create, browse, manage and close listings. */
 export default {
   id: 'lfg',
@@ -52,7 +53,7 @@ export default {
           button({
             id: customId('lfg', canLeave ? 'leave' : 'join', post.id),
             label: canLeave ? 'Leave' : 'Join',
-            emoji: canLeave ? '👋' : '🙋',
+            emoji: icon(canLeave ? 'onboarding' : 'lfg'),
             style: canLeave ? ButtonStyle.Secondary : ButtonStyle.Success,
             disabled: isOwner || (!canJoin && !canLeave),
           }),
@@ -127,11 +128,11 @@ export default {
         button({
           id: customId('lfg', 'create'),
           label: 'Create listing',
-          emoji: '➕',
+          emoji: icon('plus'),
           style: ButtonStyle.Success,
           disabled: !enabled,
         }),
-        button({ id: customId('lfg', 'browse'), label: 'Browse', emoji: '🔎' }),
+        button({ id: customId('lfg', 'browse'), label: 'Browse', emoji: icon('search') }),
       ),
       navRow({ backPanel: 'lfg' }),
     );

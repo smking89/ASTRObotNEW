@@ -75,13 +75,13 @@ export default {
             button({
               id: customId('summons', 'page', String(page - 1)),
               label: 'Previous',
-              emoji: icon('back'),
+              emoji: icon('prev'),
               disabled: page <= 1,
             }),
             button({
               id: customId('summons', 'page', String(page + 1)),
               label: 'Next',
-              emoji: icon('play'),
+              emoji: icon('next'),
               disabled: page >= pages,
             }),
           ]

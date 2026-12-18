@@ -19,6 +19,7 @@ import {
   voteCounts,
 } from '../db/repositories/polls.js';
 
+import { icon } from '../ui/icons.js';
 export const MIN_POLL_OPTIONS = 2;
 export const MAX_POLL_OPTIONS = 10;
 
@@ -159,7 +160,7 @@ export function pollActionRows(poll) {
       ),
     );
   }
-  rows.push(row(button({ id: customId('polls', 'results', poll.id), label: 'Results', emoji: '📊', style: ButtonStyle.Primary })));
+  rows.push(row(button({ id: customId('polls', 'results', poll.id), label: 'Results', emoji: icon('poll'), style: ButtonStyle.Primary })));
   return rows;
 }
 
