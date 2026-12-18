@@ -35,7 +35,7 @@ export function supportPayload({ audience = 'player', atLimit = false } = {}) {
   if (audience === 'player') options.push('🎫 OPEN TICKET');
 
   const embed = buildEmbed({
-    title: '🎧  𝙎𝙐𝙋𝙋𝙊𝙍𝙏',
+    title: '🎫  𝙎𝙐𝙋𝙋𝙊𝙍𝙏',
     color: COLORS.info,
     description: 'Need help with bans, bugs, or account issues? Tap a button below to open a private ticket.',
     fields: [{ name: 'Options', value: options.join('\n') }],
