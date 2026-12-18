@@ -34,14 +34,15 @@ const DENY_POST = Object.freeze({
 });
 
 /** The old posted line, kept so it can be found and removed. */
-const COUNT_LINE = '🌐[\\s-]*\\d+[\\s-]*[｜|][\\s-]*⏰\\uFE0F?[\\s-]*\\d+';
+const COUNT_LINE = '🌐[\\s-]*\\d+[\\s-]*(?:[｜|]|-+)[\\s-]*⏰\\uFE0F?[\\s-]*\\d+';
 const LINE = new RegExp(`^${COUNT_LINE}$`, 'u');
 /**
  * Counter prefix: the plain "3-online-1-queue" form, the new
- * "🌐 10 | ⏰️ 3" form, its Discord hyphen form "🌐-10-|-⏰️-3", and the old
- * emoji forms that a live channel may still carry until the next rename.
+ * "🌐 10 | ⏰️ 3" form, its Discord-rendered forms "🌐-10-|-⏰️-3" /
+ * "🌐-10--⏰-3", and the old emoji forms that a live channel may still carry
+ * until the next rename.
  */
-const COUNT_PREFIX = '🌐[\\s-]*\\d*[\\s-]*[｜|][\\s-]*⏰\\uFE0F?[\\s-]*\\d*';
+const COUNT_PREFIX = '🌐[\\s-]*\\d*[\\s-]*(?:[｜|]|-+)[\\s-]*⏰\\uFE0F?[\\s-]*\\d*';
 const PREFIX = new RegExp(`^(?:\\d+-online-\\d+-queue|${COUNT_PREFIX})`, 'u');
 /** Label used when the suffix was lost in an earlier rename. */
 export const DEFAULT_STATS_BASE = Object.freeze({
@@ -121,7 +122,7 @@ function claimsByName(channel, scope) {
   const base = statsChannelBase(name);
   const global = isGlobalStats(channel, name);
   if (scope === 'global' ? !global : global) return false;
-  if (/player/i.test(base) && /queue/i.test(base)) return true;
+  if (/player/i.test(plain(base)) && /queue/i.test(plain(base))) return true;
   if (PREFIX.test(name) && !base) {
     // A bare counter is only ours inside a status/server category. Without
     // that guard a player channel called "🌐0｜⏰0" in any category would be

@@ -2922,6 +2922,7 @@ async function main() {
       statsChannelBase('🌐10｜⏰3') === '' &&
       statsChannelBase('🌐 10 | ⏰️ 3') === '' &&
       statsChannelBase('🌐-12-|-⏰️-3') === '' &&
+      statsChannelBase('🌐-12--⏰-3') === '' &&
       statsChannelBase('🌐-12｜⏰-3') === '' &&
       statsChannelBase('🌐 2 | ⏰️ 1・global-players-queue') === 'global-players-queue' &&
       statsChannelBase('🌐2｜⏰1・global-players-queue') === 'global-players-queue',
@@ -2995,7 +2996,9 @@ async function main() {
       claimsStatsChannel({ name: '🌐 4 | ⏰️ 1', parent: { name: 'Server' } }, 'global') === false &&
       isGlobalStats({ name: '🌐 0 | ⏰️ 0', parent: { name: 'GLOBAL-STATUS' } }) === true &&
       claimsStatsChannel({ name: 'players-queue', parent: { name: 'Server' } }, 'regional') === true &&
-      claimsStatsChannel({ name: 'global-players-queue', parent: { name: 'Server' } }, 'global') === true,
+      claimsStatsChannel({ name: 'global-players-queue', parent: { name: 'Server' } }, 'global') === true &&
+      claimsStatsChannel({ name: '👥・𝗉𝗅𝖺𝗒𝖾𝗋𝗌-𝗊𝗎𝖾𝗎𝖾', parent: { name: '🎮・𝐒𝐄𝐑𝐕𝐄𝐑' } }, 'regional') === true &&
+      claimsStatsChannel({ name: '👥・𝗀𝗅𝗈𝖻𝖺𝗅-𝗉𝗅𝖺𝗒𝖾𝗋𝗌-𝗊𝗎𝖾𝗎𝖾', parent: { name: '🎮・𝐒𝐄𝐑𝐕𝐄𝐑' } }, 'global') === true,
   );
 
   // --- panels ------------------------------------------------------------
@@ -3688,6 +3691,48 @@ async function main() {
     if (queues.length !== 0) throw new Error('reapply created a duplicate players-queue channel');
     if ([...fresh.channels.values()].length !== before) throw new Error('reapply changed the channel count');
     if (queue.name !== '🌐 12 | ⏰️ 3') throw new Error('reapply changed the live title');
+  });
+
+  await okAsync('template prune updates a live layout and removes extra channels and categories', async () => {
+    const { planTemplatePrune } = await import('../src/services/template-service.js');
+    const guildId = '920000000000000301';
+    ensureGuild({ id: guildId, name: 'Prune Live Guild' });
+    const fresh = makeTemplateGuild('Live Prune');
+    fresh.guild.id = guildId;
+    const payload = getPresetTemplate('minimal').payload;
+    const oldInfo = await fresh.guild.channels.create({ name: '📢・𝐎𝐋𝐃 𝐈𝐍𝐅𝐎', type: ChannelType.GuildCategory });
+    const oldEmpty = await fresh.guild.channels.create({ name: '🗑️・old-empty', type: ChannelType.GuildCategory });
+    const extra = await fresh.guild.channels.create({ name: 'old-extra', type: ChannelType.GuildText, parent: oldInfo.id });
+    const keepSetting = await fresh.guild.channels.create({ name: 'killfeed', type: ChannelType.GuildText, parent: oldInfo.id });
+    const system = await fresh.guild.channels.create({ name: 'system-rules', type: ChannelType.GuildText, parent: oldInfo.id });
+    const queue = await fresh.guild.channels.create({ name: 'players-queue', type: ChannelType.GuildText, parent: oldInfo.id });
+    fresh.guild.systemChannelId = system.id;
+    patchGuildSetting(guildId, 'channels.killfeed', keepSetting.id, { actorId: ALICE });
+
+    const planned = planTemplatePrune(fresh.guild, payload);
+    if (!planned.channels.includes('old-extra')) throw new Error(`prune plan missed old-extra: ${planned.channels.join(', ')}`);
+    if (!planned.categories.includes(oldEmpty.name)) throw new Error('prune plan missed the empty old category');
+    if (planned.channels.includes('players-queue') || planned.channels.includes('killfeed')) {
+      throw new Error('prune plan included a kept channel');
+    }
+
+    const result = await applyGuildTemplate(fresh.guild, payload, { prune: true, actorId: ALICE });
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+    if (result.wiped) throw new Error('prune used wipe mode');
+    if (result.prunedChannels !== 1) throw new Error(`prunedChannels=${result.prunedChannels}`);
+    if (result.prunedCategories < 1) throw new Error(`prunedCategories=${result.prunedCategories}`);
+    const left = [...fresh.channels.values()];
+    if (left.some((channel) => channel.name === 'old-extra')) throw new Error('extra channel was not pruned');
+    if (left.some((channel) => channel.name === oldEmpty.name)) throw new Error('empty old category was not pruned');
+    const keptQueue = left.find((channel) => channel.id === queue.id);
+    if (!keptQueue) throw new Error('matching players-queue was deleted');
+    if (normalizeStructureName(keptQueue.parent?.name ?? left.find((channel) => channel.id === keptQueue.parentId)?.name) !== 'server') {
+      throw new Error('matching players-queue was not moved to the new category');
+    }
+    if (!left.some((channel) => channel.id === keepSetting.id)) throw new Error('settings channel was pruned');
+    if (!left.some((channel) => channel.id === system.id)) throw new Error('system channel was pruned');
+    if (!left.some((channel) => channel.id === oldInfo.id)) throw new Error('category with kept channels was deleted');
+    if (!result.rollback?.id) throw new Error('prune did not save an undo copy');
   });
 
   await okAsync('every preset ships a read-only bot-updates channel', async () => {

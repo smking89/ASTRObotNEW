@@ -141,28 +141,34 @@ export default {
       });
     }
 
-    if (action === 'confirm') {
+    if (action === 'confirm' || action === 'prune') {
       const preset = getPresetTemplate(templateId);
       const template = preset ?? getTemplate(ctx.guildId, templateId);
       if (!template) throw new ValidationError('That template no longer exists.');
 
       const sections = decodeTemplateSections(ctx.args?.[2]);
+      const prune = action === 'prune';
 
-      // The preview hides the confirm button when this fails, but a stale
+      // The preview hides the confirm buttons when this fails, but a stale
       // button must not bypass the same check.
       const preflight = templatePreflight(ctx.guild, template.payload ?? {});
       if (!preflight.ok) throw new ValidationError(preflight.blockers.join(' '));
 
-      // Deleting a layout and recreating it can take longer than Discord's
-      // three-second window.
+      // Applying a layout can take longer than Discord's three-second window.
       await ctx.deferUpdate();
       const result = await applyGuildTemplate(ctx.guild, template.payload, {
         actorId: ctx.userId,
         parts: sections,
-        wipe: true,
+        wipe: !prune,
+        prune,
       });
       const lines = [
-        `Applied ${preset ? 'built-in layout ' : ''}**${template.name}**.`,
+        prune
+          ? `Updated live server with ${preset ? 'built-in layout ' : ''}**${template.name}** and pruned extras.`
+          : `Applied ${preset ? 'built-in layout ' : ''}**${template.name}**.`,
+        prune
+          ? `Removed ${result.prunedChannels ?? 0} extra channel(s) and ${result.prunedCategories ?? 0} category(s); matching channels kept their messages.`
+          : null,
         result.wiped
           ? `Deleted ${result.wiped.channelsDeleted} channel(s) and ${result.wiped.rolesDeleted} role(s) first.`
           : null,
@@ -187,7 +193,7 @@ export default {
       ].filter(Boolean);
 
       const notice = lines.join('\n');
-      return showTemplateResult(ctx, '✅ Template applied', {
+      return showTemplateResult(ctx, prune ? '✅ Live server updated' : '✅ Template applied', {
         selected: preset ? preset.id : template.id,
         notice,
         rollback: result.rollback?.id ?? null,

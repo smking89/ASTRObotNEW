@@ -4,6 +4,7 @@ import { getTemplate } from '../db/repositories/templates.js';
 import {
   filterTemplateParts,
   planGuildTemplate,
+  planTemplatePrune,
   templatePreflight,
   TEMPLATE_SECTIONS,
   decodeTemplateSections,
@@ -18,9 +19,10 @@ import { truncate } from '../utils/format.js';
 /**
  * Confirmation page for a template apply.
  *
- * Applying a template replaces the layout: the confirm button is the only way
- * to run it, and it wipes channels, categories and roles first. Admins choose
- * which sections the layout should add before confirming.
+ * Admins can update a live server with **Update & prune** (keeps matching
+ * channels and messages, removes extra channels and categories), or replace
+ * the whole layout with a wipe and rebuild. Admins choose which sections the
+ * layout should add before confirming.
  */
 export default {
   id: 'template-preview',
@@ -47,6 +49,7 @@ export default {
     const sections = params.sections ? decodeTemplateSections(params.sections) : TEMPLATE_SECTIONS.map((entry) => entry.id);
     const payload = filterTemplateParts(template.payload ?? {}, sections);
     const plan = planGuildTemplate(ctx.guild, payload);
+    const prunePlan = planTemplatePrune(ctx.guild, payload);
     const preflight = templatePreflight(ctx.guild, payload);
     const panels = planTemplatePanels(payload);
     const kits = payload.kits ?? [];
@@ -71,10 +74,25 @@ export default {
       title: `⚠️ Confirm · ${truncate(template.name, 180)}`,
       color: COLORS.danger ?? COLORS.brand,
       description:
-        'Press **Confirm & replace server** to rebuild this server from the layout. This **deletes every channel, category and role** the bot can remove first, then creates the sections ticked below. @everyone, bot/integration roles and roles above AstroBot are kept. Every member’s roles are backed up first and restored automatically after the rebuild.',
+        'Press **Update & prune** to update this live server: matching channels keep their messages, missing structure is added, and extra channels and categories are removed. Protected system channels and channels used in settings stay. Press **Confirm & replace server** to rebuild this server from the layout instead: that **deletes every channel, category and role** the bot can remove first. @everyone, bot/integration roles and roles above AstroBot are kept.',
       fields: [
         {
-          name: 'Will delete first',
+          name: `Update & prune extras · ${prunePlan.channels.length + prunePlan.categories.length}`,
+          value: truncate(
+            prunePlan.channels.length || prunePlan.categories.length
+              ? [
+                  prunePlan.channels.length ? `Channels: ${prunePlan.channels.join(', ')}` : null,
+                  prunePlan.categories.length ? `Categories: ${prunePlan.categories.join(', ')}` : null,
+                  prunePlan.kept.length ? `Kept protected: ${prunePlan.kept.join(', ')}` : null,
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              : 'No extra channels or categories to prune. Matching channels keep their messages.',
+            1024,
+          ),
+        },
+        {
+          name: 'Replace deletes first',
           value: 'All channels and categories · every role below AstroBot (managed roles are kept)',
         },
         {
@@ -105,7 +123,7 @@ export default {
           value: kits.length ? truncate(kits.map((kit) => `**${kit.name}** · ${Number(kit.price).toLocaleString()} coins`).join('\n'), 1024) : 'None',
         },
       ],
-      footer: 'Nothing happens until you confirm · this replaces the current layout',
+      footer: 'Nothing happens until you confirm · update & prune keeps matching channels',
     });
 
     const encoded = encodeTemplateSections(sections);
@@ -130,6 +148,12 @@ export default {
         row(
           ...(preflight.ok
             ? [
+                button({
+                  id: customId('templates', 'prune', selected, encoded),
+                  label: 'Update & prune',
+                  emoji: '♻️',
+                  style: ButtonStyle.Primary,
+                }),
                 button({
                   id: customId('templates', 'confirm', selected, encoded),
                   label: 'Confirm & replace server',

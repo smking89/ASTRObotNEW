@@ -376,10 +376,14 @@ export async function applyGuildTemplate(guild, template, options = {}) {
 async function applyGuildTemplateUnlocked(
   guild,
   template,
-  { actorId = null, parts = null, wipe = false, captureRollback = true } = {},
+  { actorId = null, parts = null, wipe = false, prune = false, captureRollback = true } = {},
 ) {
   if (!guild) throw new ValidationError('This command must be used inside a server.');
   if (!template || typeof template !== 'object') throw new ValidationError('That template is unreadable.');
+  const pruneStructure =
+    Boolean(prune) &&
+    !wipe &&
+    (!Array.isArray(parts) || (parts.includes('channels') && parts.includes('categories')));
 
   const me = guild.members.me ?? (await guild.members.fetch(guild.client.user.id));
   const canManageChannels = me?.permissions?.has?.(PermissionFlagsBits.ManageChannels);
@@ -395,10 +399,10 @@ async function applyGuildTemplateUnlocked(
   let rollback = null;
   const errors = [];
 
-  if (wipe) {
+  if (wipe || pruneStructure) {
     // Capture the layout first, so staff can undo the apply for 24 hours.
     if (captureRollback) {
-      // Abort before the wipe when the undo copy cannot be written: a layout
+      // Abort before the change when the undo copy cannot be written: a layout
       // with no way back is worse than a failed apply.
       try {
         const previous = await captureGuildTemplate(guild);
@@ -412,7 +416,9 @@ async function applyGuildTemplateUnlocked(
         throw new ValidationError(`I could not save the undo copy, so the server was not changed. ${error.message}`);
       }
     }
+  }
 
+  if (wipe) {
     // Capture first: if the backup cannot be written, abort while every role
     // assignment is still intact instead of wiping and hoping.
     roleBackup = await captureRoleBackup(guild, { actorId, templateName: template.name ?? null });
@@ -441,6 +447,8 @@ async function applyGuildTemplateUnlocked(
   let rolesUpdated = 0;
   let categoriesCreated = 0;
   let channelsCreated = 0;
+  let prunedChannels = 0;
+  let prunedCategories = 0;
   let skipped = 0;
   const reason = `Server template${actorId ? ` applied by ${actorId}` : ''}`;
 
@@ -597,6 +605,52 @@ async function applyGuildTemplateUnlocked(
     }
   }
 
+  // Prune mode updates a live server: keep matching channels and their
+  // messages, move them to the new category, then remove extra channels and
+  // empty categories that are not part of the layout.
+  let pruneKept = [];
+  if (pruneStructure) {
+    for (const entry of template.channels ?? []) {
+      const key = keyOf(entry.name);
+      const parentKey = entry.parentName ? keyOf(entry.parentName) : null;
+      const targetParentId = parentKey ? categoryMap.get(parentKey) ?? null : null;
+      if (!key || !targetParentId) continue;
+      const existing = channels.find((channel) => channelMatchesEntry(channel, entry));
+      if (!existing || existing.parentId === targetParentId) continue;
+      try {
+        await existing.setParent(targetParentId, { lockPermissions: false, reason });
+      } catch (error) {
+        errors.push(`move channel ${entry.name}: ${error.message}`);
+      }
+    }
+
+    const prune = collectTemplatePrune(guild, template);
+    pruneKept = prune.kept;
+    for (const channel of prune.channels) {
+      try {
+        await channel.delete(reason);
+        prunedChannels += 1;
+      } catch (error) {
+        errors.push(`prune channel ${channel.name}: ${error.message}`);
+      }
+    }
+    for (const category of prune.categories) {
+      try {
+        const hasChildren = [...(guild.channels?.cache?.values?.() ?? [])].some(
+          (channel) => channel.id !== category.id && channel.parentId === category.id,
+        );
+        if (hasChildren) {
+          pruneKept.push(category.name);
+          continue;
+        }
+        await category.delete(reason);
+        prunedCategories += 1;
+      } catch (error) {
+        errors.push(`prune category ${category.name}: ${error.message}`);
+      }
+    }
+  }
+
   // Support panels are read-only. Keep the applier's own access so it can post
   // and repair the support cards on a fresh apply.
   if (me) {
@@ -732,6 +786,9 @@ async function applyGuildTemplateUnlocked(
     rolesUpdated,
     categoriesCreated,
     channelsCreated,
+    prunedChannels,
+    prunedCategories,
+    pruneKept,
     skipped,
     staffMerged,
     kitsAdded,
@@ -861,6 +918,100 @@ export function templatePreflight(guild, template) {
  * Non-destructive preview: what the template would add to this guild, and what
  * already exists by name/type/parent and will therefore be reused.
  */
+function channelMatchesEntry(channel, entry) {
+  const key = keyOf(entry.name);
+  if (!key || channel.type === ChannelType.GuildCategory) return false;
+  const typeOk =
+    channel.type === entry.type ||
+    (entry.type === ChannelType.GuildAnnouncement && channel.type === ChannelType.GuildText);
+  if (!typeOk) return false;
+  return keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id)) === key;
+}
+
+/** Channels a prune must never delete: system channels and channels used in settings. */
+function protectedChannelIds(guild) {
+  const ids = new Set(
+    [
+      guild?.systemChannelId,
+      guild?.rulesChannelId,
+      guild?.publicUpdatesChannelId,
+      guild?.safetyAlertsChannelId,
+      guild?.afkChannelId,
+      guild?.widgetChannelId,
+    ]
+      .filter(Boolean)
+      .map(String),
+  );
+  try {
+    const channelIds = new Set([...(guild?.channels?.cache?.values?.() ?? [])].map((channel) => String(channel.id)));
+    const scan = (value, depth = 0) => {
+      if (depth > 8) return;
+      if (typeof value === 'string') {
+        if (channelIds.has(value)) ids.add(value);
+      } else if (Array.isArray(value)) {
+        for (const entry of value) scan(entry, depth + 1);
+      } else if (value && typeof value === 'object') {
+        for (const entry of Object.values(value)) scan(entry, depth + 1);
+      }
+    };
+    scan(getGuildSettings(guild?.id));
+  } catch {
+    // Without readable settings, only system channels are protected.
+  }
+  return ids;
+}
+
+/** Extra channels and categories a prune would remove, with the kept labels. */
+function collectTemplatePrune(guild, template) {
+  const payload = template?.payload ?? template ?? {};
+  const channels = [...(guild?.channels?.cache?.values?.() ?? [])];
+  const desiredCategoryKeys = new Set((payload.categories ?? []).map((entry) => keyOf(entry.name)).filter(Boolean));
+  const channelEntries = (payload.channels ?? []).filter((entry) => keyOf(entry.name));
+  const protectedIds = protectedChannelIds(guild);
+  const kept = [];
+  const keptIds = new Set();
+  const extraChannels = [];
+
+  for (const channel of channels) {
+    if (channel.type === ChannelType.GuildCategory) continue;
+    if (protectedIds.has(String(channel.id)) || !CLONED_CHANNEL_TYPES.has(channel.type)) {
+      kept.push(channel.name);
+      keptIds.add(channel.id);
+      continue;
+    }
+    if (channelEntries.some((entry) => channelMatchesEntry(channel, entry))) {
+      keptIds.add(channel.id);
+      continue;
+    }
+    extraChannels.push(channel);
+  }
+
+  const extraCategories = [];
+  for (const category of channels.filter((channel) => channel.type === ChannelType.GuildCategory)) {
+    if (desiredCategoryKeys.has(keyOf(category.name)) || protectedIds.has(String(category.id))) continue;
+    const stays = channels.some(
+      (channel) =>
+        channel.type !== ChannelType.GuildCategory &&
+        channel.parentId === category.id &&
+        keptIds.has(channel.id) &&
+        !channelEntries.some((entry) => channelMatchesEntry(channel, entry)),
+    );
+    if (!stays) extraCategories.push(category);
+  }
+
+  return { channels: extraChannels, categories: extraCategories, kept };
+}
+
+/** Non-destructive preview of the extra channels and categories prune mode removes. */
+export function planTemplatePrune(guild, template) {
+  const plan = collectTemplatePrune(guild, template);
+  return {
+    channels: plan.channels.map((channel) => channel.name),
+    categories: plan.categories.map((category) => category.name),
+    kept: plan.kept,
+  };
+}
+
 export function planGuildTemplate(guild, template) {
   const channels = [...(guild?.channels?.cache?.values?.() ?? [])];
   const roles = [...(guild?.roles?.cache?.values?.() ?? [])];
