@@ -26,6 +26,7 @@ export const QR_LINE_HEIGHT = 55;
 export const QR_SIZE = 16;
 export const QR_MSPACE = '0.5em';
 export const QR_PROMO_GOLD = '#FFD700';
+export const QR_PROMO_WHITE = '#FFFFFF';
 export const QR_PROMO_SIZE = '80%';
 export const QR_PROMO_LINE_LENGTH = 32;
 export const QR_MAX_PROMO_LINES = 4;
@@ -189,6 +190,12 @@ export function splitPromo(promo) {
   return lines;
 }
 
+/** Colour, weight and size for one /qr promo line. */
+export function promoLineStyle(index = 0) {
+  if (index < 2) return { color: QR_PROMO_GOLD, bold: true, size: 100 };
+  return { color: QR_PROMO_WHITE, bold: index === 3, size: Number.parseInt(QR_PROMO_SIZE, 10) };
+}
+
 /** Rich-text words for one promo row. */
 export function promoMarkup(text, index = 0) {
   if (index < 2) return `<color=${QR_PROMO_GOLD}><b>${text}</b></color>`;
@@ -243,11 +250,31 @@ export function buildQrLines({ url, promo = '', version = null, tags = true } = 
     lines,
     plain,
     promos,
+    promoStyles: promos.map((_, index) => promoLineStyle(index)),
+    firstPromoRow,
     version: qrVersion,
     modules,
     width: framed[0].length,
     rows: plain.length,
     framed,
+  };
+}
+
+/** Preview layout for /qr, using the same promo start row and line styles as the broadcast. */
+export function buildQrPromoLayout(qr) {
+  return {
+    hud_mode: 'top-right',
+    version: qr.version,
+    position: 'left',
+    top: [],
+    side: qr.promos,
+    bottom: [],
+    color: QR_PROMO_GOLD,
+    size: QR_FONT_DEFAULT,
+    bold: false,
+    framed: qr.framed,
+    sideStartRow: qr.firstPromoRow,
+    sideStyles: qr.promoStyles,
   };
 }
 
@@ -393,7 +420,6 @@ export function buildQrBroadcastLayout({
 
   return {
     lines,
-    preview: plainRows,
     compactPreview: compactBroadcastPreview({ position, top, side, bottom }),
     qrRows: plainQr,
     framed,

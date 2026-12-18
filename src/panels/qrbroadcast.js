@@ -6,7 +6,7 @@ import { listQrBroadcasts, qrBroadcastLayout, qrBroadcastSummary } from '../serv
 import { truncate } from '../utils/format.js';
 
 function previewBlock(layout) {
-  const lines = (layout?.compactPreview ?? layout?.preview ?? []).join('\n').replaceAll('`', "'");
+  const lines = (layout?.compactPreview ?? layout?.lines ?? []).join('\n').replaceAll('`', "'");
   return `\`\`\`\n${truncate(lines, 1200)}\n\`\`\``;
 }
 

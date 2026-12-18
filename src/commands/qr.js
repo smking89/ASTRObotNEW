@@ -2,7 +2,7 @@ import { SlashCommandBuilder } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
-import { QR_PROMO_GOLD, buildQrLines, sendQrBroadcast } from '../services/qr-code.js';
+import { buildQrLines, buildQrPromoLayout, sendQrBroadcast } from '../services/qr-code.js';
 import { buildQrPreviewPayload } from '../services/qr-preview-image.js';
 
 /**
@@ -55,18 +55,7 @@ export default {
       note = reply ? `Sent to server broadcast. Console: \`${reply.slice(0, 120)}\`` : 'Sent to server broadcast.';
     }
 
-    const layout = {
-      hud_mode: 'top-right',
-      version: qr.version,
-      position: 'left',
-      top: [],
-      side: qr.promos,
-      bottom: [],
-      color: QR_PROMO_GOLD,
-      size: 80,
-      bold: false,
-      framed: qr.framed,
-    };
+    const layout = buildQrPromoLayout(qr);
     await ctx.reply(
       buildQrPreviewPayload({
         url,

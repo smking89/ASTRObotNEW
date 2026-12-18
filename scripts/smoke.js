@@ -618,6 +618,26 @@ async function pngPixels(buffer) {
       }
       return count;
     },
+    colorBox(r, g, b) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let count = 0;
+      for (let y = 0; y < image.height; y += 1) {
+        for (let x = 0; x < image.width; x += 1) {
+          const i = (y * image.width + x) * 4;
+          if (data[i] === r && data[i + 1] === g && data[i + 2] === b) {
+            count += 1;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return count ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1, count } : null;
+    },
   };
 }
 
@@ -9347,14 +9367,41 @@ async function main() {
         size: 999,
         bold: true,
       });
-      const right = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'right' });
-      const top = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'top' });
-      const bottom = buildQrBroadcastLayout({ url: 'https://discord.gg/astrobot', sideText: 'SIDE', qrPosition: 'bottom' });
-      const rightLine = right.preview.find((line) => line.includes('SIDE')) ?? '';
+      const plain = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        topText: 'FREE VIP+',
+        sideText: 'CODE FREE|Scan or visit|yourserver.com',
+        bottomText: 'Join now',
+        qrPosition: 'left',
+        color: 'cyan',
+        size: 999,
+        bold: true,
+        tags: false,
+      });
+      const right = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        sideText: 'SIDE',
+        qrPosition: 'right',
+        tags: false,
+      });
+      const top = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        sideText: 'SIDE',
+        qrPosition: 'top',
+        tags: false,
+      });
+      const bottom = buildQrBroadcastLayout({
+        url: 'https://discord.gg/astrobot',
+        sideText: 'SIDE',
+        qrPosition: 'bottom',
+        tags: false,
+      });
+      const rightLine = right.lines.find((line) => line.includes('SIDE')) ?? '';
       const topAligned = buildQrBroadcastLayout({
         url: 'https://discord.gg/astrobot',
         sideText: 'SIDE|TWO',
         qrPosition: 'left',
+        tags: false,
       });
       return (
         clampQrFontSize(10) === 40 &&
@@ -9364,22 +9411,23 @@ async function main() {
           '<color=#FF0000><size=90%><b>FREE VIP+</b></size></color>' &&
         layout.color === '#00FFFF' &&
         layout.size === 150 &&
-        layout.preview[0].trimEnd() === 'FREE VIP+' &&
-        layout.preview.at(-1).trimEnd() === 'Join now' &&
+        !('preview' in layout) &&
+        layout.compactPreview[0] === 'FREE VIP+' &&
+        layout.compactPreview.at(-1) === 'Join now' &&
         layout.lines.some((line) => line.includes('<color=#00FFFF><size=150%><b>CODE FREE</b></size></color>')) &&
         layout.lines.some((line) => line.startsWith('<line-height=55%><size=16>')) &&
         layout.lines.some((line) => line.includes('<mspace=0.5em>')) &&
-        new Set(layout.preview.map((line) => [...line].length)).size === 1 &&
+        new Set(plain.lines.map((line) => [...line].length)).size === 1 &&
         layout.qrRows.every((row) => row.length === layout.width) &&
         !layout.qrRows.some((row) => /CODE|FREE/.test(row)) &&
-        topAligned.preview[0].trimEnd() === topAligned.qrRows[0].trimEnd() &&
-        topAligned.preview[1].trimEnd().includes('SIDE') &&
-        !topAligned.preview.slice(2).some((line) => line.includes('SIDE')) &&
+        topAligned.lines[0].trimEnd() === topAligned.qrRows[0].trimEnd() &&
+        topAligned.lines[1].trimEnd().includes('SIDE') &&
+        !topAligned.lines.slice(2).some((line) => line.includes('SIDE')) &&
         !layout.compactPreview.some((line) => /[█▀▄]/.test(line)) &&
         layout.compactPreview.some((line) => line.includes('[QR]  CODE FREE')) &&
         rightLine.startsWith('SIDE ') &&
-        top.preview.findIndex((line) => line.trimEnd() === 'SIDE') === top.qrRows.length &&
-        bottom.preview[0].trimEnd() === 'SIDE'
+        top.lines.findIndex((line) => line.trimEnd() === 'SIDE') === top.qrRows.length &&
+        bottom.lines[0].trimEnd() === 'SIDE'
       );
     })(),
   );
@@ -9400,7 +9448,9 @@ async function main() {
         zone.hud_mode === 'zone' &&
         zone.zone_name === 'probe' &&
         layout.hud_mode === 'zone' &&
-        layout.preview.join('|') === 'KOBA|https://koba.games/link' &&
+        !('preview' in layout) &&
+        !('compactPreview' in layout) &&
+        layout.lines.join('|') === 'KOBA|https://koba.games/link' &&
         layout.text.length <= 100 &&
         clean.text.includes('FREE VIP+') &&
         clean.text.includes('https://x.co/bad') &&
@@ -9681,6 +9731,8 @@ async function main() {
         return row.components ?? [];
       })
       .map((component) => component.custom_id ?? component.data?.custom_id ?? '');
+    const panelEmbed = panel.embeds?.[0];
+    const panelDescription = panelEmbed?.data?.description ?? panelEmbed?.toJSON?.().description ?? '';
     deleteQrBroadcast({ guildId, id: created.id });
     if (
       !title.includes('QR preview') ||
@@ -9716,8 +9768,12 @@ async function main() {
     if (decoded.countColor(255, 215, 0) < 20) {
       throw new Error('preview PNG has no gold promo text');
     }
-    if (!panelButtons.includes(customId('qrbroadcast', 'preview', created.id))) {
-      throw new Error('QR panel has no Preview button');
+    if (
+      !panelDescription.includes('[QR]  SCAN TO CONNECT') ||
+      panelDescription.includes('█') ||
+      !panelButtons.includes(customId('qrbroadcast', 'preview', created.id))
+    ) {
+      throw new Error('QR panel has no compact preview or Preview button');
     }
     return true;
   });
@@ -9779,7 +9835,12 @@ async function main() {
     });
     const zonePng = renderQrPreview({ url: 'https://koba.games/link', layout: zoneLayout });
     const zone = await pngPixels(zonePng);
-    if (zone.width < 240 || zone.height < 80 || zone.countColor(255, 215, 0) < 20) {
+    if (
+      zone.width < 240 ||
+      zone.height < 80 ||
+      zone.countColor(255, 255, 255) < 20 ||
+      zone.countColor(255, 215, 0) > 0
+    ) {
       throw new Error(`zone preview PNG is blank or wrong: ${zone.width}x${zone.height}`);
     }
     return true;
@@ -9843,6 +9904,90 @@ async function main() {
     } finally {
       runtime.rconManager = previous;
     }
+  });
+
+  await okAsync('qr preview PNG uses the real promo start row and gold/white line styles', async () => {
+    const options = {
+      url: 'https://koba.games/link',
+      promo: 'GOLD ONE|GOLD TWO|WHITE THREE|WHITE FOUR',
+      version: 2,
+      send: false,
+    };
+    const ctx = makeCtx();
+    ctx.option = (name) => options[name] ?? null;
+    ctx.defer = async () => {};
+    let replyPayload = null;
+    ctx.reply = async (payload) => {
+      replyPayload = payload;
+    };
+    await registry.commands.get('qr').execute(ctx);
+    const file = replyPayload?.files?.[0];
+    const png = file?.attachment;
+    if (!Buffer.isBuffer(png)) throw new Error('qr command reply has no PNG');
+    const decoded = await pngPixels(png);
+    const qr = buildQrLines({ url: options.url, promo: options.promo, version: 2 });
+    const qrPx = qr.width * 8;
+    const textX = 24 + qrPx + 20;
+    const sideTop = 24 + qr.firstPromoRow * 2 * 8;
+    const sideBox = (r, g, b) => {
+      let top = Infinity;
+      let bottom = -Infinity;
+      let count = 0;
+      for (let y = 0; y < decoded.height; y += 1) {
+        for (let x = textX; x < decoded.width; x += 1) {
+          const pixel = decoded.pixel(x, y);
+          if (pixel[0] === r && pixel[1] === g && pixel[2] === b) {
+            count += 1;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+        }
+      }
+      return count ? { top, bottom, count } : null;
+    };
+    const gold = sideBox(255, 215, 0);
+    const white = sideBox(255, 255, 255);
+    if (!gold || gold.count < 20) throw new Error('preview PNG has no gold promo text');
+    if (!white || white.count < 20) throw new Error('preview PNG has no white promo text');
+    if (gold.top < sideTop) throw new Error(`gold promo starts above the real promo row: ${gold.top} < ${sideTop}`);
+    if (gold.top > sideTop + 12) throw new Error(`gold promo does not start at the real promo row: ${gold.top} vs ${sideTop}`);
+    if (white.top <= gold.bottom) {
+      throw new Error(`white promo is not below the gold lines: gold=${gold.top}-${gold.bottom} white=${white.top}`);
+    }
+    if (white.top < sideTop + 50) throw new Error(`white promo starts too early: ${white.top}`);
+    return true;
+  });
+
+  await okAsync('qr PNG preview keeps the QR on the left, right, top and bottom edges', async () => {
+    const url = 'https://koba.games/link';
+    for (const position of ['left', 'right', 'top', 'bottom']) {
+      const layout = buildQrBroadcastLayout({ url, sideText: 'SIDE TEXT', qrPosition: position });
+      const decoded = await pngPixels(renderQrPreview({ url, layout }));
+      const qrPx = layout.framed.length * 8;
+      const box = decoded.colorBox(245, 247, 250);
+      if (!box) throw new Error(`${position}: no QR background found`);
+      if (box.width !== qrPx || box.height !== qrPx) {
+        throw new Error(`${position}: QR box is ${box.width}x${box.height}, want ${qrPx}`);
+      }
+      if (position === 'left') {
+        if (box.x !== 24 || box.y !== 24) throw new Error(`left QR at ${box.x},${box.y}`);
+      } else if (position === 'right') {
+        if (box.y !== 24 || box.x < 24 + 20 || box.x + box.width !== decoded.width - 24) {
+          throw new Error(`right QR box is wrong: x=${box.x} right=${box.x + box.width} width=${decoded.width}`);
+        }
+      } else if (position === 'top') {
+        if (box.x !== 24 || box.y !== 24 || !(decoded.height > box.y + box.height + 24)) {
+          throw new Error(
+            `top QR box is wrong: ${box.x},${box.y} ${box.width}x${box.height} canvas=${decoded.width}x${decoded.height}`,
+          );
+        }
+      } else if (box.x !== 24 || box.y < 24 + 20 || box.y + box.height > decoded.height - 24) {
+        throw new Error(
+          `bottom QR box is wrong: x=${box.x} y=${box.y} bottom=${box.y + box.height} canvas=${decoded.width}x${decoded.height}`,
+        );
+      }
+    }
+    return true;
   });
 
   fs.rmSync(process.env.KIT_COOLDOWNS_FILE, { force: true });

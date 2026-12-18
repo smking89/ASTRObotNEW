@@ -171,8 +171,6 @@ export function qrBroadcastLayout(row) {
     });
     return {
       lines: banner.lines,
-      preview: banner.lines,
-      compactPreview: banner.lines,
       text: banner.text,
       hud_mode: 'zone',
     };

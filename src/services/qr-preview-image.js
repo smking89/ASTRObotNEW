@@ -19,6 +19,7 @@ const BACKGROUND = '#111A24';
 const BORDER = '#2B3B4D';
 const QR_LIGHT = '#F5F7FA';
 const QR_DARK = '#0B1015';
+const ZONE_TEXT = '#FFFFFF';
 
 export const QR_PREVIEW_FILE = 'qr-preview.png';
 
@@ -36,7 +37,45 @@ function roundRect(ctx, x, y, width, height, radius) {
 function textBlock(ctx, lines, font, lineHeight) {
   ctx.font = font;
   const width = lines.reduce((max, line) => Math.max(max, ctx.measureText(line).width), 0);
-  return { width, height: lines.length * lineHeight };
+  return { width: Math.ceil(width), height: lines.length * lineHeight };
+}
+
+function resolveLineStyles(lines, styles, { fontSize, bold, color }) {
+  return lines.map((text, index) => {
+    const style = styles[index] ?? {};
+    const percent = clampQrFontSize(style.size ?? 100);
+    const sizePx = Math.max(MIN_FONT_SIZE, Math.round((fontSize * percent) / 100));
+    const lineBold = Boolean(style.bold ?? bold);
+    return {
+      text,
+      font: `${lineBold ? 'bold ' : ''}${sizePx}px sans-serif`,
+      lineHeight: Math.round(sizePx * LINE_HEIGHT),
+      color: style.color ?? color,
+    };
+  });
+}
+
+function measureStyledLines(lines) {
+  if (!probeContext) probeContext = createCanvas(1, 1).getContext('2d');
+  let width = 0;
+  let height = 0;
+  for (const line of lines) {
+    probeContext.font = line.font;
+    width = Math.max(width, probeContext.measureText(line.text).width);
+    height += line.lineHeight;
+  }
+  return { width: Math.ceil(width), height };
+}
+
+function drawStyledLines(ctx, lines, x, y) {
+  let cursor = y;
+  for (const line of lines) {
+    ctx.font = line.font;
+    ctx.fillStyle = line.color;
+    ctx.textBaseline = 'top';
+    ctx.fillText(line.text, x, cursor);
+    cursor += line.lineHeight;
+  }
 }
 
 let probeContext = null;
@@ -79,7 +118,7 @@ function drawQr(ctx, framed, x, y, modulePx) {
 
 function drawZoneBanner(layout) {
   const lines = cleanTextLines(layout.lines ?? layout.compactPreview);
-  const font = `bold ${BASE_FONT_SIZE}px sans-serif`;
+  const font = `${BASE_FONT_SIZE}px sans-serif`;
   const lineHeight = Math.round(BASE_FONT_SIZE * LINE_HEIGHT);
   const measured = measureTextBlock(lines, font, lineHeight);
   const width = Math.max(240, Math.ceil(measured.width + PADDING * 2));
@@ -90,7 +129,7 @@ function drawZoneBanner(layout) {
     y: PADDING,
     font,
     lineHeight,
-    color: layout.color ?? QR_PROMO_GOLD,
+    color: ZONE_TEXT,
   });
   return canvas.toBuffer('image/png');
 }
@@ -111,13 +150,20 @@ export function renderQrPreview({ url, layout }) {
   const lineHeight = Math.round(fontSize * LINE_HEIGHT);
   const font = `${layout.bold ? 'bold ' : ''}${fontSize}px sans-serif`;
   const color = layout.color ?? QR_PROMO_GOLD;
+  const sideStyles = Array.isArray(layout.sideStyles) ? layout.sideStyles : [];
+  const sideLines = resolveLineStyles(side, sideStyles, {
+    fontSize,
+    bold: Boolean(layout.bold),
+    color,
+  });
 
   const topBlock = measureTextBlock(top, font, lineHeight);
-  const sideBlock = measureTextBlock(side, font, lineHeight);
+  const sideBlock = measureStyledLines(sideLines);
   const bottomBlock = measureTextBlock(bottom, font, lineHeight);
 
   const qrPx = framed.length * MODULE_PX;
-  const sideStartOffset = Math.min(2 * MODULE_PX, qrPx);
+  const sideStartRow = Number.isFinite(Number(layout.sideStartRow)) ? Math.max(0, Number(layout.sideStartRow)) : 1;
+  const sideStartOffset = Math.min(sideStartRow * 2 * MODULE_PX, qrPx);
   const sideStackHeight = side.length ? sideStartOffset + sideBlock.height : 0;
   const topGap = top.length ? 8 : 0;
   const bottomGap = bottom.length ? 8 : 0;
@@ -154,19 +200,13 @@ export function renderQrPreview({ url, layout }) {
   if (horizontal) {
     if (position === 'right') {
       if (side.length) {
-        drawTextLines(ctx, side, { x: PADDING, y: y + sideStartOffset, font, lineHeight, color });
+        drawStyledLines(ctx, sideLines, PADDING, y + sideStartOffset);
       }
       drawQr(ctx, framed, PADDING + (side.length ? sideBlock.width + GAP : 0), y, MODULE_PX);
     } else {
       drawQr(ctx, framed, PADDING, y, MODULE_PX);
       if (side.length) {
-        drawTextLines(ctx, side, {
-          x: PADDING + qrPx + GAP,
-          y: y + sideStartOffset,
-          font,
-          lineHeight,
-          color,
-        });
+        drawStyledLines(ctx, sideLines, PADDING + qrPx + GAP, y + sideStartOffset);
       }
     }
     y += Math.max(qrPx, sideStackHeight);
@@ -175,7 +215,7 @@ export function renderQrPreview({ url, layout }) {
     y += qrPx;
     if (position === 'top' && side.length) {
       y += sideGap;
-      drawTextLines(ctx, side, { x: PADDING, y, font, lineHeight, color });
+      drawStyledLines(ctx, sideLines, PADDING, y);
       y += sideBlock.height;
     }
   }
