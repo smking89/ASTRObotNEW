@@ -3,7 +3,7 @@ import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { clearServerZones, filterZoneNames, listServerZones, matchZoneName } from '../services/zones/zone-cleanup.js';
 import { clearNodeZones, resetNodeZoneTimers } from '../services/node-spawner-service.js';
-import { assignedZoneNames } from '../services/zone-hud-service.js';
+import { assignedZoneNames, resolveZoneHudServerId } from '../services/zone-hud-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 
@@ -113,7 +113,11 @@ export default {
     }
 
     // A zone managed by a Custom Zone HUD assignment must not be deleted by accident.
-    const protectedSet = new Set(assignedZoneNames(ctx.guildId).map((entry) => entry.toLowerCase()));
+    // Protect only the server this connection belongs to, not another guild server.
+    const serverId = String(
+      connection.serverId ?? resolveZoneHudServerId({ guildId: ctx.guildId, manager: runtime.rconManager }),
+    );
+    const protectedSet = new Set(assignedZoneNames(ctx.guildId, serverId).map((entry) => entry.toLowerCase()));
     const isProtected = (zoneName) => protectedSet.has(String(zoneName).toLowerCase());
     const skippedProtected = [];
     let targets;

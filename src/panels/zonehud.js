@@ -15,9 +15,13 @@ import {
   encodeZoneName,
   getZoneHudTemplateById,
   listZoneHudAssignments,
+  listZoneHudServers,
   listZoneHudTemplates,
+  resolveZoneHudServerId,
   syncZoneHudAssignments,
+  zoneHudConnectionFor,
   zoneHudMessageCheck,
+  zoneHudServerToken,
 } from '../services/zone-hud-service.js';
 
 const ZONE_PAGE_SIZE = 25;
@@ -60,21 +64,46 @@ function colourSummary(template, field) {
 export default {
   id: 'zonehud',
   async render({ ctx, params = {} }) {
-    const templates = listZoneHudTemplates(ctx.guildId);
+    const servers = listZoneHudServers(ctx.guildId);
+    const serverId = resolveZoneHudServerId({
+      guildId: ctx.guildId,
+      requestedServerId: params.serverId,
+      manager: runtime.rconManager,
+    });
+    const serverInfo = servers.find((entry) => entry.id === serverId) ?? null;
+    const serverToken = zoneHudServerToken(ctx.guildId, serverId);
+    const zid = (...args) => (serverToken ? customId('zonehud', ...args, serverToken) : customId('zonehud', ...args));
+    const templates = listZoneHudTemplates(ctx.guildId, serverId);
     const selected = templates.find((entry) => String(entry.id) === String(params.templateId)) ?? templates[0] ?? null;
     const requestedView = String(params.view ?? 'editor');
     const view = ['editor', 'assign', 'colors'].includes(requestedView) ? requestedView : 'editor';
     const notice = params.notice ? String(params.notice) : null;
-    const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+    const connection = zoneHudConnectionFor({ guildId: ctx.guildId, serverId, manager: runtime.rconManager });
+    const serverLine = `**Server:** ${serverInfo ? serverInfo.label : 'No Rust server configured'}${servers.length > 1 ? ' · switch server below' : ''}`;
+    const serverPicker = () =>
+      servers.length > 1
+        ? row(
+            stringSelect({
+              id: customId('zonehud', 'server', view),
+              placeholder: 'Select the Rust server for this HUD list',
+              options: servers.slice(0, 25).map((entry) => ({
+                label: entry.label,
+                value: entry.id,
+                description: entry.id === serverId ? 'Current server' : 'Switch to this server',
+                default: entry.id === serverId,
+              })),
+            }),
+          )
+        : null;
 
     let live = null;
     if (connection?.connected) {
       try {
-        live = await syncZoneHudAssignments({ guildId: ctx.guildId, connection });
+        live = await syncZoneHudAssignments({ guildId: ctx.guildId, serverId, connection });
       } catch (error) {
         live = {
           synced: false,
-          assignments: listZoneHudAssignments(ctx.guildId),
+          assignments: listZoneHudAssignments(ctx.guildId, serverId),
           zones: null,
           note: `Could not check live zones: ${error.message}`,
         };
@@ -82,12 +111,12 @@ export default {
     } else {
       live = {
         synced: false,
-        assignments: listZoneHudAssignments(ctx.guildId),
+        assignments: listZoneHudAssignments(ctx.guildId, serverId),
         zones: null,
         note: 'Rust server is not connected. Showing saved assignments and the last saved status.',
       };
     }
-    const assignments = live.assignments ?? listZoneHudAssignments(ctx.guildId);
+    const assignments = live.assignments ?? listZoneHudAssignments(ctx.guildId, serverId);
     const zones = Array.isArray(live.zones) ? live.zones : [];
     const check = selected ? zoneHudMessageCheck(selected) : null;
     const preview = selected ? zoneHudPreviewAttachment(selected) : null;
@@ -140,6 +169,7 @@ export default {
         description: truncate(
           [
             notice,
+            serverLine,
             live.note,
             'Pick a HUD design and a real Custom Zone from the live server. Applying edits only `showchatmessage` and `entermessage` on the existing zone. It never creates or deletes a zone.',
             `Dashboard preview is an approximation. ${ZONE_HUD_NOTE_SIZE} ${ZONE_HUD_NOTE_ALIGN}`,
@@ -157,7 +187,7 @@ export default {
       controls.push(
         row(
           stringSelect({
-            id: customId('zonehud', 'assignselect'),
+            id: zid('assignselect'),
             placeholder: 'Select HUD design to assign',
             options: templates.slice(0, 25).map((entry) => ({
               label: entry.name,
@@ -172,7 +202,7 @@ export default {
         controls.push(
           row(
             stringSelect({
-              id: customId('zonehud', 'zone', selected.id, page),
+              id: zid('zone', selected.id, page),
               placeholder: 'Select an existing Custom Zone from the server',
               options: pageZones.map((zoneName) => {
                 const encoded = encodeZoneName(zoneName);
@@ -188,7 +218,7 @@ export default {
           ),
           row(
             button({
-              id: customId('zonehud', 'zonepage', selected.id, page - 1, params.selectedZone ?? 'none'),
+              id: zid('zonepage', selected.id, page - 1, params.selectedZone ?? 'none'),
               label: 'Previous zones',
               emoji: '◀️',
               disabled: page <= 1,
@@ -199,7 +229,7 @@ export default {
               disabled: true,
             }),
             button({
-              id: customId('zonehud', 'zonepage', selected.id, page + 1, params.selectedZone ?? 'none'),
+              id: zid('zonepage', selected.id, page + 1, params.selectedZone ?? 'none'),
               label: 'Next zones',
               emoji: '▶️',
               disabled: page >= pages,
@@ -217,30 +247,26 @@ export default {
       controls.push(
         row(
           button({
-            id: selectedZone
-              ? customId('zonehud', 'assign', selected.id, params.selectedZone)
-              : customId('zonehud', 'noop'),
+            id: selectedZone ? zid('assign', selected.id, params.selectedZone) : zid('noop'),
             label: assignLabel,
             emoji: '✅',
             style: ButtonStyle.Success,
             disabled: !selectedZone || !check?.valid,
           }),
           button({
-            id: selectedZone
-              ? customId('zonehud', 'remove', selected.id, params.selectedZone)
-              : customId('zonehud', 'noop'),
+            id: selectedZone ? zid('remove', selected.id, params.selectedZone) : zid('noop'),
             label: 'Remove assignment',
             emoji: '🗑️',
             style: ButtonStyle.Danger,
             disabled: !selectedZone || !zoneAssignment,
           }),
           button({
-            id: customId('zonehud', 'refreshassign', selected.id, page, params.selectedZone ?? 'none'),
+            id: zid('refreshassign', selected.id, page, params.selectedZone ?? 'none'),
             label: 'Refresh',
             emoji: '🔄',
           }),
           button({
-            id: customId('zonehud', 'back', selected.id),
+            id: zid('back', selected.id),
             label: 'Back to editor',
             emoji: '↩️',
           }),
@@ -248,6 +274,8 @@ export default {
         ),
       );
 
+      const picker = serverPicker();
+      if (picker) controls.push(picker);
       return {
         embeds: [embed],
         components: controls,
@@ -267,6 +295,7 @@ export default {
         description: truncate(
           [
             notice,
+            serverLine,
             `Pick an element, then use the visual color picker or **Custom HEX**. Current target: **${fieldInfo.label}** (${currentColor}).`,
             ZONE_HUD_NOTE_SIZE,
           ]
@@ -288,7 +317,7 @@ export default {
       const controls = [
         row(
           stringSelect({
-            id: customId('zonehud', 'colorfield', selected.id),
+            id: zid('colorfield', selected.id),
             placeholder: 'Choose the HUD element to colour',
             options: Object.entries(ZONE_HUD_COLOR_FIELDS).map(([key, info]) => ({
               label: info.label,
@@ -300,7 +329,7 @@ export default {
         ),
         row(
           stringSelect({
-            id: customId('zonehud', 'colorpick', selected.id, field),
+            id: zid('colorpick', selected.id, field),
             placeholder: `Pick a colour for ${fieldInfo.label}`,
             options: ZONE_HUD_PALETTE.map((entry) => ({
               label: entry.name,
@@ -313,24 +342,26 @@ export default {
         ),
         row(
           button({
-            id: customId('zonehud', 'customhex', selected.id, field),
+            id: zid('customhex', selected.id, field),
             label: 'Custom HEX',
             emoji: '🎨',
             style: ButtonStyle.Primary,
           }),
           button({
-            id: customId('zonehud', 'accent', selected.id),
+            id: zid('accent', selected.id),
             label: `Accent separators: ${selected.accent_enabled ? 'On' : 'Off'}`,
             emoji: selected.accent_enabled ? '✅' : '⬜',
           }),
           button({
-            id: customId('zonehud', 'back', selected.id),
+            id: zid('back', selected.id),
             label: 'Back to editor',
             emoji: '↩️',
           }),
           button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
         ),
       ];
+      const picker = serverPicker();
+      if (picker) controls.push(picker);
       return { embeds: [embed], components: controls, files: preview ? [preview.file] : [] };
     }
 
@@ -372,6 +403,7 @@ export default {
       description: truncate(
         [
           notice,
+          serverLine,
           live.note,
           'Create, edit, duplicate, preview, assign and remove native Custom Zone HUD messages. Pick a real zone from the live server in **Zones & Assign**.',
           'The image is a dashboard approximation, not an exact capture of the in-game notification.',
@@ -391,7 +423,7 @@ export default {
       controls.push(
         row(
           stringSelect({
-            id: customId('zonehud', 'select'),
+            id: zid('select'),
             placeholder: 'Select a HUD design to edit',
             options: templates.slice(0, 25).map((entry) => ({
               label: entry.name,
@@ -402,22 +434,22 @@ export default {
           }),
         ),
         row(
-          button({ id: customId('zonehud', 'edit-header', selected.id), label: 'Header', emoji: '📝' }),
-          button({ id: customId('zonehud', 'edit-badge', selected.id), label: 'Badge', emoji: '🏷️' }),
-          button({ id: customId('zonehud', 'edit-body', selected.id), label: 'Body', emoji: '📝' }),
+          button({ id: zid('edit-header', selected.id), label: 'Header', emoji: '📝' }),
+          button({ id: zid('edit-badge', selected.id), label: 'Badge', emoji: '🏷️' }),
+          button({ id: zid('edit-body', selected.id), label: 'Body', emoji: '📝' }),
           button({
-            id: customId('zonehud', 'colours', selected.id),
+            id: zid('colours', selected.id),
             label: 'Colours',
             emoji: '🎨',
             style: ButtonStyle.Primary,
           }),
         ),
         row(
-          button({ id: customId('zonehud', 'new'), label: 'New', emoji: '➕', style: ButtonStyle.Success }),
-          button({ id: customId('zonehud', 'duplicate', selected.id), label: 'Duplicate', emoji: '📋' }),
-          button({ id: customId('zonehud', 'preview', selected.id), label: 'Preview', emoji: '👁️' }),
+          button({ id: zid('new'), label: 'New', emoji: '➕', style: ButtonStyle.Success }),
+          button({ id: zid('duplicate', selected.id), label: 'Duplicate', emoji: '📋' }),
+          button({ id: zid('preview', selected.id), label: 'Preview', emoji: '👁️' }),
           button({
-            id: customId('zonehud', 'delete', selected.id),
+            id: zid('delete', selected.id),
             label: 'Delete',
             emoji: '🗑️',
             style: ButtonStyle.Danger,
@@ -426,26 +458,28 @@ export default {
         ),
         row(
           button({
-            id: customId('zonehud', 'assignview', selected.id),
+            id: zid('assignview', selected.id),
             label: 'Zones & Assign',
             emoji: '🗺️',
             style: ButtonStyle.Primary,
           }),
-          button({ id: customId('zonehud', 'refresh', selected.id), label: 'Refresh', emoji: '🔄' }),
+          button({ id: zid('refresh', selected.id), label: 'Refresh', emoji: '🔄' }),
           button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: '🛡️' }),
           button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
         ),
       );
     } else {
       controls.push(
-        row(button({ id: customId('zonehud', 'new'), label: 'New HUD design', emoji: '➕', style: ButtonStyle.Success })),
+        row(button({ id: zid('new'), label: 'New HUD design', emoji: '➕', style: ButtonStyle.Success })),
         row(
-          button({ id: customId('zonehud', 'refresh'), label: 'Refresh', emoji: '🔄' }),
+          button({ id: zid('refresh'), label: 'Refresh', emoji: '🔄' }),
           button({ id: customId('zonehud', 'adminhub'), label: 'Admin Panel', emoji: '🛡️' }),
           button({ id: customId('nav', 'close'), label: 'Close', emoji: '✖️', style: ButtonStyle.Danger }),
         ),
       );
     }
+    const picker = serverPicker();
+    if (picker) controls.push(picker);
 
     return { embeds: [embed], components: controls, files: preview ? [preview.file] : [] };
   },

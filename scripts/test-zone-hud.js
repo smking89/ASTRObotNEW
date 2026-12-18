@@ -1,4 +1,5 @@
 import { ensureGuild } from '../src/db/repositories/guilds.js';
+import { addServer, removeServer } from '../src/db/repositories/servers.js';
 import { ValidationError } from '../src/core/errors.js';
 import { runtime } from '../src/core/runtime.js';
 import { customId } from '../src/ui/components.js';
@@ -20,14 +21,19 @@ import {
   getZoneHudTemplateById,
   listZoneHudAssignments,
   listZoneHudEvents,
+  listZoneHudServers,
   listZoneHudTemplates,
   parseZoneHudInfo,
   parseSectionsInput,
   removeZoneHudAssignment,
+  resolveZoneHudServerId,
   syncZoneHudAssignments,
   updateZoneHudTemplate,
   validateZoneHudMessage,
+  zoneHudConnectionFor,
   zoneHudMessageCheck,
+  zoneHudServerIdFromToken,
+  zoneHudServerToken,
 } from '../src/services/zone-hud-service.js';
 import { ZONE_HUD_PREVIEW_FILE, renderZoneHudPreview } from '../src/services/zone-hud-preview.js';
 
@@ -39,7 +45,9 @@ class FakeHudServer {
     this.connected = true;
     this.allowDelete = false;
     this.failNext = null;
+    this.failSettingOnce = null;
     this.truncateEnterChars = null;
+    this.infoCalls = 0;
     for (const name of zoneNames) this.addZone(name, initial[name] ?? {});
   }
 
@@ -79,6 +87,7 @@ class FakeHudServer {
     }
     const info = command.match(/^zones\.customzoneinfo "([^"]+)"$/);
     if (info) {
+      this.infoCalls += 1;
       const state = this.find(info[1]);
       if (!state) return `[CustomZoneInfo] Could not find zone [${info[1]}]`;
       return `Name [${info[1]}] Enabled [True] Show Chat Message [${state.showChatMessage ? 'True' : 'False'}] Enter Message [${state.enterMessage}] Leave Message []`;
@@ -94,6 +103,12 @@ class FakeHudServer {
         return next;
       }
       const key = edit[2].toLowerCase();
+      if (this.failSettingOnce && this.failSettingOnce.setting === key) {
+        const fail = this.failSettingOnce;
+        this.failSettingOnce = null;
+        if (fail.throw) throw new Error(fail.throw);
+        return fail.reply ?? 'Command failed: refused';
+      }
       if (key === 'showchatmessage') state.showChatMessage = edit[3] === '1';
       else if (key === 'entermessage') {
         state.enterMessage = this.truncateEnterChars == null ? edit[3] : edit[3].slice(0, this.truncateEnterChars);
@@ -209,6 +224,9 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
     if (!loaded || loaded.name !== 'Targets HUD' || loaded.header_text !== 'TARGETS' || loaded.sections[0].label !== 'Overview') {
       throw new Error('created HUD did not load its saved fields');
     }
+    if (loaded.generated_message !== buildZoneHudMessage(loaded) || !loaded.generated_message.includes('TARGETS')) {
+      throw new Error('created HUD did not store its generated message');
+    }
     if (listZoneHudTemplates(guildId).length !== 1) throw new Error('template list is wrong');
     let duplicateNameError = null;
     try {
@@ -228,10 +246,14 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
     if (updated.header_text !== 'AIM' || updated.description_text_color !== '#ef4444' || !updated.updated_at) {
       throw new Error('template update failed');
     }
+    if (updated.generated_message !== buildZoneHudMessage(updated) || !updated.generated_message.includes('AIM')) {
+      throw new Error('edited HUD did not update its stored generated message');
+    }
     const copy = duplicateZoneHudTemplate({ guildId, id: created.id, name: 'Aim Copy', now: 3000 });
     if (!copy || copy.id === created.id || copy.header_text !== 'AIM' || copy.table !== undefined) {
       throw new Error('duplicate did not save a new template');
     }
+    if (copy.generated_message !== buildZoneHudMessage(copy)) throw new Error('duplicate did not store its generated message');
     updateZoneHudTemplate({ guildId, id: copy.id, patch: { header_text: 'COPY ONLY' }, now: 3500 });
     if (getZoneHudTemplateById(guildId, created.id).header_text !== 'AIM') throw new Error('duplicate shares state with source');
     updateZoneHudTemplate({ guildId, id: created.id, patch: { badge_enabled: false, description: 'Welcome', sections: [] }, now: 3600 });
@@ -694,8 +716,9 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
     if (!(mismatch instanceof ValidationError) || !/did not store the HUD message as sent/.test(mismatch.message)) {
       throw new Error(`read-back mismatch was not refused: ${mismatch?.message}`);
     }
-    if (listZoneHudAssignments(zoneGuild).find((entry) => entry.zone_name === 'Targets').status !== 'error') {
-      throw new Error('read-back mismatch did not mark the assignment as error');
+    const targetsAfterMismatch = listZoneHudAssignments(zoneGuild).find((entry) => entry.zone_name === 'Targets');
+    if (targetsAfterMismatch?.status !== 'active' || targetsAfterMismatch?.template_id !== other.id) {
+      throw new Error('failed replacement changed the old assignment instead of keeping it');
     }
 
     // Externally deleted zone becomes invalid and is never recreated.
@@ -1156,6 +1179,319 @@ export async function testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPi
       }
     } finally {
       runtime.rconManager = previous;
+    }
+    return true;
+  });
+
+  await okAsync('failed HUD replace keeps the old assignment and restores the chat flag', async () => {
+    const g = `${GUILD}zhfail`;
+    ensureGuild({ id: g, name: 'Zone HUD Failed Replace Smoke' });
+    const fake = new FakeHudServer(['Targets']);
+    const first = createZoneHudTemplate({
+      guildId: g,
+      name: 'HUD A',
+      input: { header_text: 'AAA', description: 'Old.' },
+    });
+    const second = createZoneHudTemplate({
+      guildId: g,
+      name: 'HUD B',
+      input: { header_text: 'BBB', description: 'New.' },
+    });
+    await applyZoneHudAssignment({ guildId: g, templateId: first.id, zoneName: 'Targets', connection: fake, now: 100 });
+    const firstMessage = zoneHudMessageCheck(first).message;
+
+    // Fail on the first command: nothing changes on the server or the assignment.
+    fake.failSettingOnce = { setting: 'showchatmessage', reply: 'Command failed: show chat refused' };
+    let firstError = null;
+    try {
+      await applyZoneHudAssignment({
+        guildId: g,
+        templateId: second.id,
+        zoneName: 'Targets',
+        connection: fake,
+        confirmOverwrite: true,
+        now: 200,
+      });
+    } catch (error) {
+      firstError = error;
+    }
+    let row = listZoneHudAssignments(g).find((entry) => entry.zone_name === 'Targets');
+    if (
+      !(firstError instanceof ValidationError) ||
+      !firstError.message.includes('show chat refused') ||
+      row?.template_id !== first.id ||
+      row?.status !== 'active' ||
+      fake.zones.get('Targets').enterMessage !== firstMessage ||
+      fake.zones.get('Targets').showChatMessage !== true
+    ) {
+      throw new Error(`failed replace changed the old assignment or server: ${firstError?.message}`);
+    }
+
+    // Fail on the second command after showchatmessage changed: restore the flag.
+    fake.zones.get('Targets').showChatMessage = false;
+    fake.sent.length = 0;
+    fake.failSettingOnce = { setting: 'entermessage', reply: 'Command failed: enter refused' };
+    let secondError = null;
+    try {
+      await applyZoneHudAssignment({
+        guildId: g,
+        templateId: second.id,
+        zoneName: 'Targets',
+        connection: fake,
+        confirmOverwrite: true,
+        retryAttempts: 1,
+        now: 300,
+      });
+    } catch (error) {
+      secondError = error;
+    }
+    row = listZoneHudAssignments(g).find((entry) => entry.zone_name === 'Targets');
+    const restoreCommands = fake.sent.filter(
+      (command) => command === 'zones.editcustomzone "Targets" "showchatmessage" "0"',
+    );
+    if (
+      !(secondError instanceof ValidationError) ||
+      !secondError.message.includes('enter refused') ||
+      !secondError.message.includes('Restored showchatmessage to 0') ||
+      row?.template_id !== first.id ||
+      row?.status !== 'active' ||
+      fake.zones.get('Targets').enterMessage !== firstMessage ||
+      fake.zones.get('Targets').showChatMessage !== false ||
+      restoreCommands.length !== 1
+    ) {
+      throw new Error(`partial failed replace was not restored: ${secondError?.message}`);
+    }
+    const failedEvents = listZoneHudEvents(g, 100).filter((event) => event.action === 'apply_failed');
+    if (failedEvents.length < 2 || !failedEvents.some((event) => String(event.detail).includes('old assignment kept'))) {
+      throw new Error('failed replace was not logged as keeping the old assignment');
+    }
+    return true;
+  });
+
+  await okAsync('zone HUD sync checks every assignment beyond 25 and never fakes a sync time', async () => {
+    const g = `${GUILD}zhsync`;
+    ensureGuild({ id: g, name: 'Zone HUD Sync Limit Smoke' });
+    const names = Array.from({ length: 27 }, (_, index) => `Zone ${String(index + 1).padStart(2, '0')}`);
+    const fake = new FakeHudServer(names);
+    const template = createZoneHudTemplate({
+      guildId: g,
+      name: 'Sync HUD',
+      input: { header_text: 'ZONE', description: 'Sync.' },
+    });
+    for (const name of names) {
+      const applied = await applyZoneHudAssignment({
+        guildId: g,
+        templateId: template.id,
+        zoneName: name,
+        connection: fake,
+        now: 1000,
+      });
+      if (!applied.ok) throw new Error(`setup assign failed for ${name}`);
+    }
+    fake.zones.get('Zone 27').enterMessage = 'Changed outside KOBA';
+    const infoBefore = fake.infoCalls;
+    const sync = await syncZoneHudAssignments({ guildId: g, connection: fake, now: 5000 });
+    const byName = Object.fromEntries((sync.assignments ?? []).map((entry) => [entry.zone_name, entry]));
+    if (!sync.synced || sync.assignments.length !== 27) throw new Error('sync did not return all 27 assignments');
+    if (fake.infoCalls - infoBefore !== 27) {
+      throw new Error(`sync checked ${fake.infoCalls - infoBefore} of 27 assignments`);
+    }
+    if (byName['Zone 27']?.status !== 'stale' || byName['Zone 01']?.status !== 'active' || byName['Zone 26']?.status !== 'active') {
+      throw new Error(
+        `sync limit left wrong statuses: 27=${byName['Zone 27']?.status} 01=${byName['Zone 01']?.status} 26=${byName['Zone 26']?.status}`,
+      );
+    }
+    if (byName['Zone 01']?.last_synced_at !== 5000 || byName['Zone 27']?.last_synced_at !== 5000) {
+      throw new Error('sync did not record sync times for all assignments');
+    }
+    return true;
+  });
+
+  await okAsync('zone HUD templates, assignments and clearzones protection are scoped to one Rust server', async () => {
+    const g = `${GUILD}zhsrv`;
+    ensureGuild({ id: g, name: 'Zone HUD Server Scope Smoke' });
+    const serverA = addServer({ guildId: g, label: 'Server A', host: '127.0.0.1', port: 28101, password: 'secret' });
+    const serverB = addServer({ guildId: g, label: 'Server B', host: '127.0.0.1', port: 28102, password: 'secret' });
+    const fakeA = new FakeHudServer(['Targets']);
+    fakeA.serverId = serverA.id;
+    const fakeB = new FakeHudServer(['Targets']);
+    fakeB.serverId = serverB.id;
+    const previous = runtime.rconManager;
+    const manager = {
+      connectionsFor: (id) => (id === g ? [fakeA, fakeB] : []),
+      connectionFor: (id) => (id === g ? fakeA : null),
+    };
+    try {
+      if (
+        listZoneHudServers(g).length !== 2 ||
+        zoneHudServerToken(g, serverA.id) !== '0' ||
+        zoneHudServerToken(g, serverB.id) !== '1' ||
+        zoneHudServerIdFromToken(g, '1') !== serverB.id ||
+        resolveZoneHudServerId({ guildId: g, requestedServerId: serverB.id, manager }) !== serverB.id ||
+        zoneHudConnectionFor({ guildId: g, serverId: serverB.id, manager }) !== fakeB ||
+        zoneHudConnectionFor({ guildId: g, serverId: serverA.id, manager }) !== fakeA
+      ) {
+        throw new Error('server token or connection resolution is wrong');
+      }
+
+      // Same HUD name on both servers stays independent.
+      const a = createZoneHudTemplate({
+        guildId: g,
+        serverId: serverA.id,
+        name: 'Shared HUD',
+        input: { header_text: 'AAA', description: 'A only.' },
+      });
+      const b = createZoneHudTemplate({
+        guildId: g,
+        serverId: serverB.id,
+        name: 'Shared HUD',
+        input: { header_text: 'BBB', description: 'B only.' },
+      });
+      if (a.id === b.id || a.server_id !== serverA.id || b.server_id !== serverB.id) {
+        throw new Error('same HUD name was not stored independently per server');
+      }
+      updateZoneHudTemplate({ guildId: g, serverId: serverA.id, id: a.id, patch: { description: 'A changed.' }, now: 100 });
+      if (
+        getZoneHudTemplateById(g, b.id, serverB.id)?.description !== 'B only.' ||
+        getZoneHudTemplateById(g, b.id, serverA.id) ||
+        listZoneHudTemplates(g, serverA.id)[0]?.description !== 'A changed.' ||
+        listZoneHudTemplates(g, serverB.id)[0]?.description !== 'B only.'
+      ) {
+        throw new Error('template scope leaked between servers');
+      }
+
+      // Same zone name on two servers gets its own assignment and message.
+      const appliedA = await applyZoneHudAssignment({
+        guildId: g,
+        serverId: serverA.id,
+        templateId: a.id,
+        zoneName: 'Targets',
+        connection: fakeA,
+        now: 200,
+      });
+      const appliedB = await applyZoneHudAssignment({
+        guildId: g,
+        serverId: serverB.id,
+        templateId: b.id,
+        zoneName: 'Targets',
+        connection: fakeB,
+        now: 300,
+      });
+      if (!appliedA.ok || !appliedB.ok) throw new Error('per-server apply failed');
+      const listA = listZoneHudAssignments(g, serverA.id);
+      const listB = listZoneHudAssignments(g, serverB.id);
+      if (
+        listA.length !== 1 ||
+        listB.length !== 1 ||
+        listA[0].server_id !== serverA.id ||
+        listB[0].server_id !== serverB.id ||
+        fakeA.zones.get('Targets').enterMessage === fakeB.zones.get('Targets').enterMessage ||
+        fakeB.zones.get('Targets').enterMessage !== zoneHudMessageCheck(b).message
+      ) {
+        throw new Error('assignments were not kept per server');
+      }
+      let deleteBlocked = null;
+      try {
+        deleteZoneHudTemplate({ guildId: g, serverId: serverB.id, id: b.id });
+      } catch (error) {
+        deleteBlocked = error;
+      }
+      if (!(deleteBlocked instanceof ValidationError)) throw new Error('assigned server B HUD was not protected');
+
+      // Removing server A's assignment does not touch server B.
+      removeZoneHudAssignment({ guildId: g, serverId: serverA.id, zoneName: 'Targets', now: 400 });
+      if (
+        listZoneHudAssignments(g, serverA.id).length !== 0 ||
+        listZoneHudAssignments(g, serverB.id).length !== 1 ||
+        fakeA.zones.get('Targets').enterMessage !== zoneHudMessageCheck(getZoneHudTemplateById(g, a.id, serverA.id)).message ||
+        listZoneHudAssignments(g, serverB.id)[0]?.status !== 'active'
+      ) {
+        throw new Error('removing one server assignment changed the other server');
+      }
+      const syncB = await syncZoneHudAssignments({ guildId: g, serverId: serverB.id, connection: fakeB, now: 500 });
+      if (!syncB.synced || syncB.assignments.length !== 1 || syncB.assignments[0]?.status !== 'active') {
+        throw new Error('server B sync did not stay scoped');
+      }
+
+      // Panel shows the selected server, its own HUD list and a server picker.
+      runtime.rconManager = manager;
+      const panelCtx = makeCtx();
+      panelCtx.guildId = g;
+      const panel = await registry.panels.get('zonehud').render({
+        ctx: panelCtx,
+        params: { serverId: serverB.id, templateId: String(b.id) },
+      });
+      const panelText = embedText(panel.embeds[0]);
+      const picker = allComponents(panel).find(
+        (component) => String(component.custom_id) === customId('zonehud', 'server', 'editor'),
+      );
+      if (
+        !panelText.includes('**Server:** Server B') ||
+        !panelText.includes('Shared HUD') ||
+        panelText.includes('A changed.') ||
+        (picker?.options ?? []).length !== 2 ||
+        panel.components.length > 5
+      ) {
+        throw new Error(`server-scoped panel is wrong: ${panelText.slice(0, 200)}`);
+      }
+      const assignPanel = await registry.panels.get('zonehud').render({
+        ctx: panelCtx,
+        params: { view: 'assign', serverId: serverB.id, templateId: String(b.id) },
+      });
+      if (
+        !embedText(assignPanel.embeds[0]).includes('**Server:** Server B') ||
+        assignPanel.components.length > 5 ||
+        !allComponents(assignPanel).some((component) => String(component.custom_id).includes(':zone:'))
+      ) {
+        throw new Error('server B assignment panel is wrong');
+      }
+
+      // Component token keeps edits on the selected server and the picker switches.
+      const colorCtx = componentCtx(makeCtx, g, ['colorpick', String(b.id), 'header_text', '1'], ['#123456']);
+      await handler.execute(colorCtx);
+      if (
+        getZoneHudTemplateById(g, b.id, serverB.id)?.header_text_color !== '#123456' ||
+        getZoneHudTemplateById(g, a.id, serverA.id)?.header_text_color !== '#ffffff' ||
+        colorCtx.panelCalls[0]?.params?.serverId !== serverB.id
+      ) {
+        throw new Error('component edit leaked across servers');
+      }
+      const switchCtx = componentCtx(makeCtx, g, ['server', 'assign'], [serverA.id]);
+      await handler.execute(switchCtx);
+      if (switchCtx.panelCalls[0]?.params?.serverId !== serverA.id || switchCtx.panelCalls[0]?.params?.view !== 'assign') {
+        throw new Error('server picker did not switch the panel');
+      }
+
+      // /clearzones protects only a zone assigned on the connection's server.
+      fakeA.allowDelete = true;
+      fakeB.allowDelete = true;
+      const clear = registry.commands.get('clearzones');
+      const clearCtx = (options) => {
+        const ctx = makeCtx();
+        ctx.guildId = g;
+        ctx.grants = new Set(['admin']);
+        ctx.option = (name) => options[name] ?? null;
+        ctx.defer = async () => {};
+        ctx.reply = async () => {};
+        return ctx;
+      };
+      runtime.rconManager = { connectionFor: (id) => (id === g ? fakeA : null) };
+      await clear.execute(clearCtx({ name: 'Targets' }));
+      if (fakeA.zones.has('Targets')) throw new Error('unprotected server A zone was not deleted');
+      runtime.rconManager = { connectionFor: (id) => (id === g ? fakeB : null) };
+      let blocked = null;
+      try {
+        await clear.execute(clearCtx({ name: 'Targets' }));
+      } catch (error) {
+        blocked = error;
+      }
+      if (!(blocked instanceof ValidationError) || !/protected/.test(blocked.message) || !fakeB.zones.has('Targets')) {
+        throw new Error('server B protected zone was not protected');
+      }
+    } finally {
+      runtime.rconManager = previous;
+      removeServer(serverA.id);
+      removeServer(serverB.id);
     }
     return true;
   });

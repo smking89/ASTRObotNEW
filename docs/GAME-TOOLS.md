@@ -53,6 +53,10 @@ to an existing zone only with native `zones.editcustomzone "Zone"
 commands. It never creates or deletes a zone. A HUD is marked Active only after
 `zones.customzoneinfo` confirms the stored message and chat setting. Overwriting
 a different HUD assignment or a foreign zone message asks for confirmation.
+In a Discord guild with more than one Rust server, a server picker at the top
+of the panel scopes templates, assignments and live zones to that server. A
+failed replace keeps the old assignment active and restores the old chat flag
+if it was already changed. Sync checks every assignment, with no 25-zone cap.
 Deleted zones become Invalid and are not recreated; changed messages become
 Needs reapply. Removing an assignment leaves the zone and its message in game.
 

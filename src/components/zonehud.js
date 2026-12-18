@@ -18,9 +18,13 @@ import {
   formatSectionsText,
   getZoneHudTemplateById,
   removeZoneHudAssignment,
+  resolveZoneHudServerId,
   updateZoneHudTemplate,
   zoneHudColorColumn,
+  zoneHudConnectionFor,
   zoneHudMessageCheck,
+  zoneHudServerIdFromToken,
+  zoneHudServerToken,
 } from '../services/zone-hud-service.js';
 
 const onOff = (value) => [
@@ -32,15 +36,32 @@ function onOffDefault(value) {
   return value ? '1' : '0';
 }
 
-function selectedTemplate(ctx, id) {
+function selectedTemplate(ctx, id, serverId = '') {
   if (!id || id === 'none') throw new ValidationError('Pick a HUD design first.');
-  const template = getZoneHudTemplateById(ctx.guildId, id);
+  const template = getZoneHudTemplateById(ctx.guildId, id, serverId);
   if (!template) throw new ValidationError('That HUD design no longer exists. Open /zonehud to pick a saved design.');
   return template;
 }
 
-function connectionFor(ctx) {
-  return runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+function serverIdFor(ctx, token) {
+  if (token !== undefined && token !== null && token !== '') {
+    const fromToken = zoneHudServerIdFromToken(ctx.guildId, token);
+    if (fromToken) return fromToken;
+  }
+  return resolveZoneHudServerId({ guildId: ctx.guildId, manager: runtime.rconManager });
+}
+
+function scopeFor(ctx, token) {
+  const serverId = serverIdFor(ctx, token);
+  return {
+    serverId,
+    connection: zoneHudConnectionFor({ guildId: ctx.guildId, serverId, manager: runtime.rconManager }),
+  };
+}
+
+function idsFor(ctx, serverId) {
+  const token = zoneHudServerToken(ctx.guildId, serverId);
+  return (...args) => (token ? customId('zonehud', ...args, token) : customId('zonehud', ...args));
 }
 
 function zoneFromArg(ctx) {
@@ -55,39 +76,68 @@ export default {
   id: 'zonehud',
   access: 'restricted',
   async execute(ctx) {
-    const [action, arg1, arg2, arg3] = ctx.args;
+    const [action, arg1, arg2, arg3, arg4] = ctx.args;
 
     if (action === 'open' || action === 'noop') {
-      return ctx.panel('zonehud', arg1 && arg1 !== 'none' ? { templateId: arg1 } : {});
+      const token = action === 'open' ? arg2 : arg1;
+      const scope = scopeFor(ctx, token);
+      const params = { serverId: scope.serverId };
+      if (action === 'open' && arg1 && arg1 !== 'none') params.templateId = arg1;
+      return ctx.panel('zonehud', params);
     }
 
     if (action === 'adminhub') {
       return ctx.panel('admin-hub');
     }
 
+    if (action === 'server') {
+      return ctx.panel('zonehud', {
+        serverId: ctx.values?.[0],
+        view: arg1 === 'assign' ? 'assign' : 'editor',
+      });
+    }
+
     if (action === 'select') {
-      return ctx.panel('zonehud', { templateId: ctx.values?.[0] });
+      return ctx.panel('zonehud', {
+        serverId: scopeFor(ctx, arg1).serverId,
+        templateId: ctx.values?.[0],
+      });
     }
 
     if (action === 'refresh') {
-      return ctx.panel('zonehud', arg1 && arg1 !== 'none' ? { templateId: arg1 } : {});
+      const { serverId } = scopeFor(ctx, arg2);
+      return ctx.panel('zonehud', {
+        serverId,
+        ...(arg1 && arg1 !== 'none' ? { templateId: arg1 } : {}),
+      });
     }
 
     if (action === 'back') {
-      return ctx.panel('zonehud', { templateId: arg1 });
+      return ctx.panel('zonehud', { serverId: scopeFor(ctx, arg2).serverId, templateId: arg1 });
     }
 
     if (action === 'assignview') {
-      return ctx.panel('zonehud', { view: 'assign', templateId: arg1, zonePage: 1 });
+      return ctx.panel('zonehud', {
+        view: 'assign',
+        serverId: scopeFor(ctx, arg2).serverId,
+        templateId: arg1,
+        zonePage: 1,
+      });
     }
 
     if (action === 'assignselect') {
-      return ctx.panel('zonehud', { view: 'assign', templateId: ctx.values?.[0], zonePage: 1 });
+      return ctx.panel('zonehud', {
+        view: 'assign',
+        serverId: scopeFor(ctx, arg1).serverId,
+        templateId: ctx.values?.[0],
+        zonePage: 1,
+      });
     }
 
     if (action === 'zone') {
       return ctx.panel('zonehud', {
         view: 'assign',
+        serverId: scopeFor(ctx, arg3).serverId,
         templateId: arg1,
         zonePage: Math.max(1, Number(arg2) || 1),
         selectedZone: ctx.values?.[0],
@@ -97,6 +147,7 @@ export default {
     if (action === 'zonepage') {
       return ctx.panel('zonehud', {
         view: 'assign',
+        serverId: scopeFor(ctx, arg4).serverId,
         templateId: arg1,
         zonePage: Math.max(1, Number(arg2) || 1),
         selectedZone: arg3 && arg3 !== 'none' ? arg3 : undefined,
@@ -106,6 +157,7 @@ export default {
     if (action === 'refreshassign') {
       return ctx.panel('zonehud', {
         view: 'assign',
+        serverId: scopeFor(ctx, arg4).serverId,
         templateId: arg1,
         zonePage: Math.max(1, Number(arg2) || 1),
         selectedZone: arg3 && arg3 !== 'none' ? arg3 : undefined,
@@ -113,31 +165,40 @@ export default {
     }
 
     if (action === 'colours') {
-      return ctx.panel('zonehud', { view: 'colors', templateId: arg1, colorField: 'header_text' });
+      return ctx.panel('zonehud', {
+        view: 'colors',
+        serverId: scopeFor(ctx, arg2).serverId,
+        templateId: arg1,
+        colorField: 'header_text',
+      });
     }
 
     if (action === 'colorfield') {
       return ctx.panel('zonehud', {
         view: 'colors',
+        serverId: scopeFor(ctx, arg2).serverId,
         templateId: arg1,
         colorField: ctx.values?.[0] ?? 'header_text',
       });
     }
 
     if (action === 'colorpick') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg3);
+      const template = selectedTemplate(ctx, arg1, serverId);
       const field = String(arg2 ?? '');
       const column = zoneHudColorColumn(field);
       if (!column) throw new ValidationError('That colour setting is not known.');
       const label = ZONE_HUD_COLOR_FIELDS[field].label;
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: { [column]: ctx.values?.[0] },
         actorId: ctx.userId,
       });
       return ctx.panel('zonehud', {
         view: 'colors',
+        serverId,
         templateId: updated.id,
         colorField: field,
         notice: `**${label}** colour set to ${updated[column]}.`,
@@ -145,15 +206,18 @@ export default {
     }
 
     if (action === 'accent') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: { accent_enabled: !template.accent_enabled },
         actorId: ctx.userId,
       });
       return ctx.panel('zonehud', {
         view: 'colors',
+        serverId,
         templateId: updated.id,
         colorField: 'accent',
         notice: `Accent separators are now **${updated.accent_enabled ? 'on' : 'off'}**.`,
@@ -161,14 +225,15 @@ export default {
     }
 
     if (action === 'customhex') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg3);
+      const template = selectedTemplate(ctx, arg1, serverId);
       const field = String(arg2 ?? '');
       const column = zoneHudColorColumn(field);
       if (!column) throw new ValidationError('That colour setting is not known.');
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'customhex', template.id, field),
+            id: idsFor(ctx, serverId)('customhex', template.id, field),
             title: `Custom HEX · ${ZONE_HUD_COLOR_FIELDS[field].label}`,
             fields: [
               {
@@ -185,12 +250,14 @@ export default {
       }
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: { [column]: ctx.option('hex') },
         actorId: ctx.userId,
       });
       return ctx.panel('zonehud', {
         view: 'colors',
+        serverId,
         templateId: updated.id,
         colorField: field,
         notice: `**${ZONE_HUD_COLOR_FIELDS[field].label}** colour set to ${updated[column]}.`,
@@ -198,10 +265,11 @@ export default {
     }
 
     if (action === 'new') {
+      const { serverId } = scopeFor(ctx, arg1);
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'new'),
+            id: idsFor(ctx, serverId)('new'),
             title: 'New Custom Zone HUD',
             fields: [
               {
@@ -217,21 +285,24 @@ export default {
       }
       const template = createZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         name: ctx.option('name'),
         actorId: ctx.userId,
       });
       return ctx.panel('zonehud', {
+        serverId,
         templateId: template.id,
         notice: `Created **${template.name}**. Edit the header, badge, body or colours.`,
       });
     }
 
     if (action === 'duplicate') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'duplicate', template.id),
+            id: idsFor(ctx, serverId)('duplicate', template.id),
             title: 'Duplicate Custom Zone HUD',
             fields: [
               {
@@ -247,18 +318,22 @@ export default {
       }
       const copy = duplicateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         name: ctx.option('name'),
         actorId: ctx.userId,
       });
       return ctx.panel('zonehud', {
+        serverId,
         templateId: copy.id,
         notice: `Duplicated **${template.name}** as **${copy.name}**.`,
       });
     }
 
     if (action === 'delete') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
+      const zid = idsFor(ctx, serverId);
       return ctx.reply(
         {
           embeds: [
@@ -272,13 +347,13 @@ export default {
           components: [
             row(
               button({
-                id: customId('zonehud', 'deleteconfirm', template.id),
+                id: zid('deleteconfirm', template.id),
                 label: 'Confirm delete',
                 emoji: '🗑️',
                 style: 4,
               }),
               button({
-                id: customId('zonehud', 'open', template.id),
+                id: zid('open', template.id),
                 label: 'Cancel',
                 emoji: '↩️',
               }),
@@ -290,16 +365,21 @@ export default {
     }
 
     if (action === 'deleteconfirm') {
-      const template = deleteZoneHudTemplate({ guildId: ctx.guildId, id: arg1, actorId: ctx.userId });
-      return ctx.panel('zonehud', { notice: `Deleted HUD design **${template.name}**.` });
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = deleteZoneHudTemplate({ guildId: ctx.guildId, serverId, id: arg1, actorId: ctx.userId });
+      return ctx.panel('zonehud', {
+        serverId,
+        notice: `Deleted HUD design **${template.name}**.`,
+      });
     }
 
     if (action === 'edit-header') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'edit-header', template.id),
+            id: idsFor(ctx, serverId)('edit-header', template.id),
             title: 'Edit HUD header',
             fields: [
               {
@@ -341,6 +421,7 @@ export default {
       }
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: {
           header_text: ctx.option('header_text') ?? '',
@@ -353,17 +434,19 @@ export default {
       });
       const check = zoneHudMessageCheck(updated);
       return ctx.panel('zonehud', {
+        serverId,
         templateId: updated.id,
         notice: `Header saved for **${updated.name}**. Message is ${check.length}/${ZONE_HUD_MESSAGE_MAX} characters.${check.valid ? '' : ` ${check.error}`}`,
       });
     }
 
     if (action === 'edit-badge') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'edit-badge', template.id),
+            id: idsFor(ctx, serverId)('edit-badge', template.id),
             title: 'Edit HUD badge',
             fields: [
               {
@@ -392,6 +475,7 @@ export default {
       }
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: {
           badge_text: ctx.option('badge_text') ?? '',
@@ -402,17 +486,19 @@ export default {
       });
       const check = zoneHudMessageCheck(updated);
       return ctx.panel('zonehud', {
+        serverId,
         templateId: updated.id,
         notice: `Badge saved for **${updated.name}**. Message is ${check.length}/${ZONE_HUD_MESSAGE_MAX} characters.${check.valid ? '' : ` ${check.error}`}`,
       });
     }
 
     if (action === 'edit-body') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       if (!ctx.isModal) {
         return ctx.modal(
           modal({
-            id: customId('zonehud', 'edit-body', template.id),
+            id: idsFor(ctx, serverId)('edit-body', template.id),
             title: 'Edit HUD body',
             fields: [
               {
@@ -459,6 +545,7 @@ export default {
       }
       const updated = updateZoneHudTemplate({
         guildId: ctx.guildId,
+        serverId,
         id: template.id,
         patch: {
           description: ctx.option('description') ?? '',
@@ -471,13 +558,15 @@ export default {
       });
       const check = zoneHudMessageCheck(updated);
       return ctx.panel('zonehud', {
+        serverId,
         templateId: updated.id,
         notice: `Body saved for **${updated.name}**. Message is ${check.length}/${ZONE_HUD_MESSAGE_MAX} characters.${check.valid ? '' : ` ${check.error}`}`,
       });
     }
 
     if (action === 'preview') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg2);
+      const template = selectedTemplate(ctx, arg1, serverId);
       const check = zoneHudMessageCheck(template);
       const preview = zoneHudPreviewAttachment(template);
       return ctx.reply(
@@ -503,7 +592,7 @@ export default {
           components: [
             row(
               button({
-                id: customId('zonehud', 'assignview', template.id),
+                id: idsFor(ctx, serverId)('assignview', template.id),
                 label: 'Choose zone & apply',
                 emoji: '🗺️',
                 style: 3,
@@ -517,13 +606,17 @@ export default {
     }
 
     if (action === 'assign' || action === 'confirmapply') {
-      const template = selectedTemplate(ctx, arg1);
+      const scope = scopeFor(ctx, arg3);
+      const { serverId, connection } = scope;
+      const template = selectedTemplate(ctx, arg1, serverId);
       const { zoneName, encoded } = zoneFromArg(ctx);
+      const zid = idsFor(ctx, serverId);
       const result = await applyZoneHudAssignment({
         guildId: ctx.guildId,
+        serverId,
         templateId: template.id,
         zoneName,
-        connection: connectionFor(ctx),
+        connection,
         actorId: ctx.userId,
         confirmOverwrite: action === 'confirmapply',
       });
@@ -555,13 +648,13 @@ export default {
             components: [
               row(
                 button({
-                  id: customId('zonehud', 'confirmapply', template.id, encoded),
+                  id: zid('confirmapply', template.id, encoded),
                   label: 'Confirm overwrite',
                   emoji: '✅',
                   style: 4,
                 }),
                 button({
-                  id: customId('zonehud', 'assignview', template.id),
+                  id: zid('assignview', template.id),
                   label: 'Cancel',
                   emoji: '↩️',
                 }),
@@ -573,6 +666,7 @@ export default {
       }
       return ctx.panel('zonehud', {
         view: 'assign',
+        serverId,
         templateId: template.id,
         selectedZone: encoded,
         notice: `Applied **${template.name}** to **${result.zoneName}**. The server confirmed the enter message and chat setting. Status: **Active**.`,
@@ -580,11 +674,13 @@ export default {
     }
 
     if (action === 'remove') {
-      const template = selectedTemplate(ctx, arg1);
+      const { serverId } = scopeFor(ctx, arg3);
+      const template = selectedTemplate(ctx, arg1, serverId);
       const { zoneName, encoded } = zoneFromArg(ctx);
-      const removed = removeZoneHudAssignment({ guildId: ctx.guildId, zoneName, actorId: ctx.userId });
+      const removed = removeZoneHudAssignment({ guildId: ctx.guildId, serverId, zoneName, actorId: ctx.userId });
       return ctx.panel('zonehud', {
         view: 'assign',
+        serverId,
         templateId: template.id,
         selectedZone: encoded,
         notice: `Removed the HUD assignment for **${removed.zone_name}**. KOBA no longer manages that zone's HUD; the zone and its current message stay in game.`,

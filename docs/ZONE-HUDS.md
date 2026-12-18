@@ -111,8 +111,10 @@ work.
 
 **Zones & Assign** calls `zones.listcustomzones` through the existing zone
 command queue and shows a dropdown of the real zone names on the connected
-server. More than 25 zones are split into pages. Pick a HUD design, pick a zone
-from the dropdown, then press **Assign HUD**:
+server. More than 25 zones are split into pages. When the Discord guild has
+more than one Rust server, a server picker at the top of the panel selects
+which server's HUD designs, assignments and live zones are shown. Pick a HUD
+design, pick a zone from the dropdown, then press **Assign HUD**:
 
 1. KOBA checks that the zone still exists in the live list.
 2. KOBA reads the current zone settings with `zones.customzoneinfo "Name"`.
@@ -127,7 +129,8 @@ If the zone was deleted outside KOBA, KOBA does not recreate it. The
 assignment becomes **Invalid (zone missing)** and a later Assign shows the
 exact reason. If the zone's message was changed outside KOBA, a sync marks the
 assignment **Needs reapply**; pressing **Reapply HUD** sends the saved design
-again.
+again. Sync checks every assignment on the selected server; there is no cap,
+and an assignment is never marked synced unless its server was checked.
 
 ### Assignment table
 
@@ -169,31 +172,40 @@ Actions:
   not retried or marked active.
 - Logs create, update, duplicate, delete, assign, reapply, replace, unassign,
   invalid, failed apply and sync status-change actions in `zone_hud_events`.
-- A HUD design assigned to any zone cannot be deleted; remove its assignments
-  first.
-- `/clearzones` protects zones with a HUD assignment: a named protected zone is
-  refused, and prefix/full deletes skip protected zones and report which ones
-  were kept. Remove the assignment in `/zonehud` first to delete that zone.
+- A HUD design assigned to any zone on the same server cannot be deleted;
+  remove its assignments first.
+- `/clearzones` protects zones with a HUD assignment on the connection's
+  server: a named protected zone is refused, and prefix/full deletes skip
+  protected zones and report which ones were kept. Remove the assignment in
+  `/zonehud` first to delete that zone.
 - **Never claims success before the server confirms it.** If the server stores
-  a different or shorter message, the apply fails with the exact mismatch and
-  the assignment becomes Error.
+  a different or shorter message, the apply fails with the exact mismatch. If
+  a new assignment fails, it is not saved as active. If a replace fails, the
+  old assignment stays as it was (the old HUD remains assigned and active).
+  If the chat flag changed before the enter message failed, KOBA sends the old
+  `showchatmessage` value back and reports it in the error.
 
 ## Persistent storage
 
-Migration `097_zone_huds.sql` adds:
+Migration `097_zone_huds.sql` adds the HUD tables. Migration
+`098_zone_hud_server_scope.sql` adds `server_id` to templates, assignments and
+events, and adds the stored `generated_message` column to templates.
 
-- `zone_hud_templates`: HUD id, guild/server scope, name, header/badge/body
-  settings, colours, formatting flags, sections JSON, generated message
-  settings, creator and timestamps.
-- `zone_hud_assignments`: assignment id, guild/server scope, exact native zone
-  name, HUD template id, last applied message, last command, status, last
-  error, last synced timestamp and last applied timestamp. The zone name is
-  unique per guild/server, so conflicting assignments are prevented.
-- `zone_hud_events`: audit log of HUD and assignment actions.
+- `zone_hud_templates`: HUD id, `guild_id` + `server_id`, name, header/badge/
+  body settings, colours, formatting flags, sections JSON, stored native
+  `generated_message`, creator and timestamps. The generated message is
+  rebuilt and stored on create and update, and copied on duplicate.
+- `zone_hud_assignments`: assignment id, `guild_id` + `server_id`, exact
+  native zone name, HUD template id, last applied message, last command,
+  status, last error, last synced timestamp and last applied timestamp. The
+  zone name is unique per guild and server, so conflicting assignments are
+  prevented, and the same zone name can exist on two different servers.
+- `zone_hud_events`: audit log of HUD and assignment actions, scoped by
+  `guild_id` + `server_id`.
 
-Templates and assignments are scoped to the guild's Rust server, matching the
-existing guild-scoped server tables and WebRCON zone queue. Rows survive bot
-restarts, WebRCON disconnects and server reconnects.
+Templates, assignments and events are scoped to the guild's Rust server,
+using the selected server's own WebRCON connection and zone queue. Rows survive
+bot restarts, WebRCON disconnects and server reconnects.
 
 ## Not supported natively
 
@@ -239,14 +251,17 @@ server.
 
 - `npm run check` — structure, migrations, command loader, panel limits,
   command deploy and feature catalogue.
-- `npm run smoke` — 766 runtime checks, including `scripts/test-zone-hud.js`:
-  template CRUD/duplicate/delete guard, independent colour changes, message
-  tags/validation/100-character limit/escaping, no-create/no-delete command
-  guard, preview PNG exact-colour pixels, apply/read-back/confirmation/retry/
-  refusal/truncation mismatch, external zone deletion (invalid, no recreate),
-  sync stale/active/invalid, remove assignment, reconnect persistence,
-  panel/component editor flow, real zone dropdown with pagination, and
-  `/clearzones` protection.
+- `npm run smoke` — 769 runtime checks, including `scripts/test-zone-hud.js`:
+  template CRUD/duplicate/delete guard and stored generated message,
+  independent colour changes, message tags/validation/100-character limit/
+  escaping, no-create/no-delete command guard, preview PNG exact-colour
+  pixels, apply/read-back/confirmation/retry/refusal/truncation mismatch,
+  failed replace keeping the old assignment and restoring `showchatmessage`,
+  external zone deletion (invalid, no recreate), sync stale/active/invalid
+  with all 27 assignments checked, remove assignment, reconnect persistence,
+  server-scoped templates/assignments/panel picker/component tokens/
+  `/clearzones` protection, panel/component editor flow, real zone dropdown
+  with pagination, and `/clearzones` protection.
 
 ## Acceptance checklist
 
