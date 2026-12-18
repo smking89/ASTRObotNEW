@@ -4,6 +4,7 @@ import { analyticsCsv } from '../services/analytics-csv.js';
 import { collectAnalytics, timeframeInfo, viewInfo } from '../services/analytics-insights.js';
 import { PermissionError } from '../core/errors.js';
 import { MessageFlags } from 'discord.js';
+import { icon } from '../ui/icons.js';
 
 /** View dropdown, timeframe buttons and CSV export on the analytics panel. */
 export default {
@@ -34,7 +35,7 @@ export default {
 
     return ctx.reply(
       {
-        content: `📄 ${viewInfo(params.view).label} · ${timeframeInfo(params.timeframe).label}`,
+        content: `${icon('analytics')} ${viewInfo(params.view).label} · ${timeframeInfo(params.timeframe).label}`,
         files: [new AttachmentBuilder(Buffer.from(csv, 'utf8'), { name: 'astrobot-analytics.csv' })],
       },
       { ephemeral: true },

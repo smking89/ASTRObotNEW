@@ -37,6 +37,7 @@ const { initDatabase, getDb } = await import('../src/db/index.js');
 const { saveGuildSettings, invalidateSettingsCache, getGuildSettings } = await import('../src/db/repositories/guilds.js');
 const { setBrandLogoUrl } = await import('../src/config/branding.js');
 const { ICON_ART } = await import('../src/ui/icon-art.js');
+const { getRustItem } = await import('../src/services/rust-items.js');
 const { hubPayload, staffHubPayload } = await import('../src/panels/hub.js');
 const { default: playerPanel } = await import('../src/panels/player-panel.js');
 const { default: playerProfile } = await import('../src/panels/player-profile.js');
@@ -68,17 +69,34 @@ if (me.avatar) {
 setBrandLogoUrl(`https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=256`);
 const avatarData = `data:image/png;base64,${avatarBuf.toString('base64')}`;
 
-// Sample data only in the temporary database copy.
+// Sample data only in the temporary database copy. Every product takes its
+// name, shortname and image from the real Rust item catalog, so the preview
+// shows the matching in-game item image.
+const sampleProduct = (id, shortname, fallbackName, category, price, extra = {}) => {
+  const item = getRustItem(shortname);
+  if (!item) throw new Error(`Rust catalog item not found: ${shortname}`);
+  return {
+    id,
+    name: item.name || fallbackName,
+    shortname,
+    image: item.image,
+    category,
+    price,
+    enabled: true,
+    quantity: 1,
+    ...extra,
+  };
+};
 const current = getGuildSettings(gid);
 saveGuildSettings(gid, {
   shop: {
     ...current.shop,
     enabled: true,
     products: [
-      { id: 'ammo_556', name: '5.56 Rifle Ammo', category: 'Ammo', price: 12, stock: 500, enabled: true, shortname: 'ammo.rifle', quantity: 1 },
-      { id: 'ammo_shell', name: '12 Gauge Buckshot', category: 'Ammo', price: 18, stock: 300, enabled: true, shortname: 'ammo.shotgun', quantity: 1 },
-      { id: 'tool_hatchet', name: 'Metal Hatchet', category: 'Tools', price: 250, stock: 10, enabled: true, restockHours: 24, restockAmount: 5 },
-      { id: 'tool_pickaxe', name: 'Metal Pickaxe', category: 'Tools', price: 280, stock: 10, enabled: true, restockHours: 24, restockAmount: 5 },
+      sampleProduct('ammo_556', 'ammo.rifle', '5.56 Rifle Ammo', 'Ammo', 12, { stock: 500 }),
+      sampleProduct('ammo_shell', 'ammo.shotgun', '12 Gauge Buckshot', 'Ammo', 18, { stock: 300 }),
+      sampleProduct('tool_hatchet', 'hatchet', 'Metal Hatchet', 'Tools', 250, { stock: 10, restockHours: 24, restockAmount: 5 }),
+      sampleProduct('tool_pickaxe', 'pickaxe', 'Metal Pickaxe', 'Tools', 280, { stock: 10, restockHours: 24, restockAmount: 5 }),
     ],
   },
 }, { audit: false });
@@ -124,7 +142,7 @@ const jobs = {
   'player-panel': async () => playerPanel.render({ ctx, params: {} }),
   'player-profile': async () => playerProfile.render({ ctx, params: {} }),
   support: async () => support.render({ ctx: { ...ctx, member: { roles: { cache: { has: () => false } } } }, params: {} }),
-  shop: async () => shop.render({ ctx, params: {} }),
+  shop: async () => shop.render({ ctx, params: { selected: 'ammo_556' } }),
   leaderboards: async () => {
     db.prepare("DELETE FROM players WHERE guild_id = ? AND user_id = '0'").run(gid);
     return leaderboards.render({
@@ -156,8 +174,14 @@ const jobs = {
 function esc(value) {
   return String(value ?? '').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]));
 }
+function svgIconHtml(key) {
+  const art = ICON_ART[key];
+  if (!art) return '';
+  return `<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art.body}</svg></span>`;
+}
 function inlineMd(text) {
   let out = esc(text);
+  out = out.replace(/&lt;:astro_([a-z0-9_]+):\d+&gt;/g, (match, key) => svgIconHtml(key) || match);
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   out = out.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
@@ -184,10 +208,8 @@ function emojiHtml(emoji) {
   const name = typeof emoji === 'string' ? emoji : emoji.name;
   if (!name) return '';
   if (name.startsWith('astro_')) {
-    const art = ICON_ART[name.slice('astro_'.length)];
-    if (art) {
-      return `<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${art.body}</svg></span>`;
-    }
+    const svg = svgIconHtml(name.slice('astro_'.length));
+    if (svg) return svg;
   }
   return `<span class="emoji">${esc(name)}</span>`;
 }
@@ -304,6 +326,8 @@ function buildHtml(payload) {
   .btn.disabled { opacity: .55; }
   .ico { width: 27px; height: 27px; display: inline-flex; flex: none; }
   .ico svg { width: 27px; height: 27px; display: block; }
+  .etitle .ico, .edesc .ico, .fname .ico, .fvalue .ico { width: 1em; height: 1em; display: inline-block; vertical-align: -0.16em; margin: 0 0.12em; }
+  .etitle .ico svg, .edesc .ico svg, .fname .ico svg, .fvalue .ico svg { width: 1em; height: 1em; display: inline-block; vertical-align: -0.16em; }
   .emoji { font-family: "Noto Color Emoji", "Liberation Sans", sans-serif; font-size: 27px; line-height: 1; }
   </style></head><body>
   <div class="head"><img class="avatar" src="${avatarData}"><div class="name">AstroBot <span class="app">APP</span><span class="time">1:36 AM</span></div></div>

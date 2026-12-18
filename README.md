@@ -425,8 +425,8 @@ Events**.
 - Templates can update a live server with **Update & prune**: matching channels keep their messages and move into the new categories, missing structure and panels are added, and extra channels and empty categories are removed. Protected system channels and channels referenced in server settings stay. The apply saves a 24-hour undo copy. **Confirm & replace server** still does a full wipe and rebuild.
 
 Every built-in layout posts a Player Panel card in the public control-panel channel, a Support card, and Staff, Admin and Owner panel cards in the private staff panel channel. The standalone QR Broadcasts and Signs cards are gone; both panels open from the Admin and Owner menus.
-- Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Every template creates two `💀・killfeed` channels: one for the local killfeed and one for the global killfeed. Both keep the same display name; the bot links them to `channels.killfeed` and `channels.globalKillfeed` on apply.
-- Built-in layouts are panel-first with four categories: **Server** (welcome, general-chat, control-panel, bot-updates, local players-queue and local killfeed), **Global** (global players-queue and global killfeed), **Support** (player-support, plus bot-owner-support in official/network layouts, and ticket channels) and **Staff** (staff-panel). Both killfeed channels use the same `💀・killfeed` name and are linked by settings. Other features live in the panels, not in their own channels.
+- Built-in templates use plain category and channel names with no emoji prefixes. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Every template creates two `killfeed` channels: one for the local killfeed and one for the global killfeed. Both keep the same display name; the bot links them to `channels.killfeed` and `channels.globalKillfeed` on apply.
+- Built-in layouts are panel-first with four categories: **Server** (welcome, general-chat, control-panel, bot-updates, local players-queue and local killfeed), **Global** (global players-queue and global killfeed), **Support** (player-support, plus bot-owner-support in official/network layouts, and ticket channels) and **Staff** (staff-panel). Both killfeed channels use the same `killfeed` name and are linked by settings. Other features live in the panels, not in their own channels.
 - The **players-queue** channel is read only. Its name updates from RCON `serverinfo` as **`🌐<players>｜⏰<queue>`**; the refresh interval is set by `STATS_CHANNELS_INTERVAL_SECONDS` (default 60 seconds). Every update runs `serverinfo`, then updates the regional and global counters. Discord allows two renames per ten minutes per channel, so the loop uses that rolling limit when the interval is shorter. Channel matching accepts spaces, Discord's hyphen form, and old count formats.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
@@ -435,16 +435,15 @@ developer guild. A template applied in any other server skips them.
 ## Icon set
 
 The bot ships its own SVG icons. The art lives in `src/ui/icon-art.js` and is written to
-`assets/icons/*.svg`. Discord cannot show SVG in a button or an embed, so `npm run icons` renders each
-icon to a 128 px PNG, uploads it as `astro_<name>` guild emoji and saves the ids in
-`data/icon-emojis.json`.
+`assets/icons/*.svg`. Discord cannot show raw SVG, so `npm run icons:app` uploads the set as
+application emoji (`astro_<name>`) and saves the ids in `data/app-emojis.json`.
 
-- Run `npm run icons` (default guild) or `npm run icons -- --guild=ID` once per server.
-- Panels and template cards swap matching unicode emoji for the icons while they render in that guild.
-- A guild without uploads keeps the unicode emoji, so a panel never breaks.
-- Channel and role names in templates keep unicode emoji: Discord does not allow custom emoji in names.
-- A tier 0 server has 50 emoji slots. `npm run icons` reuses existing `astro_*` emoji, so a rerun only
-  fills the gaps.
+- Panels, buttons, select menus and embed text use the uploaded SVG icons instead of unicode emoji.
+- A server without uploads keeps the unicode fallback, so a panel never breaks.
+- Channel and role names in templates stay plain: Discord does not allow custom emoji in names.
+- `npm run icons:app -- --only <key>` replaces one uploaded icon without changing the other ids.
+- Staff can open `/icons` to see every icon, its app emoji id and any missing uploads.
+- Use `npm run previews` to rebuild the panel preview images and `npm run previews:upload` to update `#bot-previews`.
 - Use `/features` for the full feature catalogue.
 
 - `/white-label` is a developer-only command that tries to snapshot the SQLite database first, then

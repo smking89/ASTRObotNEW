@@ -208,7 +208,8 @@ export default {
     const pickerOptions = [];
     if (totalEntries > 23 && page > 0) {
       pickerOptions.push({
-        label: '◀ Prev Page',
+        label: 'Prev Page',
+        emoji: icon('prev'),
         value: `page:${page - 1}`,
         description: `Page ${page} of ${pages}`,
       });
@@ -230,7 +231,8 @@ export default {
     }
     if (totalEntries > 23 && page < pages - 1) {
       pickerOptions.push({
-        label: 'Next Page ▶',
+        label: 'Next Page',
+        emoji: icon('next'),
         value: `page:${page + 1}`,
         description: `Page ${page + 2} of ${pages}`,
       });

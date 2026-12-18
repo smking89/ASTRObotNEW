@@ -358,211 +358,12 @@ const staffRoleFallback = (name) => {
   return role('Server Moderator', 0xa84300, MOD_PERMS, { hoist: true });
 };
 
-const EMOJI_SEPARATOR = '・';
-
-const CATEGORY_EMOJI = Object.freeze({
-  info: '📢',
-  information: '📢',
-  'network-information': '📢',
-  official: '📢',
-  'start-here': '🚀',
-  community: '💬',
-  'network-community': '💬',
-  supporters: '💎',
-  'global-status': '🌐',
-  'network-status': '🌐',
-  global: '🌐',
-  'server-status': '📊',
-  'server-activity': '📈',
-  'rust-server': '🎮',
-  server: '🎮',
-  'server-01': '🎮',
-  'astrobot-operations': '🤖',
-  staff: '🛠️',
-  'astro-staff': '🛠️',
-  'staff-operations': '🛠️',
-  'network-staff': '🛠️',
-  'stream-team': '🎥',
-  'production-team': '🎬',
-  management: '📋',
-  support: '🎫',
-  clans: '🤝',
-  'creator-network': '🤝',
-  partnerships: '🤝',
-  'live-streams': '🔴',
-  'latest-content': '🎬',
-  content: '🎬',
-});
-
-const CHANNEL_EMOJI = Object.freeze({
-  welcome: '👋',
-  rules: '📜',
-  'community-rules': '📜',
-  'server-rules': '📜',
-  'network-rules': '📜',
-  announcements: '📢',
-  'server-announcements': '📢',
-  'network-announcements': '📢',
-  'official-announcements': '📢',
-  'staff-announcements': '📢',
-  'team-announcements': '📢',
-  'management-announcements': '📢',
-  'partnership-announcements': '📢',
-  'bot-updates': '🤖',
-  'bot-previews': '📸',
-  'player-profiles': '👤',
-  'add-astrobot': '➕',
-  'server-info': '📄',
-  'server-information': '📄',
-  'network-information': '📄',
-  'wipe-schedule': '🗓️',
-  'wipe-information': '🗓️',
-  'global-players-queue': '👥',
-  'players-queue': '👥',
-  'network-players-queue': '👥',
-  killfeed: '💀',
-  'global-killfeed': '💀',
-  'pve-feed': '🐺',
-  'raid-alerts': '🚨',
-  leaderboard: '🏆',
-  leaderboards: '🏆',
-  'link-account': '🔗',
-  shop: '🛒',
-  store: '🛒',
-  general: '💬',
-  talk: '💬',
-  'general-chat': '💬',
-  'server-chat': '💬',
-  clips: '🎬',
-  'stream-clips': '🎬',
-  'stream-highlights': '⭐',
-  'screenshots-and-clips': '📸',
-  'clips-and-screenshots': '📸',
-  'community-media': '📸',
-  'base-showcase': '🏠',
-  suggestions: '💡',
-  'content-suggestions': '💡',
-  'clan-recruitment': '🤝',
-  'team-logs': '📜',
-  rewards: '🎁',
-  events: '🎉',
-  'network-events': '🎉',
-  'player-support': '🎟️',
-  'bot-owner-support': '👑',
-  'vip-chat': '💎',
-  'vip-store': '🛍️',
-  'player-feed': '📊',
-  'staff-commands': '⚙️',
-  'admin-commands': '🛠️',
-  'moderation-commands': '🛠️',
-  'staff-chat': '🔒',
-  'team-chat': '🔒',
-  'management-chat': '🔒',
-  'network-staff-chat': '🔒',
-  'supporter-chat': '💬',
-  'staff-logs': '📋',
-  'moderation-logs': '📋',
-  'network-logs': '📋',
-  applications: '📝',
-  'astro-features': '✨',
-  'astro-wiki': '📚',
-  'astrobot-panel': '🖥️',
-  'astrobot-staff': '🛡️',
-  'looking-for-group': '🔎',
-  partners: '🤝',
-  'social-links': '🔗',
-  'stream-schedule': '📅',
-  'content-schedule': '📅',
-  'live-now': '🔴',
-  introductions: '👋',
-  memes: '😂',
-  'supporter-news': '📰',
-  'exclusive-rewards': '🎁',
-  'stream-planning': '🗂️',
-  'content-planning': '🗂️',
-  'campaign-planning': '🗂️',
-  'new-uploads': '📤',
-  'youtube-videos': '▶️',
-  'video-premieres': '🍿',
-  'collaboration-requests': '🤝',
-  'creator-network': '🌐',
-  'looking-for-creators': '🔍',
-  'content-ideas': '💡',
-  'important-updates': '📌',
-  'latest-content': '🎬',
-  'video-releases': '🎥',
-  'community-submissions': '📥',
-  'brand-collaborations': '🤝',
-  'business-enquiries': '💼',
-  'server-status': '🟢',
-  'server-statistics': '📊',
-  'network-statistics': '📊',
-  'general-vc': '🔊',
-  'general-voice': '🔊',
-  'raid-vc': '🎙️',
-  'staff-vc': '🔐',
-  'teams-vc': '🔉',
-  afk: '💤',
-});
-
 function templateKey(value) {
   return String(value ?? '')
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-function hasLeadingEmoji(value) {
-  return /^[^\p{L}\p{N}]/u.test(String(value ?? ''));
-}
-
-function emojiForCategory(name) {
-  const key = templateKey(name);
-  if (CATEGORY_EMOJI[key]) return CATEGORY_EMOJI[key];
-  if (/operations|astrobot/.test(key)) return '🤖';
-  if (/support|ticket/.test(key)) return '🎫';
-  if (/staff|team|management|production/.test(key)) return '🛠️';
-  if (/global|network-status/.test(key)) return '🌐';
-  if (/status/.test(key)) return '📊';
-  if (/activity/.test(key)) return '📈';
-  if (/stream|content|latest/.test(key)) return '🎬';
-  if (/community|chat|supporters/.test(key)) return '💬';
-  if (/rust|server/.test(key)) return '🎮';
-  if (/creator|partner|clan/.test(key)) return '🤝';
-  if (/info|official|start/.test(key)) return '📢';
-  return '📁';
-}
-
-function emojiForChannel(name, type) {
-  const key = templateKey(name);
-  if (CHANNEL_EMOJI[key]) return CHANNEL_EMOJI[key];
-  if (type === CHANNEL_TYPE.voice) return '🔊';
-  if (/killfeed/.test(key)) return '💀';
-  if (/support|ticket/.test(key)) return '🎟️';
-  if (/queue|player/.test(key)) return '👥';
-  if (/log/.test(key)) return '📋';
-  if (/staff|admin|moderation/.test(key)) return '🛠️';
-  if (/announce/.test(key)) return '📢';
-  if (/rule/.test(key)) return '📜';
-  if (/clip|screenshot|media|video/.test(key)) return '🎬';
-  if (/leaderboard/.test(key)) return '🏆';
-  if (/shop|store/.test(key)) return '🛒';
-  if (/suggest|idea/.test(key)) return '💡';
-  if (/partner/.test(key)) return '🤝';
-  return '✨';
-}
-
-function decorateCategoryName(name) {
-  const raw = String(name ?? '').trim();
-  if (!raw || hasLeadingEmoji(raw)) return raw;
-  return `${emojiForCategory(raw)}${EMOJI_SEPARATOR}${raw}`;
-}
-
-function decorateChannelName(name, type) {
-  const raw = String(name ?? '').trim();
-  if (!raw || hasLeadingEmoji(raw)) return raw;
-  return `${emojiForChannel(raw, type)}${EMOJI_SEPARATOR}${raw}`;
 }
 
 function addEssentials(template) {
@@ -751,33 +552,6 @@ function addEssentials(template) {
     if (ESSENTIAL_STAFF_MATCH.test(String(entry.name ?? ''))) staffRoles.add(entry.name);
   }
 
-  const categoryNamesByKey = new Map();
-  const decoratedCategories = categories.map((entry) => {
-    const original = String(entry.name ?? '');
-    const next = decorateCategoryName(original);
-    const key = templateKey(original);
-    if (key && !categoryNamesByKey.has(key)) categoryNamesByKey.set(key, next);
-    return next === entry.name ? entry : { ...entry, name: next };
-  });
-
-  const channelNamesByKey = new Map();
-  const decoratedChannels = channels.map((entry) => {
-    const original = String(entry.name ?? '');
-    const next = decorateChannelName(original, entry.type);
-    const key = templateKey(original);
-    if (key && !channelNamesByKey.has(key)) channelNamesByKey.set(key, next);
-    const parentKey = entry.parentName ? templateKey(entry.parentName) : '';
-    const parentName = parentKey ? categoryNamesByKey.get(parentKey) : null;
-    if (parentName && parentName !== entry.parentName) return { ...entry, name: next, parentName };
-    return next === entry.name ? entry : { ...entry, name: next };
-  });
-
-  const decoratedPanels = panels.map((entry) => {
-    if (!entry?.channelName) return entry;
-    const mapped = channelNamesByKey.get(templateKey(entry.channelName));
-    return mapped && mapped !== entry.channelName ? { ...entry, channelName: mapped } : entry;
-  });
-
   const featureRoleKeys = [
     'shop', 'market', 'play', 'lfg', 'claim', 'battlePass', 'team', 'bounty',
     'challenges', 'referrals', 'leaderboards', 'events', 'support',
@@ -790,9 +564,9 @@ function addEssentials(template) {
     payload: {
       ...payload,
       roles,
-      categories: decoratedCategories,
-      channels: decoratedChannels,
-      panels: decoratedPanels,
+      categories,
+      channels,
+      panels,
       staffRoles: [...staffRoles],
       // Role gates the template ships with. The applier maps names to real role
       // ids and merges them, so existing owner customisations are kept.

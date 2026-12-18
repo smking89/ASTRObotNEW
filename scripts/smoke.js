@@ -3495,7 +3495,7 @@ async function main() {
         kept.every((name) => Boolean(byName(name))) &&
         dropped.every((name) => !byName(name)) &&
         killfeeds.length === 2 &&
-        killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name)) &&
+        killfeeds.every((channel) => !/^[^\p{L}\p{N}]/u.test(channel.name) && !/global|local/i.test(channel.name)) &&
         channels.length <= 11
       );
     })(),
@@ -3520,7 +3520,7 @@ async function main() {
           const killfeeds = preset.payload.channels.filter((channel) => normalizeStructureName(channel.name) === 'killfeed');
           return (
             killfeeds.length === 2 &&
-            killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name))
+            killfeeds.every((channel) => !/^[^\p{L}\p{N}]/u.test(channel.name) && !/global|local/i.test(channel.name))
           );
         }) &&
         ['clips', 'suggestions', 'rewards', 'clan-recruitment', 'shop', 'events', 'lfg'].every((name) => !hubNames.includes(name)) &&
@@ -3629,7 +3629,7 @@ async function main() {
 
   let smokeDetail = '';
   ok(
-    'every template panel card uses an icon instead of a raw emoji',
+    'every template panel card uses SVG icons, not raw emoji',
     (() => {
       const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
       // Walk both builder objects and their toJSON() form, so emoji inside
@@ -3652,7 +3652,7 @@ async function main() {
       const offenders = [];
       for (const [type, definition] of Object.entries(PANEL_DEFINITIONS)) {
         for (const emoji of collect(definition.payload())) {
-          if (!EMOJI_TO_ICON[emoji]) offenders.push(`${type}:${emoji}`);
+          offenders.push(`${type}:${emoji}`);
         }
       }
       smokeDetail = offenders.join(' ');
@@ -3662,7 +3662,7 @@ async function main() {
   );
 
   ok(
-    'every registered panel uses mapped icons, not raw emoji',
+    'every emoji in panels maps to an SVG icon',
     (() => {
       const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
       const offenders = [];
@@ -3696,9 +3696,9 @@ async function main() {
   });
 
   ok(
-    'built-in templates use emojis, bold categories, thin channels and two killfeed boards',
+    'built-in templates avoid emojis, keep bold categories, thin channels and two killfeed boards',
     (() => {
-      const emoji = /^[^\p{L}\p{N}]/u;
+      const emoji = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
       const bold = /[\u{1D400}-\u{1D433}]/u;
       const thin = /[\u{1D5A0}-\u{1D607}]/u;
       return (
@@ -3708,8 +3708,8 @@ async function main() {
           return (
             categories.length > 0 &&
             channels.length > 0 &&
-            categories.every((entry) => emoji.test(String(entry.name ?? ''))) &&
-            channels.every((entry) => emoji.test(String(entry.name ?? ''))) &&
+            categories.every((entry) => !emoji.test(String(entry.name ?? ''))) &&
+            channels.every((entry) => !emoji.test(String(entry.name ?? ''))) &&
             channels.filter((entry) => normalizeStructureName(entry.name) === 'killfeed').length === 2 &&
             channels
               .filter((entry) => normalizeStructureName(entry.name) === 'killfeed')
@@ -3734,7 +3734,7 @@ async function main() {
     })(),
   );
 
-  await okAsync('template apply writes emoji names, bold categories and thin channels', async () => {
+  await okAsync('template apply writes plain names, bold categories and thin channels', async () => {
     const fresh = makeTemplateGuild('Styled Layout');
     const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
     if (result.errors.length > 0) throw new Error(result.errors.join('; '));
@@ -3744,17 +3744,18 @@ async function main() {
     const welcome = [...fresh.channels.values()].find(
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'welcome',
     );
-    if (!category?.name.startsWith('🎮・') || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
-      throw new Error(`category is not bold with an emoji: ${category?.name}`);
+    const emoji = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
+    if (!category || emoji.test(category.name) || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
+      throw new Error(`category is not bold without an emoji: ${category?.name}`);
     }
-    if (!welcome?.name.startsWith('👋・') || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
-      throw new Error(`channel is not thin with an emoji: ${welcome?.name}`);
+    if (!welcome || emoji.test(welcome.name) || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
+      throw new Error(`channel is not thin without an emoji: ${welcome?.name}`);
     }
     const killfeeds = [...fresh.channels.values()].filter(
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
     );
     if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
-    if (!killfeeds.every((channel) => /^💀・/u.test(channel.name) && !/global|local/i.test(channel.name))) {
+    if (!killfeeds.every((channel) => !emoji.test(channel.name) && !/global|local/i.test(channel.name))) {
       throw new Error(`bad killfeed channel names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
     }
   });
@@ -3856,7 +3857,7 @@ async function main() {
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
     );
     if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
-    if (!killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name))) {
+    if (!killfeeds.every((channel) => !/^[^\p{L}\p{N}]/u.test(channel.name) && !/global|local/i.test(channel.name))) {
       throw new Error(`bad killfeed names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
     }
     const settings = getGuildSettings(guildId);
@@ -4167,6 +4168,14 @@ async function main() {
     if (!script.includes("'game-setup':")) throw new Error('preview generator misses Game Setup');
     if (!script.includes('class="menu"') || !script.includes('opt-ico')) {
       throw new Error('preview generator does not show open menu options');
+    }
+    if (!script.includes('getRustItem') || !script.includes("selected: 'ammo_556'")) {
+      throw new Error('shop preview does not use the selected Rust item image');
+    }
+    const { getRustItem } = await import('../src/services/rust-items.js');
+    const ammo = getRustItem('ammo.rifle');
+    if (ammo?.name !== '5.56 Rifle Ammo' || !String(ammo.image).endsWith('rust-ammo-rifle.png')) {
+      throw new Error(`Rust catalog image mismatch: ${ammo?.name} -> ${ammo?.image}`);
     }
     if (!pkg.scripts?.previews || !pkg.scripts?.['previews:upload']) {
       throw new Error('preview generator npm scripts are missing');
@@ -4949,6 +4958,8 @@ async function main() {
     const ownerLabels = labels(owner);
     const embed = player.embeds[0].data;
     const options = embed.fields?.[0]?.value ?? '';
+    const embedText = [embed.title, embed.description, ...(embed.fields ?? []).map((field) => `${field.name}\n${field.value}`)].join('\n');
+    const buttons = player.components.flatMap((entry) => entry.components);
     return (
       JSON.stringify(playerLabels) ===
         JSON.stringify(['Bug Report', 'Ban Appeal', 'Refund', 'Tech Help', 'OPEN TICKET']) &&
@@ -4956,7 +4967,11 @@ async function main() {
       options.includes('Bug Report') &&
       options.includes('OPEN TICKET') &&
       !options.includes('Closed Tickets') &&
-      String(embed.footer?.text ?? '').includes('can see your ticket.')
+      String(embed.footer?.text ?? '').includes('can see your ticket.') &&
+      /<:astro_ticket:\d+>/.test(embedText) &&
+      /<:astro_warning:\d+>/.test(options) &&
+      !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u.test(embedText) &&
+      buttons.every((component) => component.data.emoji?.id && component.data.emoji.name.startsWith('astro_'))
     );
   });
 
@@ -7484,8 +7499,8 @@ async function main() {
     const data = body.embeds[0].toJSON();
     return (
       String(data.title).includes('1 of 2 failed') &&
-      String(data.description).includes('❌') &&
-      String(data.description).includes('✅')
+      String(data.description).includes('<:astro_close:') &&
+      String(data.description).includes('<:astro_check:')
     );
   });
   ok(
@@ -7972,7 +7987,7 @@ async function main() {
     featureText.slice(0, 300),
   );
   ok(
-    'embed text never exposes custom emoji ids in notifications',
+    'embed text uses uploaded SVG icons instead of raw emoji',
     (() => {
       const embed = buildEmbed({
         title: '🛠️ Title',
@@ -7981,7 +7996,12 @@ async function main() {
       });
       const data = embed.toJSON();
       const text = [data.title, data.description, ...(data.fields ?? []).map((field) => `${field.name}\n${field.value}`)].join('\n');
-      return !/<a?:[A-Za-z0-9_]+:\d+>/.test(text) && /🛠️/.test(text) && /⚙️/.test(text);
+      return (
+        /<:astro_dev:\d+>/.test(text) &&
+        /<:astro_ticket:\d+>/.test(text) &&
+        /<:astro_config:\d+>/.test(text) &&
+        !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u.test(text)
+      );
     })(),
   );
 

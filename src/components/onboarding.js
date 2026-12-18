@@ -5,6 +5,7 @@ import { customId, modal } from '../ui/components.js';
 import { ValidationError } from '../core/errors.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
+import { icon } from '../ui/icons.js';
 
 /** Borderwall verification and reaction-role toggles. */
 export default {
@@ -83,7 +84,7 @@ export default {
       await member.roles.add(roleId, 'Platform onboarding').catch(() => {
         throw new ValidationError('The bot cannot give that role. Ask staff to check its role position.');
       });
-      return ctx.update({ content: `✅ You are now **${names[choice]}**.`, components: [] });
+      return ctx.update({ content: `${icon('check')} You are now **${names[choice]}**.`, components: [] });
     }
 
     if (action === 'roles') {

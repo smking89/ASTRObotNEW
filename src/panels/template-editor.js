@@ -131,8 +131,9 @@ export default {
             options: draft.roles.slice(0, 25).map((role) => {
               const staff = (draft.staffRoles ?? []).includes(role.name);
               return {
-                label: truncate(`${staff ? '✓ Staff' : 'Staff'} · ${role.name}`, 100),
+                label: truncate(`${staff ? 'Remove staff' : 'Make staff'} · ${role.name}`, 100),
                 value: truncate(role.name, 100),
+                emoji: icon(staff ? 'check' : 'staff'),
                 description: staff ? 'Tap to remove staff access' : 'Tap to grant staff access',
                 default: staff,
               };
