@@ -28,7 +28,9 @@
     "deploy:global-killfeed": "node --experimental-sqlite scripts/deploy-global-killfeed.js",
     "rcon:listen": "node --experimental-sqlite scripts/rcon-listen.js",
     "package": "bash scripts/package.sh",
-    "icons:app": "node --env-file=.env scripts/upload-app-icons.js"
+    "icons:app": "node --env-file=.env scripts/upload-app-icons.js",
+    "previews": "node --experimental-sqlite --env-file=.env scripts/render-previews.js",
+    "previews:upload": "node --experimental-sqlite --env-file=.env scripts/render-previews.js --upload"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.1.0",

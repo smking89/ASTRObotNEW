@@ -3904,8 +3904,8 @@ async function main() {
 
   await okAsync('preview uploads accept images only and cover all panel previews', async () => {
     const { PREVIEW_PANELS, isPreviewImage } = await import('../src/services/preview-service.js');
-    if (PREVIEW_PANELS.length !== 10) throw new Error(`expected 10 panels, got ${PREVIEW_PANELS.length}`);
-    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
+    if (PREVIEW_PANELS.length !== 11) throw new Error(`expected 11 panels, got ${PREVIEW_PANELS.length}`);
+    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud', 'game-setup'];
     if (!required.every((type) => PREVIEW_PANELS.some((entry) => entry.type === type))) {
       throw new Error(`missing preview entries: ${required.filter((type) => !PREVIEW_PANELS.some((entry) => entry.type === type)).join(', ')}`);
     }
@@ -3914,6 +3914,9 @@ async function main() {
     }
     if (PREVIEW_PANELS.find((entry) => entry.type === 'staff-hub')?.handler !== 'openpanel-admin') {
       throw new Error('staff preview buttons use the wrong gated handler');
+    }
+    if (PREVIEW_PANELS.find((entry) => entry.type === 'game-setup')?.handler !== 'openpanel-admin') {
+      throw new Error('game setup preview button uses the wrong gated handler');
     }
     const playerMenu = PREVIEW_PANELS.find((entry) => entry.type === 'player-panel');
     if (!playerMenu?.label.includes('/player-panel') || !playerMenu.description.includes('not the full `/commands` list')) {
@@ -4053,6 +4056,121 @@ async function main() {
     const gameIcons = [...GAME_CATALOG, ...MULTIPLAYER_CATALOG].map((game) => game.icon);
     if (gameIcons.some((key) => !ICON_ART[key])) throw new Error('a game has a missing icon key');
     if (new Set(gameIcons).size !== gameIcons.length) throw new Error('two games share an icon key');
+  });
+
+  await okAsync('Game Setup selects use each game SVG icon', async () => {
+    const { default: gameSetup } = await import('../src/panels/game-setup.js');
+    const { GAME_CATALOG, MULTIPLAYER_CATALOG } = await import('../src/panels/play.js');
+    const payload = await gameSetup.render({ ctx: { guildId: 'smoke-game-setup' } });
+    const rows = payload.components.map((component) => component.toJSON());
+    const selects = rows.flatMap((rowData) => rowData.components).filter((item) => item.type === 3);
+    if (selects.length !== 2) throw new Error(`expected 2 Game Setup selects, got ${selects.length}`);
+    const catalogs = [GAME_CATALOG, MULTIPLAYER_CATALOG];
+    for (let index = 0; index < catalogs.length; index += 1) {
+      const options = selects[index].options;
+      if (options.length !== catalogs[index].length) throw new Error('Game Setup select has the wrong option count');
+      for (let optionIndex = 0; optionIndex < options.length; optionIndex += 1) {
+        const option = options[optionIndex];
+        const game = catalogs[index][optionIndex];
+        if (option.emoji?.name !== `astro_${game.icon}` || !option.emoji?.id) {
+          throw new Error(`Game Setup option ${game.label} does not use its uploaded SVG icon`);
+        }
+      }
+    }
+    const buttons = rows.flatMap((rowData) => rowData.components).filter((item) => item.type === 2);
+    const jackpot = buttons.find((buttonData) => buttonData.label === 'Jackpot');
+    if (jackpot?.emoji?.name !== 'astro_jackpot' || !jackpot?.emoji?.id) {
+      throw new Error('Game Setup Jackpot button does not use its uploaded SVG icon');
+    }
+  });
+
+  await okAsync('every button uses an explicit icon key', async () => {
+    const files = fs.readdirSync('src', { recursive: true }).filter((entry) => String(entry).endsWith('.js'));
+    const findCalls = (source, name) => {
+      const calls = [];
+      const needle = `${name}(`;
+      let index = 0;
+      while ((index = source.indexOf(needle, index)) !== -1) {
+        if (/[A-Za-z0-9_$]/.test(source[index - 1] ?? '')) {
+          index += needle.length;
+          continue;
+        }
+        let cursor = index + needle.length;
+        let depth = 1;
+        let quote = null;
+        let escaped = false;
+        while (cursor < source.length && depth > 0) {
+          const char = source[cursor];
+          const next = source[cursor + 1];
+          if (quote) {
+            if (escaped) escaped = false;
+            else if (char === '\\') escaped = true;
+            else if (char === quote) quote = null;
+            cursor += 1;
+            continue;
+          }
+          if (char === '/' && next === '/') {
+            while (cursor < source.length && source[cursor] !== '\n') cursor += 1;
+            continue;
+          }
+          if (char === '/' && next === '*') {
+            cursor = source.indexOf('*/', cursor + 2);
+            if (cursor === -1) break;
+            cursor += 2;
+            continue;
+          }
+          if (char === "'" || char === '"' || char === '`') {
+            quote = char;
+            cursor += 1;
+            continue;
+          }
+          if (char === '(') depth += 1;
+          else if (char === ')') depth -= 1;
+          cursor += 1;
+        }
+        if (depth === 0) calls.push(source.slice(index, cursor));
+        index = cursor;
+      }
+      return calls;
+    };
+    for (const file of files) {
+      const source = fs.readFileSync(pathJoin('src', String(file)), 'utf8');
+      for (const name of ['button', 'linkButton']) {
+        for (const call of findCalls(source, name)) {
+          const raw = /emoji:\s*'([^']+)'/.exec(call);
+          if (raw) throw new Error(`${file}: ${name} still uses raw emoji ${raw[1]}`);
+        }
+      }
+    }
+  });
+
+  await okAsync('staff icon command renders a sheet and flags missing uploads', async () => {
+    const { default: iconsCommand } = await import('../src/commands/icons.js');
+    if (iconsCommand.access !== 'staff') throw new Error('icon command must be staff only');
+    if (iconsCommand.data.toJSON().name !== 'icons') throw new Error('icon command has the wrong name');
+    const { renderIconSheet } = await import('../src/services/icon-sheet.js');
+    const sheet = await renderIconSheet();
+    if (sheet.count !== Object.keys(ICON_ART).length) throw new Error('icon sheet misses icon keys');
+    if (sheet.missing.length > 0) throw new Error(`missing app icon uploads: ${sheet.missing.join(', ')}`);
+    if (sheet.buffer[0] !== 0x89 || sheet.buffer.subarray(1, 4).toString() !== 'PNG') {
+      throw new Error('icon sheet is not a PNG image');
+    }
+    const empty = await renderIconSheet({ ids: {} });
+    if (empty.missing.length !== empty.count || empty.uploaded !== 0) {
+      throw new Error('icon sheet did not flag missing uploads');
+    }
+  });
+
+  await okAsync('preview generator includes Game Setup and open menus', async () => {
+    const script = fs.readFileSync('scripts/render-previews.js', 'utf8');
+    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+    if (!script.includes("'game-setup':")) throw new Error('preview generator misses Game Setup');
+    if (!script.includes('class="menu"') || !script.includes('opt-ico')) {
+      throw new Error('preview generator does not show open menu options');
+    }
+    if (!pkg.scripts?.previews || !pkg.scripts?.['previews:upload']) {
+      throw new Error('preview generator npm scripts are missing');
+    }
   });
 
   await okAsync('every app icon is white line art with no red tint', async () => {
@@ -8525,7 +8643,7 @@ async function main() {
   const { previewHealthIssues } = await import('../src/services/preview-health.js');
   const previewGuild = '100000000000000009';
   const previewChannel = '400000000000000009';
-  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
+  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'game-setup', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
   const previewPost = (type, index) => ({
     id: `9000000000000000${index}`,
     pinned: true,

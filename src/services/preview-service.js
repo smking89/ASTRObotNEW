@@ -6,6 +6,7 @@ import { button, customId, row } from '../ui/components.js';
 import { normalizeStructureName } from './template-builder.js';
 import { ValidationError } from '../core/errors.js';
 
+import { icon } from '../ui/icons.js';
 /**
  * Bot previews: one staff-managed post per player panel, plus a pinned index.
  * Posts are found by their footer marker, so no database table is needed.
@@ -18,6 +19,7 @@ export const PREVIEW_PANELS = Object.freeze([
   { type: 'support', label: 'Support tickets', panel: 'support' },
   { type: 'shop', label: 'Shop and kits', panel: 'shop' },
   { type: 'leaderboards', label: 'Leaderboards', panel: 'leaderboards' },
+  { type: 'game-setup', label: 'Game Setup', description: 'Casino game toggles, wager limits and jackpot controls.', panel: 'game-setup', handler: 'openpanel-admin' },
   { type: 'staff-hub', label: 'Staff Panel', description: 'Moderation, staff tools, wipes and live server status.', panel: 'staff-hub', handler: 'openpanel-admin' },
   { type: 'admin-hub', label: 'Admin Panel', description: 'Server administration tools and settings.', panel: 'admin-hub', handler: 'openpanel-admin' },
   { type: 'owner-hub', label: 'Owner Panel', description: 'Owner tools: templates, setup wizard, licenses, analytics and backups.', panel: 'owner-hub', handler: 'openpanel-admin' },
@@ -100,7 +102,7 @@ export async function upsertPreview({ guild, type, image, caption = null, channe
     footer: marker(type),
   });
   const components = [
-    row(button({ id: customId(entry.handler ?? 'openpanel', entry.panel), label: 'Open live', emoji: '▶️' })),
+    row(button({ id: customId(entry.handler ?? 'openpanel', entry.panel), label: 'Open live', emoji: icon('play') })),
   ];
 
   if (existing) {
