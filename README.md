@@ -253,7 +253,7 @@ Administrators and restricted roles: `/admin-panel`, `/announcements`, `/deploy-
 `/transfer`, `/link-roles`, `/server-name`, `/vip-store`, `/welcome-card`.
 
 `/support-setup` creates the AstroBot ticket layout: the **Bot Owner** and **Staff** roles, the
-`#bot-owner-support` and `#player-support` channels, the open and closed ticket categories, and both
+`#player-support` and `#bot-owner-support` channels, the **Support** category, and both
 panels. It is safe to run again; existing items are reused. Bot owners get five intakes in the
 private channel. Players get Player Help and Ban Appeal in the public channel. Each ticket is a
 private channel for its creator and Staff, and the pre-ticket modal asks for the server name or ID,
@@ -425,9 +425,9 @@ Events**.
 - Templates can update a live server with **Update & prune**: matching channels keep their messages and move into the new categories, missing structure and panels are added, and extra channels and empty categories are removed. Protected system channels and channels referenced in server settings stay. The apply saves a 24-hour undo copy. **Confirm & replace server** still does a full wipe and rebuild.
 
 Every built-in layout posts a Player Panel card in the public control-panel channel, a Support card, and Staff, Admin and Owner panel cards in the private staff panel channel. The standalone QR Broadcasts and Signs cards are gone; both panels open from the Admin and Owner menus.
-- Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Templates do not create a local `killfeed` channel.
-- Built-in layouts are panel-first: one public **Server** category and one private **Staff** category. They create only welcome, general-chat, players-queue, support, control-panel (Player Panel), staff-panel and bot-updates channels. The official and network layouts also get global-players-queue and bot-owner-support. Shop, kits, events, feeds, LFG, teams, rewards and other features live in the panels, not in their own channels.
-- The **players-queue** channel is read only. Its name updates from RCON `serverinfo` as **`🌐 <players> | ⏰️ <queue>`**; the refresh interval is set by `STATS_CHANNELS_INTERVAL_SECONDS` (default 60 seconds). Every update runs `serverinfo`, then updates the regional and global counters. Discord allows two renames per ten minutes per channel, so the loop uses that rolling limit when the interval is shorter. Channel matching accepts spaces, Discord's hyphen form, and old count formats.
+- Built-in templates use unicode emojis in category and channel names. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Every template creates two `💀・killfeed` channels: one for the local killfeed and one for the global killfeed. Both keep the same display name; the bot links them to `channels.killfeed` and `channels.globalKillfeed` on apply.
+- Built-in layouts are panel-first with four categories: **Server** (welcome, general-chat, control-panel, bot-updates, local players-queue and local killfeed), **Global** (global players-queue and global killfeed), **Support** (player-support, plus bot-owner-support in official/network layouts, and ticket channels) and **Staff** (staff-panel). Both killfeed channels use the same `💀・killfeed` name and are linked by settings. Other features live in the panels, not in their own channels.
+- The **players-queue** channel is read only. Its name updates from RCON `serverinfo` as **`🌐<players>｜⏰<queue>`**; the refresh interval is set by `STATS_CHANNELS_INTERVAL_SECONDS` (default 60 seconds). Every update runs `serverinfo`, then updates the regional and global counters. Discord allows two renames per ten minutes per channel, so the loop uses that rolling limit when the interval is shorter. Channel matching accepts spaces, Discord's hyphen form, and old count formats.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
 developer guild. A template applied in any other server skips them.

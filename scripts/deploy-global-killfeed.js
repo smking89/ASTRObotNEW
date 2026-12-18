@@ -27,39 +27,41 @@ async function main() {
 
   initDatabase();
   const channels = await api(`/guilds/${guildId}/channels`);
-  const category = channels.find(
-    (channel) =>
-      channel.type === 4 && /global-?status|network-?status/i.test(normalizeStructureName(channel.name)),
-  );
-  let global = channels.find(
-    (channel) =>
-      (channel.type === 0 || channel.type === 5) && /global-?killfeed/i.test(normalizeStructureName(channel.name)),
-  );
-
+  const settings = getGuildSettings(guildId);
+  const isText = (channel) => channel.type === 0 || channel.type === 5;
+  const killfeeds = channels.filter((channel) => isText(channel) && /killfeed/i.test(normalizeStructureName(channel.name)));
+  const category =
+    channels.find((channel) => channel.type === 4 && /\b(global|network)\b/i.test(normalizeStructureName(channel.name))) ??
+    channels.find((channel) => channel.type === 4 && /\bserver\b/i.test(normalizeStructureName(channel.name)));
+  let global = channels.find((channel) => channel.id === settings.channels?.globalKillfeed);
   if (!global) {
-    if (!category) throw new Error('No global/network status category found; create it or pass a configured guild.');
+    // Both killfeed boards use the same display name. Pick the one that is not
+    // already linked as the local feed, or create a second board when missing.
+    global = killfeeds.find((channel) => channel.id !== settings.channels?.killfeed) ?? null;
+  }
+  if (!global) {
+    if (!category) throw new Error('No Global or Server category found; create one first.');
     global = await api(`/guilds/${guildId}/channels`, {
       method: 'POST',
       body: JSON.stringify({
-        name: '🌐・global-killfeed',
+        name: '💀・killfeed',
         type: 0,
         parent_id: category.id,
-        topic: 'Combined killfeed from every connected AstroBot Rust server, updated every 5 seconds.',
+        topic: 'Global killfeed from every connected AstroBot Rust server, updated every 5 seconds.',
       }),
     });
+    channels.push(global);
+    killfeeds.push(global);
     console.log(`Created #${global.name} (${global.id}) under ${category.name}.`);
   } else {
     console.log(`Using #${global.name} (${global.id}).`);
   }
 
-  const settings = getGuildSettings(guildId);
   patchGuildSetting(guildId, 'channels.globalKillfeed', global.id);
   patchGuildSetting(guildId, 'killfeed.globalEnabled', true);
 
-  if (!settings.channels?.killfeed) {
-    const local = channels.find(
-      (channel) => (channel.type === 0 || channel.type === 5) && /killfeed/i.test(String(channel.name)) && !/global/i.test(String(channel.name)),
-    );
+  if (!settings.channels?.killfeed || settings.channels.killfeed === global.id) {
+    const local = killfeeds.find((channel) => channel.id !== global.id);
     if (local) {
       patchGuildSetting(guildId, 'channels.killfeed', local.id);
       console.log(`Local killfeed channel set to #${local.name} (${local.id}).`);

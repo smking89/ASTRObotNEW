@@ -211,7 +211,7 @@ export async function buildCommandsPayload({
   return {
     embeds: [
       buildEmbed({
-        title: `📜 Commands for ${memberName}`,
+        title: `📜 AstroBot · Commands for ${memberName}`,
         color: COLORS.brand,
         description,
         fields,

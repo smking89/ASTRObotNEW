@@ -37,6 +37,42 @@ export function listStatsChannelNames(guildId) {
   return getDb().prepare('SELECT * FROM stats_channel_names WHERE guild_id = ?').all(String(guildId));
 }
 
+export function deleteStatsChannelName(channelId) {
+  getDb().prepare('DELETE FROM stats_channel_names WHERE channel_id = ?').run(String(channelId));
+}
+
+/**
+ * Removes stored stats rows for channels that no longer exist in the guild.
+ * An empty active set is ignored, so a partial channel cache never wipes data.
+ */
+export function pruneStaleStatsChannels(guildId, activeChannelIds) {
+  const active = new Set([...(activeChannelIds ?? [])].map(String));
+  if (active.size === 0) return 0;
+  let removed = 0;
+  for (const row of listStatsChannelNames(guildId)) {
+    const id = String(row.channel_id);
+    if (active.has(id)) continue;
+    deleteStatsChannelName(id);
+    deleteStatsRenameAt(id);
+    removed += 1;
+  }
+  try {
+    const states = getDb()
+      .prepare('SELECT channel_id FROM stats_channel_messages WHERE guild_id = ?')
+      .all(String(guildId));
+    for (const row of states) {
+      const id = String(row.channel_id);
+      if (active.has(id)) continue;
+      clearStatsChannelState(id);
+      deleteStatsRenameAt(id);
+      removed += 1;
+    }
+  } catch {
+    // Older databases may not have the message state table yet.
+  }
+  return removed;
+}
+
 export function saveStatsChannelName({ channelId, guildId, scope, base = null }) {
   getDb()
     .prepare(

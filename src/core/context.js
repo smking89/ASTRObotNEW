@@ -1,4 +1,4 @@
-import { MessageFlags } from 'discord.js';
+import { ApplicationCommandOptionType, MessageFlags } from 'discord.js';
 import { openPanel } from './panel-kit.js';
 import { getPanel } from './registry.js';
 import { assertFeatureEnabled, featureForPanel } from '../services/feature-service.js';
@@ -90,7 +90,14 @@ export class InteractionContext {
       if (!value && required) throw new Error(`Modal field ${name} is required.`);
       return value;
     }
-    return this.interaction.options?.get?.(name, required)?.value ?? null;
+    const raw = this.interaction.options?.get?.(name, required) ?? null;
+    // Attachment options carry a snowflake id in `.value`; callers need the
+    // resolved Attachment object with url, contentType, size and fetch().
+    if (raw?.type === ApplicationCommandOptionType.Attachment) {
+      const attachment = this.interaction.options?.getAttachment?.(name, required) ?? null;
+      if (attachment) return attachment;
+    }
+    return raw?.value ?? null;
   }
 
   /**

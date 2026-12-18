@@ -6,6 +6,7 @@ import {
   getStatsChannelState,
   getStatsRenameHistory,
   listStatsChannelNames,
+  pruneStaleStatsChannels,
   saveStatsChannelName,
   saveStatsRenameAt,
 } from '../db/repositories/player-stats.js';
@@ -37,10 +38,9 @@ const DENY_POST = Object.freeze({
 const COUNT_LINE = '🌐[\\s-]*\\d+[\\s-]*(?:[｜|]|-+)[\\s-]*⏰\\uFE0F?[\\s-]*\\d+';
 const LINE = new RegExp(`^${COUNT_LINE}$`, 'u');
 /**
- * Counter prefix: the plain "3-online-1-queue" form, the new
- * "🌐 10 | ⏰️ 3" form, its Discord-rendered forms "🌐-10-|-⏰️-3" /
- * "🌐-10--⏰-3", and the old emoji forms that a live channel may still carry
- * until the next rename.
+ * Counter prefix: the plain "3-online-1-queue" form, the compact
+ * "🌐10｜⏰️3" form, the older spaced form and its Discord-rendered hyphen
+ * forms, so a live channel keeps its label through the first rename.
  */
 const COUNT_PREFIX = '🌐[\\s-]*\\d*[\\s-]*(?:[｜|]|-+)[\\s-]*⏰\\uFE0F?[\\s-]*\\d*';
 const PREFIX = new RegExp(`^(?:\\d+-online-\\d+-queue|${COUNT_PREFIX})`, 'u');
@@ -60,13 +60,14 @@ const renameHistory = new Map();
 const cleaned = new Set();
 
 /**
- * Live channel name, for example "🌐 10 | ⏰️ 3". The numbers come from the
+ * Live channel name, for example "🌐10｜⏰3". The numbers come from the
  * latest RCON `serverinfo` snapshot; the label is dropped after the first
- * rename so only the live counts stay in the title.
+ * rename so only the live counts stay in the title. No spaces: Discord turns
+ * a space in a channel name into a hyphen, which made the title look broken.
  */
 export function statsCounter(players, queue) {
   const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
-  return `🌐 ${count(players)} | ⏰️ ${count(queue)}`.slice(0, 100);
+  return `🌐${count(players)}｜⏰${count(queue)}`.slice(0, 100);
 }
 
 /** The name a claimed stats channel gets: the counts and nothing else. */
@@ -77,7 +78,7 @@ export function statsChannelName(players, queue) {
 /** Server icons and names often use styled letters ("𝐆𝐋𝐎𝐁𝐀𝐋"); NFKC maps them to ASCII. */
 const plain = (value) => String(value ?? '').normalize('NFKC');
 
-/** The channel label without the counts: "🌐 3 | ⏰️ 1・players-queue" -> "players-queue". */
+/** The channel label without the counts: "🌐3｜⏰️1・players-queue" -> "players-queue". */
 export function statsChannelBase(name) {
   return String(name ?? '')
     .replace(PREFIX, '')
@@ -86,7 +87,7 @@ export function statsChannelBase(name) {
 }
 
 /**
- * Decides whether a stats channel is the global one. A bare "🌐 0 | ⏰️ 0" keeps
+ * Decides whether a stats channel is the global one. A bare "🌐0｜⏰️0" keeps
  * no scope in its name, so the parent category decides instead.
  */
 export function isGlobalStats(channel, name = channel?.name) {
@@ -331,6 +332,9 @@ export function startStatsChannelsLoop(
       for (const guild of client.guilds.cache.values()) {
         let known = new Map();
         try {
+          const activeIds = [...guild.channels.cache.keys()].map(String);
+          const removed = pruneStaleStatsChannels(guild.id, activeIds);
+          if (removed > 0) log.info(`Removed ${removed} stale stats channel row(s) for ${guild.id}.`);
           known = new Map(listStatsChannelNames(guild.id).map((row) => [String(row.channel_id), row]));
         } catch (error) {
           log.warn(`Could not read the saved stats channels for ${guild.id}: ${error.message}`);

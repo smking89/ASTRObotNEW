@@ -214,15 +214,27 @@ const ESSENTIAL_ROLE_SPECS = Object.freeze([
 const ESSENTIAL_STAFF_MATCH = /\b(owner|admin|administrator|moderator|mod|staff|support|manager|producer|stream team)\b/i;
 
 /**
- * Every built-in layout ships exactly one public Server category and one
- * private Staff category. Panels hold every feature, so more categories are
- * never created by a template.
+ * Every built-in layout ships four categories:
+ * - Server: this server's public channels and local feeds
+ * - Global: the network-wide player count/queue and killfeed
+ * - Support: ticket panels and ticket channels
+ * - Staff: private owner, admin and moderator command panels
  */
 const ESSENTIAL_CATEGORY_SPECS = Object.freeze([
   {
     key: 'server',
-    match: /server|community|info|information|start|official/i,
+    match: /^server$|^community$|^info|^start|^official$/i,
     fallback: () => category('Server'),
+  },
+  {
+    key: 'global',
+    match: /\b(global|network)\b/i,
+    fallback: () => category('Global'),
+  },
+  {
+    key: 'support',
+    match: /\b(support|tickets?)\b/i,
+    fallback: () => category('Support'),
   },
   {
     key: 'staff',
@@ -269,18 +281,50 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     types: [CHANNEL_TYPE.text],
     match: /^(?!.*global).*players?[- .]?queue/i,
     build: (parent) => ({
-      ...text('players-queue', parent, 'Live player count and queue from serverinfo. Read only; the name updates automatically.'),
+      ...text('players-queue', parent, 'Live player count and queue for this server from serverinfo. Read only; the name updates automatically.'),
+      overwrites: READ_ONLY_CHANNEL_OVERWRITES,
+    }),
+  },
+  {
+    key: 'global-queue',
+    parent: 'global',
+    types: [CHANNEL_TYPE.text],
+    match: /global.*players?[- .]?queue/i,
+    build: (parent) => ({
+      ...text('global-players-queue', parent, 'Combined live player count and queue across all connected servers. Read only; the name updates automatically.'),
       overwrites: READ_ONLY_CHANNEL_OVERWRITES,
     }),
   },
   {
     key: 'support',
-    parent: 'server',
+    parent: 'support',
     types: [CHANNEL_TYPE.text],
     match: /^(?!.*bot.owner).*\b(support|tickets?)\b/i,
     build: (parent) => ({
       ...text(SUPPORT.playerChannel, parent, 'Open a private support ticket with the buttons below.'),
       overwrites: PLAYER_SUPPORT_OVERWRITES,
+    }),
+  },
+  {
+    key: 'killfeed',
+    configKey: 'killfeed',
+    parent: 'server',
+    types: [CHANNEL_TYPE.text],
+    match: /^(?!.*global).*killfeed/i,
+    build: (parent) => ({
+      ...text('killfeed', parent, 'Local PvP killfeed for this server.'),
+      configKey: 'killfeed',
+    }),
+  },
+  {
+    key: 'global-killfeed',
+    configKey: 'global-killfeed',
+    parent: 'global',
+    types: [CHANNEL_TYPE.text],
+    match: /global.*killfeed/i,
+    build: (parent) => ({
+      ...text('killfeed', parent, 'Global killfeed from every connected AstroBot server.'),
+      configKey: 'global-killfeed',
     }),
   },
   {
@@ -327,6 +371,7 @@ const CATEGORY_EMOJI = Object.freeze({
   supporters: '💎',
   'global-status': '🌐',
   'network-status': '🌐',
+  global: '🌐',
   'server-status': '📊',
   'server-activity': '📈',
   'rust-server': '🎮',
@@ -375,7 +420,8 @@ const CHANNEL_EMOJI = Object.freeze({
   'global-players-queue': '👥',
   'players-queue': '👥',
   'network-players-queue': '👥',
-  'global-killfeed': '☠️',
+  killfeed: '💀',
+  'global-killfeed': '💀',
   'pve-feed': '🐺',
   'raid-alerts': '🚨',
   leaderboard: '🏆',
@@ -492,7 +538,7 @@ function emojiForChannel(name, type) {
   const key = templateKey(name);
   if (CHANNEL_EMOJI[key]) return CHANNEL_EMOJI[key];
   if (type === CHANNEL_TYPE.voice) return '🔊';
-  if (/killfeed/.test(key)) return '☠️';
+  if (/killfeed/.test(key)) return '💀';
   if (/support|ticket/.test(key)) return '🎟️';
   if (/queue|player/.test(key)) return '👥';
   if (/log/.test(key)) return '📋';
@@ -544,10 +590,47 @@ function addEssentials(template) {
   // same staff, plan, verified and bot role names.
   roles = withCoreRoles(roles);
 
+  const lower = (value) => String(value ?? '').trim().toLowerCase();
+  const staffRoleNames = roles
+    .map((entry) => String(entry.name ?? ''))
+    .filter((name) => ESSENTIAL_STAFF_MATCH.test(name));
+  const ownerRoleNames = roles
+    .map((entry) => String(entry.name ?? ''))
+    .filter((name) => /\bowner\b/i.test(name));
+  const mergeRoleOverwrites = (overwrites, roleNames, everyone) => {
+    const next = [...(overwrites ?? [])];
+    const covered = new Set(next.map((entry) => lower(entry.name)));
+    const everyoneIndex = next.findIndex((entry) => lower(entry.name) === '@everyone');
+    if (everyoneIndex >= 0) next[everyoneIndex] = everyone;
+    else next.unshift(everyone);
+    covered.add('@everyone');
+    for (const name of roleNames) {
+      if (!name || covered.has(lower(name))) continue;
+      next.push({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' });
+      covered.add(lower(name));
+    }
+    return next;
+  };
+  const mergeSupportOverwrites = (overwrites, roleNames) =>
+    mergeRoleOverwrites(overwrites, roleNames, {
+      type: 'role',
+      name: '@everyone',
+      allow: SUPPORT_PERMISSIONS.read.toString(),
+      deny: SUPPORT_PERMISSIONS.blockPosts.toString(),
+    });
+  const mergeOwnerOverwrites = (overwrites, roleNames) =>
+    mergeRoleOverwrites(overwrites, roleNames, {
+      type: 'role',
+      name: '@everyone',
+      allow: '0',
+      deny: SUPPORT_PERMISSIONS.hide.toString(),
+    });
+
   const categories = [...(payload.categories ?? [])];
   const categoryNames = new Map();
+  const categoryByKey = new Map();
   for (const spec of ESSENTIAL_CATEGORY_SPECS) {
-    let match = categories.find((entry) => spec.match.test(String(entry.name ?? '')));
+    let match = categories.find((entry) => spec.match.test(templateKey(entry.name)));
     if (!match) {
       match = spec.fallback();
       categories.push(match);
@@ -555,39 +638,58 @@ function addEssentials(template) {
     if (spec.key === 'staff') {
       // Staff channels must be visible to the roles this template creates.
       const overwrites = [...(match.overwrites ?? [])];
-      const covered = new Set(overwrites.map((entry) => String(entry.name ?? '').toLowerCase()));
-      for (const roleEntry of roles) {
-        const name = String(roleEntry.name ?? '');
-        if (!name || covered.has(name.toLowerCase()) || !ESSENTIAL_STAFF_MATCH.test(name)) continue;
+      const covered = new Set(overwrites.map((entry) => lower(entry.name)));
+      for (const name of staffRoleNames) {
+        if (!name || covered.has(lower(name))) continue;
         overwrites.push({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' });
-        covered.add(name.toLowerCase());
+        covered.add(lower(name));
       }
       const index = categories.indexOf(match);
       match = { ...match, overwrites };
       if (index >= 0) categories[index] = match;
     }
+    if (spec.key === 'support') {
+      // The Support category is public and read-only; ticket channels stay private.
+      const index = categories.indexOf(match);
+      match = { ...match, overwrites: mergeSupportOverwrites(match.overwrites, staffRoleNames) };
+      if (index >= 0) categories[index] = match;
+    }
     categoryNames.set(spec.key, match.name);
+    categoryByKey.set(spec.key, match);
   }
+  // Keep the four essential folders in a stable order; extra folders stay last.
+  const essentialCategoryNames = new Set([...categoryByKey.values()].map((entry) => entry.name));
+  const orderedCategories = ESSENTIAL_CATEGORY_SPECS.map((spec) => categoryByKey.get(spec.key)).filter(Boolean);
+  for (const entry of categories) if (!essentialCategoryNames.has(entry.name)) orderedCategories.push(entry);
+  categories.length = 0;
+  categories.push(...orderedCategories);
 
   const channels = [...(payload.channels ?? [])];
   const channelNames = new Map();
   for (const spec of ESSENTIAL_CHANNEL_SPECS) {
-    const existing = channels.find(
-      (entry) => spec.types.includes(entry.type) && spec.match.test(String(entry.name ?? '')),
-    );
+    const existing = channels.find((entry) => {
+      if (!spec.types.includes(entry.type)) return false;
+      if (spec.configKey) return entry.configKey === spec.configKey;
+      return spec.match.test(String(entry.name ?? ''));
+    });
     if (existing) {
       channelNames.set(spec.key, existing.name);
       const index = channels.indexOf(existing);
-      if (index >= 0 && spec.key === 'players-queue') {
-        channels[index] = { ...existing, overwrites: READ_ONLY_CHANNEL_OVERWRITES };
+      if (index < 0) continue;
+      let next = existing;
+      if (spec.key === 'players-queue' || spec.key === 'global-queue') {
+        next = { ...next, overwrites: READ_ONLY_CHANNEL_OVERWRITES };
       }
-      // A support panel always sits in the public Server category.
-      if (spec.key === 'support') {
-        const parentName = categoryNames.get('server');
-        if (parentName && existing.parentName !== parentName && index >= 0) {
-          channels[index] = { ...existing, parentName };
-        }
+      // Both killfeed boards use the same display name. Keep their roles apart
+      // with configKey, not words in the channel name.
+      if (spec.configKey) {
+        next = { ...next, name: 'killfeed', configKey: spec.configKey };
       }
+      const parentName = categoryNames.get(spec.parent);
+      if (parentName && next.parentName !== parentName) {
+        next = { ...next, parentName };
+      }
+      if (next !== existing) channels[index] = next;
       continue;
     }
     const channel = spec.build(categoryNames.get(spec.parent));
@@ -595,53 +697,9 @@ function addEssentials(template) {
     channelNames.set(spec.key, channel.name);
   }
 
-  const lower = (value) => String(value ?? '').trim().toLowerCase();
-  const mergeSupportOverwrites = (overwrites, roleNames) => {
-    const next = [...(overwrites ?? [])];
-    const covered = new Set(next.map((entry) => lower(entry.name)));
-    const everyone = {
-      type: 'role',
-      name: '@everyone',
-      allow: SUPPORT_PERMISSIONS.read.toString(),
-      deny: SUPPORT_PERMISSIONS.blockPosts.toString(),
-    };
-    const everyoneIndex = next.findIndex((entry) => lower(entry.name) === '@everyone');
-    if (everyoneIndex >= 0) next[everyoneIndex] = everyone;
-    else next.unshift(everyone);
-    covered.add('@everyone');
-    for (const name of roleNames) {
-      if (!name || covered.has(lower(name))) continue;
-      next.push({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' });
-      covered.add(lower(name));
-    }
-    return next;
-  };
-
-  const mergeOwnerOverwrites = (overwrites, roleNames) => {
-    const next = [...(overwrites ?? [])];
-    const covered = new Set(next.map((entry) => lower(entry.name)));
-    const everyone = { type: 'role', name: '@everyone', allow: '0', deny: SUPPORT_PERMISSIONS.hide.toString() };
-    const everyoneIndex = next.findIndex((entry) => lower(entry.name) === '@everyone');
-    if (everyoneIndex >= 0) next[everyoneIndex] = everyone;
-    else next.unshift(everyone);
-    covered.add('@everyone');
-    for (const name of roleNames) {
-      if (!name || covered.has(lower(name))) continue;
-      next.push({ type: 'role', name, allow: VIEW_AND_TALK, deny: '0' });
-      covered.add(lower(name));
-    }
-    return next;
-  };
-
   // Support channels must grant the template's real staff and owner roles.
   // The plain "Staff" and "Bot Owner" names do not exist in every layout, so
   // merge the roles the template actually creates.
-  const staffRoleNames = roles
-    .map((entry) => String(entry.name ?? ''))
-    .filter((name) => ESSENTIAL_STAFF_MATCH.test(name));
-  const ownerRoleNames = roles
-    .map((entry) => String(entry.name ?? ''))
-    .filter((name) => /\bowner\b/i.test(name));
   const supportChannelName = channelNames.get('support');
   const supportChannelIndex = channels.findIndex(
     (entry) =>
@@ -659,8 +717,14 @@ function addEssentials(template) {
   if (botOwnerIndex >= 0) {
     channels[botOwnerIndex] = {
       ...channels[botOwnerIndex],
+      parentName: categoryNames.get('support') ?? channels[botOwnerIndex].parentName,
       overwrites: mergeOwnerOverwrites(channels[botOwnerIndex].overwrites, ownerRoleNames),
     };
+    // Put the public player ticket panel first, then the private bot-owner panel.
+    if (botOwnerIndex < supportChannelIndex) {
+      const [ownerEntry] = channels.splice(botOwnerIndex, 1);
+      channels.splice(supportChannelIndex, 0, ownerEntry);
+    }
   }
 
   const panels = [...(payload.panels ?? [])];
@@ -822,7 +886,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'rust-community',
     name: 'Rust Console Community',
-    description: 'Panel-first community layout: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
+    description: 'Panel-first community layout: Server, Global, Support and Staff categories with the Player, Staff, Admin and Owner panels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -841,7 +905,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'wipe-server',
     name: 'Rust Wipe Server',
-    description: 'Panel-first wipe-server layout: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
+    description: 'Panel-first wipe-server layout: Server, Global, Support and Staff categories with the Player, Staff, Admin and Owner panels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -857,7 +921,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'minimal',
     name: 'Minimal Starter',
-    description: 'Small panel-first layout: welcome, general chat, support, Player Panel and the private Staff panel channel.',
+    description: 'Small panel-first layout: Server, Global, Support and Staff categories with welcome, general chat, support, Player Panel and the private Staff panel channel.',
     roles: [role('Staff', 0x3498db, STAFF_PERMS, { hoist: true }), role('Member', 0x95a5a6)],
     staffRoles: ['Staff'],
     categories: [category('Server'), category('Staff', STAFF_CATEGORY_OVERWRITES)],
@@ -869,7 +933,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'rust-server-lean',
     name: 'Rust Server Lean',
-    description: 'Small panel-first Rust layout: welcome, general chat, support, Player Panel and Staff panel. No feed channels.',
+    description: 'Small panel-first Rust layout: Server, Global, Support and Staff categories with welcome, general chat, support, Player Panel and Staff panel. No extra feed channels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -885,7 +949,7 @@ const BASE_PRESETS = Object.freeze([
   preset({
     id: 'community-hub',
     name: 'Community Hub',
-    description: 'Panel-first community layout: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
+    description: 'Panel-first community layout: Server, Global, Support and Staff categories with the Player, Staff, Admin and Owner panels.',
     roles: [
       role('Admin', 0xe74c3c, ADMIN_PERMS, { hoist: true, mentionable: true }),
       role('Moderator', 0xe67e22, MOD_PERMS, { hoist: true }),
@@ -955,7 +1019,7 @@ const BASE_PRESETS = Object.freeze([
 const networkPreset = BASE_PRESETS.find((entry) => entry.id === 'preset:astrobot-network');
 const networkRoles = networkPreset?.payload.roles ?? [];
 
-// The official guild uses the same two-category panel-first layout as every
+// The official guild uses the same four-category panel-first layout as every
 // customer server. The only difference is the Astro Staff & Dev Panel card.
 const officialChannels = [...(networkPreset?.payload.channels ?? [])];
 // The official guild keeps its previews board; customer layouts never get it.

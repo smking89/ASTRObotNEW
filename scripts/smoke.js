@@ -1215,11 +1215,11 @@ async function main() {
     const owner = channels.find(
       (channel) => normalizeStructureName(channel.name) === 'bot-owner-support' && channel.type === ChannelType.GuildText,
     );
-    const serverCategory = channels.find((channel) => channel.id === player?.parentId);
-    const staffCategory = channels.find((channel) => channel.id === owner?.parentId);
-    if (!player || !owner || !serverCategory || !staffCategory) throw new Error('support channels are missing');
-    if (normalizeStructureName(serverCategory.name) !== 'server') throw new Error('player-support is outside the Server category');
-    if (normalizeStructureName(staffCategory.name) !== 'staff') throw new Error('bot-owner-support is outside the Staff category');
+    const playerCategory = channels.find((channel) => channel.id === player?.parentId);
+    const ownerCategory = channels.find((channel) => channel.id === owner?.parentId);
+    if (!player || !owner || !playerCategory || !ownerCategory) throw new Error('support channels are missing');
+    if (normalizeStructureName(playerCategory.name) !== 'support') throw new Error('player-support is outside the Support category');
+    if (normalizeStructureName(ownerCategory.name) !== 'support') throw new Error('bot-owner-support is outside the Support category');
 
     const serverOwner = fresh.roles.find((role) => /Server Owner/i.test(role.name));
     if (!serverOwner) throw new Error('Server Owner role is missing');
@@ -2880,17 +2880,18 @@ async function main() {
     JSON.stringify(totals),
   );
   ok(
-    'live stats line uses the player count and queue title format',
-    statsCounter(totals.players, totals.queue) === '🌐 10 | ⏰️ 3' &&
-      statsCounter(7, 2) === '🌐 7 | ⏰️ 2' &&
-      statsCounter(-1, 0) === '🌐 0 | ⏰️ 0',
+    'live stats line uses the player count and a Discord-safe queue title format',
+    statsCounter(totals.players, totals.queue) === '🌐10｜⏰3' &&
+      statsCounter(7, 2) === '🌐7｜⏰2' &&
+      statsCounter(-1, 0) === '🌐0｜⏰0' &&
+      !/\s/.test(statsCounter(10, 3)),
     statsCounter(totals.players, totals.queue),
   );
   ok(
     'stats channel name carries the counts and no words',
-    statsChannelName(10, 3) === '🌐 10 | ⏰️ 3' &&
-      statsChannelName(0, 0) === '🌐 0 | ⏰️ 0' &&
-      !/[A-Za-z]/.test(statsChannelName(10, 3)),
+    statsChannelName(10, 3) === '🌐10｜⏰3' &&
+      statsChannelName(0, 0) === '🌐0｜⏰0' &&
+      !/[A-Za-z\s]/.test(statsChannelName(10, 3)),
   );
   ok(
     'a bare stats channel takes its scope from a styled category name',
@@ -2929,9 +2930,17 @@ async function main() {
   );
   await okAsync('the live stats loop runs serverinfo, locks the queue channel and updates its title', async () => {
     const { startStatsChannelsLoop } = await import('../src/services/stats-channels.js');
-    const { getStatsChannelName } = await import('../src/db/repositories/player-stats.js');
+    const {
+      getStatsChannelName,
+      saveStatsChannelName,
+      saveStatsRenameAt,
+      pruneStaleStatsChannels,
+    } = await import('../src/db/repositories/player-stats.js');
     const guildId = '920000000000000201';
     const channelId = '920000000000000202';
+    const staleId = '920000000000000299';
+    saveStatsChannelName({ channelId: staleId, guildId, scope: 'regional', base: 'old-queue' });
+    saveStatsRenameAt(staleId, Date.now());
     recordLiveStats({ serverId: 'smoke-queue-loop', guildId, players: 12, queue: 3, updatedAt: Date.now() });
     const overwrites = new Map();
     const bit = (name, current, value) => {
@@ -2976,7 +2985,7 @@ async function main() {
     };
     const stop = startStatsChannelsLoop(client, { rconManager, intervalMs: 60_000 });
     try {
-      for (let i = 0; i < 60 && channel.name !== '🌐 12 | ⏰️ 3'; i += 1) {
+      for (let i = 0; i < 60 && channel.name !== '🌐12｜⏰3'; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     } finally {
@@ -2986,9 +2995,18 @@ async function main() {
     const saved = getStatsChannelName(channelId);
     const readOnly = Boolean(everyone) && (BigInt(everyone.deny) & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages;
     if (polls < 1) throw new Error('stats loop did not run serverinfo');
-    if (channel.name !== '🌐 12 | ⏰️ 3') throw new Error(`stats title stayed ${channel.name}`);
+    if (channel.name !== '🌐12｜⏰3') throw new Error(`stats title stayed ${channel.name}`);
     if (!saved || saved.base !== 'players-queue') throw new Error(`saved base is ${saved?.base}`);
     if (!readOnly) throw new Error('stats channel was not locked to view only');
+    if (getStatsChannelName(staleId)) throw new Error('stale stats row was not removed by the loop');
+    if (getStatsChannelName(channelId)?.scope !== 'regional') throw new Error('active stats row was removed');
+    saveStatsChannelName({ channelId: '920000000000000298', guildId, scope: 'global', base: 'dead-queue' });
+    if (pruneStaleStatsChannels(guildId, new Set([channelId])) !== 1) {
+      throw new Error('pruneStaleStatsChannels did not remove one stale row');
+    }
+    if (pruneStaleStatsChannels(guildId, new Set()) !== 0) {
+      throw new Error('pruneStaleStatsChannels wiped rows with an empty channel cache');
+    }
   });
   ok(
     'a live queue channel in the Server category is claimed by the regional loop',
@@ -3264,17 +3282,32 @@ async function main() {
         (category) => String(category.name) === supportChannel?.parentName,
       );
 
+      const channelByName = (pattern) =>
+        (payload.channels ?? []).find((channel) => channel.type === 0 && pattern.test(String(channel.name ?? '')));
+      const parentNameOf = (pattern) => String(channelByName(pattern)?.parentName ?? '');
+      const localQueue = channelByName(/^(?!.*global).*players?[- .]?queue/i);
+      const globalQueue = channelByName(/global.*players?[- .]?queue/i);
+      const killfeeds = (payload.channels ?? []).filter(
+        (channel) => channel.type === 0 && normalizeStructureName(channel.name) === 'killfeed',
+      );
+      const localKillfeed = killfeeds.find((channel) => channel.configKey === 'killfeed');
+      const globalKillfeed = killfeeds.find((channel) => channel.configKey === 'global-killfeed');
+      const staffPanel = channelByName(/astrobot.staff|staff.panel/i);
+
       return (
         roleNames.length >= 4 &&
         hasRole(/\b(admin|administrator)s?\b/i) &&
         hasRole(/\b(moderator|mod)s?\b/i) &&
         hasRole(/\b(staff|support team|support|manager|producer)\b/i) &&
         hasRole(/\bmember\b/i) &&
-        categoryNames.length === 2 &&
+        categoryNames.length === 4 &&
+        categoryNames.length === new Set(categoryNames).size &&
         hasCategory(/\bserver\b/i) &&
+        hasCategory(/\bglobal\b/i) &&
+        hasCategory(/\bsupport\b/i) &&
         hasCategory(/\bstaff\b|moderation|management|team|operations/i) &&
         channelNames.length >= 6 &&
-        channelNames.length <= 10 &&
+        channelNames.length <= 12 &&
         hasChannel(/welcome|start.here|introductions?/i) &&
         hasChannel(/players?[- .]?queue|live.?queue/i) &&
         hasChannel(/bot.?updates?|changelog|release.?notes/i) &&
@@ -3283,7 +3316,14 @@ async function main() {
         hasChannel(/astrobot.panel|control.panel/i) &&
         hasChannel(/astrobot.staff|staff.panel/i) &&
         Boolean(supportChannel) &&
-        /\bserver\b/i.test(String(supportParent?.name ?? '')) &&
+        /\bsupport\b/i.test(String(supportParent?.name ?? '')) &&
+        /\bserver\b/i.test(String(localQueue?.parentName ?? '')) &&
+        /\bglobal\b/i.test(String(globalQueue?.parentName ?? '')) &&
+        /\bserver\b/i.test(String(localKillfeed?.parentName ?? '')) &&
+        /\bglobal\b/i.test(String(globalKillfeed?.parentName ?? '')) &&
+        /\bsupport\b/i.test(String(botOwnerChannel?.parentName ?? 'support')) &&
+        /\bstaff\b/i.test(String(staffPanel?.parentName ?? '')) &&
+        killfeeds.length === 2 &&
         hasStaffOverwrite &&
         hasOwnerOverwrite &&
         !hasChannel(/\bshop\b/i) &&
@@ -3422,13 +3462,18 @@ async function main() {
       const channels = preset.payload.channels;
       const byName = (name) => channels.find((channel) => normalizeStructureName(channel.name) === name);
       const kept = ['welcome', 'general-chat', 'player-support', 'players-queue', 'global-players-queue', 'astrobot-panel', 'astrobot-staff', 'bot-updates', 'bot-owner-support'];
-      const dropped = ['global-killfeed', 'raid-alerts', 'pve-feed', 'leaderboard', 'killfeed', 'account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
+      const dropped = ['raid-alerts', 'pve-feed', 'leaderboard', 'account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
+      const killfeeds = channels.filter((channel) => normalizeStructureName(channel.name) === 'killfeed');
       return (
         preset.name === 'Network Lite' &&
-        preset.payload.categories.length === 2 &&
+        preset.payload.categories.length === 4 &&
+        byName('global-players-queue')?.parentName?.includes('Global') &&
+        byName('player-support')?.parentName?.includes('Support') &&
         kept.every((name) => Boolean(byName(name))) &&
         dropped.every((name) => !byName(name)) &&
-        channels.length <= 9
+        killfeeds.length === 2 &&
+        killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name)) &&
+        channels.length <= 11
       );
     })(),
   );
@@ -3448,10 +3493,16 @@ async function main() {
         hub.name === 'Community Hub' &&
         required.every((name) => leanNames.includes(name)) &&
         required.every((name) => hubNames.includes(name)) &&
-        !hubNames.includes('killfeed') &&
+        [lean, hub].every((preset) => {
+          const killfeeds = preset.payload.channels.filter((channel) => normalizeStructureName(channel.name) === 'killfeed');
+          return (
+            killfeeds.length === 2 &&
+            killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name))
+          );
+        }) &&
         ['clips', 'suggestions', 'rewards', 'clan-recruitment', 'shop', 'events', 'lfg'].every((name) => !hubNames.includes(name)) &&
-        lean.payload.categories.length === 2 &&
-        hub.payload.categories.length === 2
+        lean.payload.categories.length === 4 &&
+        hub.payload.categories.length === 4
       );
     })(),
   );
@@ -3622,7 +3673,7 @@ async function main() {
   });
 
   ok(
-    'built-in templates use emojis, bold categories, thin channels and no local killfeed',
+    'built-in templates use emojis, bold categories, thin channels and two killfeed boards',
     (() => {
       const emoji = /^[^\p{L}\p{N}]/u;
       const bold = /[\u{1D400}-\u{1D433}]/u;
@@ -3636,7 +3687,10 @@ async function main() {
             channels.length > 0 &&
             categories.every((entry) => emoji.test(String(entry.name ?? ''))) &&
             channels.every((entry) => emoji.test(String(entry.name ?? ''))) &&
-            channels.every((entry) => normalizeStructureName(entry.name) !== 'killfeed')
+            channels.filter((entry) => normalizeStructureName(entry.name) === 'killfeed').length === 2 &&
+            channels
+              .filter((entry) => normalizeStructureName(entry.name) === 'killfeed')
+              .every((entry) => !/global|local/i.test(entry.name))
           );
         }) &&
         bold.test(boldCategoryName('Server Status')) &&
@@ -3644,8 +3698,8 @@ async function main() {
         thinChannelName('🎮・General Chat').includes('🎮・') &&
         normalizeStructureName(boldCategoryName('🎮・Server')) === 'server' &&
         normalizeStructureName(thinChannelName('👋・welcome')) === 'welcome' &&
-        TEMPLATE_PRESETS.every((preset) => (preset.payload?.categories ?? []).length === 2) &&
-        TEMPLATE_PRESETS.every((preset) => (preset.payload?.channels ?? []).length <= 10) &&
+        TEMPLATE_PRESETS.every((preset) => (preset.payload?.categories ?? []).length === 4) &&
+        TEMPLATE_PRESETS.every((preset) => (preset.payload?.channels ?? []).length <= 12) &&
         (getPresetTemplate('astro-official')?.payload.channels ?? []).some(
           (entry) => normalizeStructureName(entry.name) === 'bot-previews' &&
             (entry.overwrites ?? []).some((overwrite) => overwrite.name === '@everyone' && BigInt(overwrite.deny ?? 0) !== 0n),
@@ -3673,8 +3727,12 @@ async function main() {
     if (!welcome?.name.startsWith('👋・') || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
       throw new Error(`channel is not thin with an emoji: ${welcome?.name}`);
     }
-    if ([...fresh.channels.values()].some((channel) => normalizeStructureName(channel.name) === 'killfeed')) {
-      throw new Error('a local killfeed channel was created');
+    const killfeeds = [...fresh.channels.values()].filter(
+      (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
+    );
+    if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
+    if (!killfeeds.every((channel) => /^💀・/u.test(channel.name) && !/global|local/i.test(channel.name))) {
+      throw new Error(`bad killfeed channel names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
     }
   });
 
@@ -3713,14 +3771,26 @@ async function main() {
     const keepSetting = await fresh.guild.channels.create({ name: 'killfeed', type: ChannelType.GuildText, parent: oldInfo.id });
     const system = await fresh.guild.channels.create({ name: 'system-rules', type: ChannelType.GuildText, parent: oldInfo.id });
     const queue = await fresh.guild.channels.create({ name: 'players-queue', type: ChannelType.GuildText, parent: oldInfo.id });
+    const statsBoard = await fresh.guild.channels.create({ name: '🌐10｜⏰2', type: ChannelType.GuildText, parent: oldInfo.id });
+    const ticketChannel = await fresh.guild.channels.create({ name: 'ticket-open', type: ChannelType.GuildText, parent: oldInfo.id });
+    const previewBoard = await fresh.guild.channels.create({ name: '📸・bot-previews', type: ChannelType.GuildText, parent: oldInfo.id });
+    const { saveStatsChannelName: savePruneStatsChannel } = await import('../src/db/repositories/player-stats.js');
     fresh.guild.systemChannelId = system.id;
     patchGuildSetting(guildId, 'channels.killfeed', keepSetting.id, { actorId: ALICE });
+    savePruneStatsChannel({ channelId: statsBoard.id, guildId, scope: 'regional', base: 'players-queue' });
+    createTicket({ guildId, channelId: ticketChannel.id, ownerId: ALICE, subject: 'Prune protection' });
 
     const planned = planTemplatePrune(fresh.guild, payload);
     if (!planned.channels.includes('old-extra')) throw new Error(`prune plan missed old-extra: ${planned.channels.join(', ')}`);
     if (!planned.categories.includes(oldEmpty.name)) throw new Error('prune plan missed the empty old category');
-    if (planned.channels.includes('players-queue') || planned.channels.includes('killfeed')) {
-      throw new Error('prune plan included a kept channel');
+    if (
+      planned.channels.includes('players-queue') ||
+      planned.channels.includes('killfeed') ||
+      planned.channels.includes(statsBoard.name) ||
+      planned.channels.includes(ticketChannel.name) ||
+      planned.channels.includes(previewBoard.name)
+    ) {
+      throw new Error(`prune plan included a protected channel: ${planned.channels.join(', ')}`);
     }
 
     const result = await applyGuildTemplate(fresh.guild, payload, { prune: true, actorId: ALICE });
@@ -3738,8 +3808,55 @@ async function main() {
     }
     if (!left.some((channel) => channel.id === keepSetting.id)) throw new Error('settings channel was pruned');
     if (!left.some((channel) => channel.id === system.id)) throw new Error('system channel was pruned');
+    if (!left.some((channel) => channel.id === statsBoard.id)) throw new Error('stats channel was pruned');
+    if (!left.some((channel) => channel.id === ticketChannel.id)) throw new Error('open ticket channel was pruned');
+    if (!left.some((channel) => channel.id === previewBoard.id)) throw new Error('preview channel was pruned');
     if (!left.some((channel) => channel.id === oldInfo.id)) throw new Error('category with kept channels was deleted');
     if (!result.rollback?.id) throw new Error('prune did not save an undo copy');
+  });
+
+  await okAsync('killfeed channels share the same display name and link live settings', async () => {
+    const guildId = '920000000000000311';
+    ensureGuild({ id: guildId, name: 'Killfeed Template Guild' });
+    const fresh = makeTemplateGuild('Killfeed Template');
+    fresh.guild.id = guildId;
+    const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('astrobot-network').payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+    const killfeeds = [...fresh.channels.values()].filter(
+      (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
+    );
+    if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
+    if (!killfeeds.every((channel) => /^💀/u.test(channel.name) && !/global|local/i.test(channel.name))) {
+      throw new Error(`bad killfeed names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
+    }
+    const settings = getGuildSettings(guildId);
+    const ids = new Set(killfeeds.map((channel) => channel.id));
+    if (!ids.has(settings.channels?.killfeed) || !ids.has(settings.channels?.globalKillfeed)) {
+      throw new Error(`killfeed settings not linked: ${JSON.stringify(settings.channels)}`);
+    }
+    if (settings.channels.killfeed === settings.channels.globalKillfeed) {
+      throw new Error('local and global killfeed use the same channel');
+    }
+    const captured = await captureGuildTemplate(fresh.guild);
+    const capturedKillfeeds = captured.channels.filter(
+      (channel) => normalizeStructureName(channel.name) === 'killfeed',
+    );
+    if (
+      capturedKillfeeds.length !== 2 ||
+      new Set(capturedKillfeeds.map((channel) => channel.configKey)).size !== 2
+    ) {
+      throw new Error(`capture lost the two killfeed roles: ${JSON.stringify(capturedKillfeeds)}`);
+    }
+    await fresh.guild.channels.create({
+      name: '💀・killfeed',
+      type: ChannelType.GuildText,
+      parent: killfeeds[0].parentId,
+    });
+    const { planTemplatePrune } = await import('../src/services/template-service.js');
+    const prunePlan = planTemplatePrune(fresh.guild, getPresetTemplate('astrobot-network').payload);
+    if (!prunePlan.channels.some((name) => normalizeStructureName(name) === 'killfeed')) {
+      throw new Error(`prune kept a third killfeed channel: ${JSON.stringify(prunePlan.channels)}`);
+    }
   });
 
   await okAsync('every preset ships a read-only bot-updates channel', async () => {
@@ -3768,9 +3885,69 @@ async function main() {
     ) {
       throw new Error('staff preview buttons use the wrong gated handler');
     }
-    if (isPreviewImage({ contentType: 'application/pdf', size: 1000 })) throw new Error('accepted a PDF');
+    const playerMenu = PREVIEW_PANELS.find((entry) => entry.type === 'player-panel');
+    if (!playerMenu?.label.includes('/player-panel') || !playerMenu.description.includes('not the full `/commands` list')) {
+      throw new Error('the player panel preview must name /player-panel and not /commands');
+    }
+    if (isPreviewImage({ contentType: 'application/pdf', name: 'doc.pdf', size: 1000 })) throw new Error('accepted a PDF');
     if (isPreviewImage({ contentType: 'image/png', size: 9 * 1024 * 1024 })) throw new Error('accepted a 9 MB image');
     if (!isPreviewImage({ contentType: 'image/png', size: 100 * 1024 })) throw new Error('rejected a PNG');
+    if (!isPreviewImage({ contentType: '', name: 'Screenshot_2026.png', size: 100 * 1024 })) {
+      throw new Error('rejected a screenshot without a content type');
+    }
+    if (!isPreviewImage({ contentType: 'application/octet-stream', name: 'clip.jpeg', size: 100 * 1024 })) {
+      throw new Error('rejected an octet-stream screenshot with an image extension');
+    }
+    const { upsertPreview } = await import('../src/services/preview-service.js');
+    const sentPreview = [];
+    const previewChannel = {
+      id: 'preview-test-channel',
+      messages: { fetch: async () => new Map() },
+      send: async (payload) => {
+        sentPreview.push(payload);
+        return {
+          id: `preview-msg-${sentPreview.length}`,
+          channelId: 'preview-test-channel',
+          embeds: [],
+          pin: async () => null,
+        };
+      },
+    };
+    await upsertPreview({
+      guild: { id: 'preview-test-guild', channels: { cache: new Map([[previewChannel.id, previewChannel]]) } },
+      type: 'hub',
+      image: {
+        name: 'clip.jpeg',
+        contentType: 'application/octet-stream',
+        size: 100,
+        url: 'data:image/jpeg;base64,/9j/4AAQ',
+      },
+      channel: previewChannel,
+    });
+    if (sentPreview[0]?.files?.[0]?.name !== 'preview.jpg') {
+      throw new Error(`fallback preview used wrong file name: ${sentPreview[0]?.files?.[0]?.name}`);
+    }
+    const { InteractionContext } = await import('../src/core/context.js');
+    const attachment = { id: 'att-1', url: 'https://cdn.discordapp.com/x.png', contentType: 'image/png', size: 1000 };
+    const ctx = new InteractionContext({
+      interaction: {
+        options: {
+          get: () => ({ name: 'image', type: 11, value: 'att-1' }),
+          getAttachment: () => attachment,
+        },
+      },
+      client: {},
+    });
+    if (ctx.option('image') !== attachment) throw new Error('attachment option did not resolve to the Attachment object');
+    const plain = new InteractionContext({
+      interaction: {
+        options: {
+          get: () => ({ name: 'panel', type: 3, value: 'hub' }),
+        },
+      },
+      client: {},
+    });
+    if (plain.option('panel') !== 'hub') throw new Error('string option changed');
   });
 
   await okAsync('/deploy-panels answers before it scans channels', async () => {
@@ -7461,7 +7638,8 @@ async function main() {
   const featureText = [featureData.description, ...featureData.fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
   ok(
     'features guide lists signs, placeholders, Combat Lock, teleports and Dial-A-Ride',
-    footerHas(featureData.footer.text, 'v14') &&
+    footerHas(featureData.footer.text, 'v16') &&
+      /Server, Global, Support and Staff categories/i.test(featureText) &&
       /entity and neon signs/i.test(featureText) &&
       /\/placeholders/.test(featureText) &&
       /PvP/i.test(featureText) &&
@@ -7502,7 +7680,7 @@ async function main() {
   );
   ok(
     'features and wiki cards refresh posted panels',
-    panelDefinitions.features.revision === 14 && panelDefinitions.wiki.revision === 9,
+    panelDefinitions.features.revision === 16 && panelDefinitions.wiki.revision === 9,
     `${panelDefinitions.features.revision}/${panelDefinitions.wiki.revision}`,
   );
   ok(
@@ -8193,6 +8371,22 @@ async function main() {
 
   // Preview health: every panel needs a post with an image and a link in the
   // pinned index. Pure check, so no Discord call is needed.
+  const { buildCommandsPayload } = await import('../src/commands/commands.js');
+  const commandPayload = await buildCommandsPayload({
+    guildId: GUILD,
+    targetId: ALICE,
+    member: { id: ALICE, user: { username: 'koba.games' }, displayName: 'koba.games' },
+    grants: new Set(['player']),
+    category: 'all',
+    self: true,
+  });
+  const commandTitle = String(commandPayload.embeds[0].data?.title ?? commandPayload.embeds[0].title ?? '');
+  ok(
+    'the /commands title carries the AstroBot name',
+    commandTitle.includes('AstroBot') && commandTitle.includes('Commands for'),
+    commandTitle,
+  );
+
   const { previewHealthIssues } = await import('../src/services/preview-health.js');
   const previewGuild = '100000000000000009';
   const previewChannel = '400000000000000009';

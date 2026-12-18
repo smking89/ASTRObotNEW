@@ -4,6 +4,7 @@ import { buildEmbed } from '../ui/embeds.js';
 import { footerStarts } from '../ui/embed-markers.js';
 import { button, customId, row } from '../ui/components.js';
 import { normalizeStructureName } from './template-builder.js';
+import { ValidationError } from '../core/errors.js';
 
 /**
  * Bot previews: one staff-managed post per player panel, plus a pinned index.
@@ -12,7 +13,7 @@ import { normalizeStructureName } from './template-builder.js';
 
 export const PREVIEW_PANELS = Object.freeze([
   { type: 'hub', label: 'Player Panel', description: 'The Player Panel home menu with every player tool.', panel: 'hub' },
-  { type: 'player-panel', label: 'Player commands menu', description: 'The player command panel for teleports, kits, rewards and raids.', panel: 'player-panel' },
+  { type: 'player-panel', label: 'Player Panel (/player-panel)', description: 'The short Player Panel menu opened by `/player-panel` for teleports, kits, rewards and raids. This is not the full `/commands` list.', panel: 'player-panel' },
   { type: 'player-profile', label: 'Player profile', panel: 'player-profile' },
   { type: 'support', label: 'Support tickets', panel: 'support' },
   { type: 'shop', label: 'Shop and kits', panel: 'shop' },
@@ -28,26 +29,40 @@ const marker = (type) => `AstroBot preview · ${type}`;
 export const INDEX_MARKER = 'AstroBot previews · index';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-export function isPreviewImage(attachment) {
-  if (!attachment) return false;
-  const type = String(attachment.contentType ?? '');
-  return /^image\/(png|jpe?g|webp|gif)$/i.test(type) && Number(attachment.size ?? 0) <= MAX_IMAGE_BYTES;
+const IMAGE_EXTENSIONS = Object.freeze({
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+});
+
+/** One format check for validation and file naming. Returns png/jpg/webp/gif or null. */
+export function previewImageExtension(attachment) {
+  if (!attachment || Number(attachment.size ?? 0) > MAX_IMAGE_BYTES) return null;
+  const type = String(attachment.contentType ?? '').toLowerCase();
+  if (IMAGE_EXTENSIONS[type]) return IMAGE_EXTENSIONS[type];
+  // Mobile uploads sometimes omit the type or send octet-stream; the file
+  // extension still identifies a common screenshot format.
+  if (type && type !== 'application/octet-stream') return null;
+  const name = String(attachment.name ?? attachment.url ?? '').split('?')[0];
+  const match = /\.(png|jpe?g|webp|gif)$/i.exec(name);
+  if (!match) return null;
+  const extension = match[1].toLowerCase();
+  return extension === 'jpeg' ? 'jpg' : extension;
 }
 
-function extensionFor(contentType) {
-  if (/jpe?g/i.test(contentType)) return 'jpg';
-  if (/gif/i.test(contentType)) return 'gif';
-  if (/webp/i.test(contentType)) return 'webp';
-  return 'png';
+export function isPreviewImage(attachment) {
+  return Boolean(previewImageExtension(attachment));
 }
 
 async function imageFile(attachment, name) {
   const response = await fetch(attachment.url);
-  if (!response.ok) throw new Error(`Could not download the image (${response.status}).`);
+  if (!response.ok) throw new ValidationError(`Could not download the image (${response.status}).`);
   const buffer = Buffer.from(await response.arrayBuffer());
   // The reported size can lie or a redirect can be larger, so cap the real
   // bytes after download as well.
-  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('The image is larger than 8 MB.');
+  if (buffer.length > MAX_IMAGE_BYTES) throw new ValidationError('The image is larger than 8 MB.');
   return new AttachmentBuilder(buffer, { name });
 }
 
@@ -66,15 +81,16 @@ async function recentMessages(channel) {
 /** Posts or updates one preview card. Returns the message and whether it is new. */
 export async function upsertPreview({ guild, type, image, caption = null, channel = null, actorId = null }) {
   const entry = PREVIEW_PANELS.find((item) => item.type === type);
-  if (!entry) throw new Error('That panel has no preview entry.');
-  if (!isPreviewImage(image)) throw new Error('Attach a PNG, JPEG, WebP or GIF image under 8 MB.');
+  if (!entry) throw new ValidationError('That panel has no preview entry.');
+  const extension = previewImageExtension(image);
+  if (!extension) throw new ValidationError('Attach a PNG, JPEG, WebP or GIF image under 8 MB.');
 
   channel = channel ?? findChannel(guild);
-  if (!channel) throw new Error('There is no #bot-previews channel yet. Run /deploy-panels first.');
+  if (!channel) throw new ValidationError('There is no #bot-previews channel yet. Run /deploy-panels first.');
 
   const messages = await recentMessages(channel);
   const existing = messages.find((message) => footerStarts(message.embeds?.[0]?.footer?.text, marker(type)));
-  const fileName = `preview.${extensionFor(String(image.contentType ?? ''))}`;
+  const fileName = `preview.${extension}`;
   const files = [await imageFile(image, fileName)];
   const embed = buildEmbed({
     title: entry.label,

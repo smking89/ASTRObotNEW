@@ -7,8 +7,7 @@ import { STAFF_PERMISSIONS, withCoreRoles } from './role-catalog.js';
  * Collection 1 — Server Owner templates, optimised for Rust Console Edition.
  * Collection 2 — Creator templates for streamers, creators and brands.
  *
- * Every layout is panel-first: one public Server category and one private
- * Staff category. Panels live in the control-panel and staff-panel channels,
+ * Every layout is panel-first: Server, Global, Support and Staff categories. Panels live in the control-panel and staff-panel channels,
  * so there are no channels for shop, kits, events, LFG, teams, rewards, feeds
  * or other panel-only features.
  *
@@ -80,7 +79,8 @@ const privateOverwrites = (roles) => [
 ];
 
 /**
- * Shared two-category layout. addEssentials() fills the welcome, general-chat,
+ * Shared core categories. addEssentials() fills the Global and Support
+ * categories and the welcome, general-chat,
  * support, control-panel, staff-panel and bot-updates channels, plus roles.
  */
 const leanCategories = (staff) => [
@@ -115,7 +115,7 @@ const STANDARD_STAFF = [
 const streamer = preset({
   id: 'gaming-streamer',
   name: 'Gaming Streamer',
-  description: 'Panel-first streamer community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Stream, clip and supporter features open from the Player Panel.',
+  description: 'Panel-first streamer community: Server, Global, Support and Staff categories and the Player, Staff, Admin and Owner panels. Stream, clip and supporter features open from the Player Panel.',
   roles: [
     role('Streamer Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -138,7 +138,7 @@ const streamer = preset({
 const contentCreator = preset({
   id: 'content-creator',
   name: 'Gaming Content Creator',
-  description: 'Panel-first creator community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Video, premiere and collaborator features open from the Player Panel.',
+  description: 'Panel-first creator community: Server, Global, Support and Staff categories and the Player, Staff, Admin and Owner panels. Video, premiere and collaborator features open from the Player Panel.',
   roles: [
     role('Creator Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Business Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -162,7 +162,7 @@ const contentCreator = preset({
 const brandCommunity = preset({
   id: 'brand-community',
   name: 'Creator & Brand Community',
-  description: 'Panel-first brand community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Content, creator and partnership features open from the Player Panel.',
+  description: 'Panel-first brand community: Server, Global, Support and Staff categories and the Player, Staff, Admin and Owner panels. Content, creator and partnership features open from the Player Panel.',
   roles: [
     role('Brand Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Executive Manager', 0xe67e22, MANAGER, { hoist: true }),
@@ -196,7 +196,7 @@ const brandCommunity = preset({
 const standard = preset({
   id: 'rust-standard',
   name: 'Rust Console — Standard Server',
-  description: 'Panel-first layout for a single Rust Console server: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
+  description: 'Panel-first layout for a single Rust Console server: Server, Global, Support and Staff categories and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -219,7 +219,7 @@ const standard = preset({
 const professional = preset({
   id: 'rust-professional',
   name: 'Rust Console — Professional Server',
-  description: 'Panel-first layout for an established Rust Console community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
+  description: 'Panel-first layout for an established Rust Console community: Server, Global, Support and Staff categories and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -256,7 +256,7 @@ const networkStaff = [
 const network = preset({
   id: 'rust-network',
   name: 'Rust Console — Network Server',
-  description: 'Panel-first multi-server cluster hub: one Server category, one Staff category, global and local player queue channels, and the Player, Staff, Admin and Owner panels.',
+  description: 'Panel-first multi-server cluster hub: Server, Global, Support and Staff categories, local and global player queue channels, and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Network Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Network Manager', 0xe67e22, MANAGER, { hoist: true, mentionable: true }),

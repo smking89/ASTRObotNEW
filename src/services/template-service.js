@@ -10,7 +10,8 @@ import {
   STAFF_ROLE_NAMES,
 } from '../config/server-templates.js';
 import { statsChannelBase } from './stats-channels.js';
-import { getStatsChannelName } from '../db/repositories/player-stats.js';
+import { getStatsChannelName, listStatsChannelNames } from '../db/repositories/player-stats.js';
+import { listTickets } from '../db/repositories/tickets.js';
 
 /** The label a counts-only stats channel kept in the database, or ''. */
 function savedStatsBase(channelId) {
@@ -19,6 +20,21 @@ function savedStatsBase(channelId) {
   } catch {
     return '';
   }
+}
+
+/** Template channel identity. configKey separates channels with the same display name. */
+function templateChannelKey(entry) {
+  return keyOf(entry?.configKey || entry?.name);
+}
+
+/** Channel name used to match a template entry, including a saved stats label. */
+const channelNameKey = (channel) => keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id));
+
+/** Saved setting id for the two same-name killfeed boards, when present. */
+function settingChannelId(entry, settings) {
+  if (entry?.configKey === 'global-killfeed') return settings?.channels?.globalKillfeed ?? null;
+  if (entry?.configKey === 'killfeed') return settings?.channels?.killfeed ?? null;
+  return null;
 }
 import { ensurePreviewIndex } from './preview-service.js';
 import { ensureUpdateIntro } from './changelog-service.js';
@@ -116,14 +132,25 @@ export async function captureGuildTemplate(guild) {
       overwrites: serializeOverwrites(channel, roleById, guild.id),
     }));
 
+  const settings = getGuildSettings(guild.id) ?? {};
+  const killfeedConfigKeys = new Map(
+    [
+      ['killfeed', settings.channels?.killfeed],
+      ['global-killfeed', settings.channels?.globalKillfeed],
+    ]
+      .filter(([, id]) => id)
+      .map(([key, id]) => [String(id), key]),
+  );
   const serializedChannels = [...channels.values()]
     .filter((channel) => CLONED_CHANNEL_TYPES.has(channel.type))
     .sort((a, b) => a.position - b.position)
     .map((channel) => {
       const parent = channel.parentId ? categoryById.get(channel.parentId) : null;
+      const configKey = killfeedConfigKeys.get(String(channel.id));
       return {
         name: channel.name,
         type: channel.type,
+        ...(configKey ? { configKey } : {}),
         position: channel.position,
         parentName: parent?.name ?? null,
         topic: 'topic' in channel ? channel.topic ?? null : null,
@@ -147,7 +174,6 @@ export async function captureGuildTemplate(guild) {
       position: role.position,
     }));
 
-  const settings = getGuildSettings(guild.id) ?? {};
   const staffRoleIds = new Set(settings.access?.staffRoleIds ?? []);
   const staffRoles = [...roles.values()]
     .filter((entry) => staffRoleIds.has(entry.id))
@@ -440,9 +466,9 @@ async function applyGuildTemplateUnlocked(
   const categoryKeys = new Set();
   // Live stats channels keep only the counts in their name, so the label comes
   // from the saved row. Without it a template apply would add a second board.
-  const channelKey = (channel) => keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id));
-  const channelKeys = new Set([...channels.values()].map((channel) => `${channel.type}:${channelKey(channel)}`));
+  const channelKeys = new Set([...channels.values()].map((channel) => `${channel.type}:${channelNameKey(channel)}`));
   const channelIds = new Map();
+  const matchedExistingChannels = new Set();
   let rolesCreated = 0;
   let rolesUpdated = 0;
   let categoriesCreated = 0;
@@ -522,7 +548,7 @@ async function applyGuildTemplateUnlocked(
     if (!key || categoryKeys.has(key)) continue;
     categoryKeys.add(key);
 
-    const existing = channels.find((channel) => channel.type === ChannelType.GuildCategory && channelKey(channel) === key);
+    const existing = channels.find((channel) => channel.type === ChannelType.GuildCategory && keyOf(channel.name) === key);
     if (existing) {
       categoryMap.set(key, existing.id);
       continue;
@@ -544,9 +570,24 @@ async function applyGuildTemplateUnlocked(
     }
   }
 
+  // Keep the category order of the layout: Server, Global, Support, Staff.
+  const orderedCategoryIds = (template.categories ?? [])
+    .map((entry) => categoryMap.get(keyOf(entry.name)))
+    .filter(Boolean);
+  for (let position = 0; position < orderedCategoryIds.length; position += 1) {
+    const category = guild.channels?.cache?.get?.(orderedCategoryIds[position]) ?? channels.get?.(orderedCategoryIds[position]);
+    if (typeof category?.setPosition !== 'function' || category.position === position) continue;
+    try {
+      await category.setPosition(position);
+    } catch (error) {
+      errors.push(`category order ${category.name}: ${error.message}`);
+    }
+  }
+
   for (const entry of template.channels ?? []) {
-    const key = keyOf(entry.name);
-    if (!key) continue;
+    const key = templateChannelKey(entry);
+    const nameKey = keyOf(entry.name);
+    if (!key || !nameKey) continue;
 
     const parentKey = entry.parentName ? keyOf(entry.parentName) : null;
     const parentId = parentKey ? categoryMap.get(parentKey) ?? null : null;
@@ -558,9 +599,10 @@ async function applyGuildTemplateUnlocked(
 
     const structuralKey = `${entry.type}:${key}`;
     const existing = channels.find(
-      (channel) => channel.type === entry.type && keyOf(channel.name) === key,
+      (channel) => !matchedExistingChannels.has(channel.id) && channelMatchesEntry(channel, entry),
     );
     if (existing) {
+      matchedExistingChannels.add(existing.id);
       channelKeys.add(structuralKey);
       if (!channelIds.has(key)) channelIds.set(key, existing.id);
       skipped += 1;
@@ -598,7 +640,10 @@ async function applyGuildTemplateUnlocked(
       const created = await guild.channels.create(options);
       await applyMemberOverwrites(created, resolved, { reason, label: entry.name, errors });
       channelKeys.add(structuralKey);
-      if (created?.id && !channelIds.has(key)) channelIds.set(key, created.id);
+      if (created?.id) {
+        matchedExistingChannels.add(created.id);
+        if (!channelIds.has(key)) channelIds.set(key, created.id);
+      }
       channelsCreated += 1;
     } catch (error) {
       errors.push(`channel ${entry.name}: ${error.message}`);
@@ -610,13 +655,32 @@ async function applyGuildTemplateUnlocked(
   // empty categories that are not part of the layout.
   let pruneKept = [];
   if (pruneStructure) {
+    const movedChannels = new Set();
+    let pruneSettings = {};
+    try {
+      pruneSettings = getGuildSettings(guild.id) ?? {};
+    } catch {
+      pruneSettings = {};
+    }
     for (const entry of template.channels ?? []) {
-      const key = keyOf(entry.name);
+      const key = templateChannelKey(entry);
       const parentKey = entry.parentName ? keyOf(entry.parentName) : null;
       const targetParentId = parentKey ? categoryMap.get(parentKey) ?? null : null;
       if (!key || !targetParentId) continue;
-      const existing = channels.find((channel) => channelMatchesEntry(channel, entry));
-      if (!existing || existing.parentId === targetParentId) continue;
+      // Same-name killfeed boards are told apart by their saved setting id.
+      const preferredId = settingChannelId(entry, pruneSettings);
+      const existing =
+        (preferredId &&
+          channels.find(
+            (channel) =>
+              String(channel.id) === String(preferredId) &&
+              !movedChannels.has(channel.id) &&
+              channelMatchesEntry(channel, entry),
+          )) ||
+        channels.find((channel) => !movedChannels.has(channel.id) && channelMatchesEntry(channel, entry));
+      if (!existing) continue;
+      movedChannels.add(existing.id);
+      if (existing.parentId === targetParentId) continue;
       try {
         await existing.setParent(targetParentId, { lockPermissions: false, reason });
       } catch (error) {
@@ -764,6 +828,47 @@ async function applyGuildTemplateUnlocked(
     }
   } catch (error) {
     errors.push(`settings: ${error.message}`);
+  }
+
+  // Link the two killfeed boards by their internal role, not by channel name.
+  const localKillfeedId = channelIds.get('killfeed');
+  const globalKillfeedId = channelIds.get('global-killfeed');
+  if (localKillfeedId || globalKillfeedId) {
+    try {
+      const current = getGuildSettings(guild.id) ?? {};
+      if (localKillfeedId && current.channels?.killfeed !== localKillfeedId) {
+        patchGuildSetting(guild.id, 'channels.killfeed', localKillfeedId, { actorId });
+      }
+      if (globalKillfeedId && current.channels?.globalKillfeed !== globalKillfeedId) {
+        patchGuildSetting(guild.id, 'channels.globalKillfeed', globalKillfeedId, { actorId });
+      }
+    } catch (error) {
+      errors.push(`killfeed channels: ${error.message}`);
+    }
+  }
+
+  // Tickets live in the Support category, and the ticket panels live there too.
+  const supportCategoryId = categoryMap.get(keyOf('Support')) ?? null;
+  const playerSupportId = channelIds.get('player-support') ?? null;
+  const botOwnerSupportId = channelIds.get('bot-owner-support') ?? null;
+  if (supportCategoryId || playerSupportId || botOwnerSupportId) {
+    try {
+      const current = getGuildSettings(guild.id) ?? {};
+      const tickets = current.tickets ?? {};
+      const nextTickets = {
+        ...tickets,
+        ...(supportCategoryId ? { supportCategoryId, openCategoryId: null, closedCategoryId: null } : {}),
+        ...(playerSupportId ? { playerChannelId: playerSupportId } : {}),
+        ...(botOwnerSupportId ? { botOwnerChannelId: botOwnerSupportId } : {}),
+      };
+      const changed = Object.keys(nextTickets).some((key) => nextTickets[key] !== tickets[key]);
+      if (changed) patchGuildSetting(guild.id, 'tickets', nextTickets, { actorId });
+      if (playerSupportId && current.channels?.tickets !== playerSupportId) {
+        patchGuildSetting(guild.id, 'channels.tickets', playerSupportId, { actorId });
+      }
+    } catch (error) {
+      errors.push(`support settings: ${error.message}`);
+    }
   }
 
   // Icons before panels: a newly applied template should show our SVG art on
@@ -919,16 +1024,16 @@ export function templatePreflight(guild, template) {
  * already exists by name/type/parent and will therefore be reused.
  */
 function channelMatchesEntry(channel, entry) {
-  const key = keyOf(entry.name);
+  const key = keyOf(entry?.name);
   if (!key || channel.type === ChannelType.GuildCategory) return false;
   const typeOk =
     channel.type === entry.type ||
     (entry.type === ChannelType.GuildAnnouncement && channel.type === ChannelType.GuildText);
   if (!typeOk) return false;
-  return keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id)) === key;
+  return channelNameKey(channel) === key;
 }
 
-/** Channels a prune must never delete: system channels and channels used in settings. */
+/** Channels a prune must never delete: system channels, settings and live bot channels. */
 function protectedChannelIds(guild) {
   const ids = new Set(
     [
@@ -942,8 +1047,13 @@ function protectedChannelIds(guild) {
       .filter(Boolean)
       .map(String),
   );
+  const channels = [...(guild?.channels?.cache?.values?.() ?? [])];
+  for (const channel of channels) {
+    // The previews board is official and managed by /preview; never prune it.
+    if (/bot.?previews/i.test(normalizeStructureName(channel.name))) ids.add(String(channel.id));
+  }
   try {
-    const channelIds = new Set([...(guild?.channels?.cache?.values?.() ?? [])].map((channel) => String(channel.id)));
+    const channelIds = new Set(channels.map((channel) => String(channel.id)));
     const scan = (value, depth = 0) => {
       if (depth > 8) return;
       if (typeof value === 'string') {
@@ -958,6 +1068,20 @@ function protectedChannelIds(guild) {
   } catch {
     // Without readable settings, only system channels are protected.
   }
+  try {
+    // Read-only queue boards are owned by the stats loop and must keep their ids.
+    for (const row of listStatsChannelNames(guild?.id)) ids.add(String(row.channel_id));
+  } catch {
+    // Pre-migration databases have no saved stats channels.
+  }
+  try {
+    // An open support ticket must not disappear when a template is applied.
+    for (const ticket of listTickets(guild?.id, { status: 'open', limit: 1000 })) {
+      if (ticket?.channel_id) ids.add(String(ticket.channel_id));
+    }
+  } catch {
+    // Tickets are optional; layout apply still works without the table.
+  }
   return ids;
 }
 
@@ -971,7 +1095,27 @@ function collectTemplatePrune(guild, template) {
   const kept = [];
   const keptIds = new Set();
   const extraChannels = [];
-
+  let pruneSettings = {};
+  try {
+    pruneSettings = getGuildSettings(guild?.id) ?? {};
+  } catch {
+    pruneSettings = {};
+  }
+  // Each template entry can keep one channel. Extra duplicates are pruned.
+  const matchedIds = new Set();
+  for (const entry of channelEntries) {
+    const preferredId = settingChannelId(entry, pruneSettings);
+    const found =
+      (preferredId &&
+        channels.find(
+          (channel) =>
+            String(channel.id) === String(preferredId) &&
+            !matchedIds.has(channel.id) &&
+            channelMatchesEntry(channel, entry),
+        )) ||
+      channels.find((channel) => !matchedIds.has(channel.id) && channelMatchesEntry(channel, entry));
+    if (found) matchedIds.add(found.id);
+  }
   for (const channel of channels) {
     if (channel.type === ChannelType.GuildCategory) continue;
     if (protectedIds.has(String(channel.id)) || !CLONED_CHANNEL_TYPES.has(channel.type)) {
@@ -979,7 +1123,7 @@ function collectTemplatePrune(guild, template) {
       keptIds.add(channel.id);
       continue;
     }
-    if (channelEntries.some((entry) => channelMatchesEntry(channel, entry))) {
+    if (matchedIds.has(channel.id)) {
       keptIds.add(channel.id);
       continue;
     }
@@ -994,7 +1138,7 @@ function collectTemplatePrune(guild, template) {
         channel.type !== ChannelType.GuildCategory &&
         channel.parentId === category.id &&
         keptIds.has(channel.id) &&
-        !channelEntries.some((entry) => channelMatchesEntry(channel, entry)),
+        !matchedIds.has(channel.id),
     );
     if (!stays) extraCategories.push(category);
   }
@@ -1053,15 +1197,21 @@ export function planGuildTemplate(guild, template) {
   });
 
   const seenChannels = new Set();
-  const channelKey = (channel) => keyOf(statsChannelBase(channel.name) || savedStatsBase(channel.id));
+  const matchedPlanned = new Set();
   const channelPlan = (template.channels ?? []).filter((entry) => {
-    const key = keyOf(entry.name);
-    if (!key) return false;
+    const key = templateChannelKey(entry);
+    if (!key || !keyOf(entry.name)) return false;
     const structuralKey = `${entry.type}:${key}`;
     if (seenChannels.has(structuralKey)) return false;
     seenChannels.add(structuralKey);
-
-    return !channels.some((channel) => channel.type === entry.type && channelKey(channel) === key);
+    const existing = channels.find(
+      (channel) => !matchedPlanned.has(channel.id) && channelMatchesEntry(channel, entry),
+    );
+    if (existing) {
+      matchedPlanned.add(existing.id);
+      return false;
+    }
+    return true;
   });
 
   return {
