@@ -69,11 +69,14 @@ export default {
     if (action === 'sync') {
       const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
       if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
-      const { added, names, total } = await syncKitsFromServer({ guildId: ctx.guildId, connection, actorId: ctx.userId });
+      const { added, updated, names, total } = await syncKitsFromServer({ guildId: ctx.guildId, connection, actorId: ctx.userId });
+      const parts = [];
+      if (added.length) parts.push(`Added ${added.length} kit(s): ${added.join(', ')}.`);
+      if (updated.length) parts.push(`Updated contents for ${updated.length} kit(s): ${updated.join(', ')}.`);
       return ctx.panel('kit-panel', {
-        notice: added.length
-          ? `Added ${added.length} kit(s) from the game: ${added.join(', ')}. Total: ${total}.`
-          : `No new kits. The server lists ${names.length} kit(s).`,
+        notice: parts.length
+          ? `${parts.join(' ')} Total: ${total}.`
+          : `No changes. The server lists ${names.length} kit(s).`,
       });
     }
 

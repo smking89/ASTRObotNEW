@@ -1,5 +1,11 @@
 import { getDb } from '../index.js';
 import { createLogger } from '../../core/logger.js';
+import {
+  ADMIN_SCOPE_FIELD_KEYS,
+  adminScopeColumnValue,
+  adminScopeDefaultValues,
+  normalizeAdminScopeValue,
+} from '../../config/admin-scope-schema.js';
 
 const log = createLogger('db:admin-scope');
 
@@ -7,52 +13,8 @@ const log = createLogger('db:admin-scope');
 export const ADMIN_SCOPE_DEFAULTS = Object.freeze({
   guild_id: null,
   server_id: 'default',
-  enabled: false,
-  restricted_items: [],
-  restricted_kits: [],
-  smart_kit_guard: true,
-  punishment_type: 'block',
-  tempban_duration_seconds: 86400,
-  target_scope: 'staff_only',
-  inventory_cleanup_mode: 'item_only',
-  strip_staff_roles: false,
-  revoke_ingame_auth: false,
-  log_channel_id: null,
-  dm_owner: true,
-  native_item_ban: false,
-  corpse_cleanup: false,
-  discord_ban_message: false,
-  ingame_ban_message: false,
+  ...adminScopeDefaultValues(),
 });
-
-const BOOLEAN_COLUMNS = Object.freeze([
-  'enabled',
-  'smart_kit_guard',
-  'strip_staff_roles',
-  'revoke_ingame_auth',
-  'dm_owner',
-  'native_item_ban',
-  'corpse_cleanup',
-  'discord_ban_message',
-  'ingame_ban_message',
-]);
-
-const JSON_COLUMNS = Object.freeze(['restricted_items', 'restricted_kits']);
-
-function parseJsonArray(value) {
-  try {
-    const parsed = JSON.parse(value ?? '[]');
-    if (!Array.isArray(parsed)) return [];
-    return [...new Set(parsed.map((entry) => String(entry ?? '').trim()).filter(Boolean))];
-  } catch {
-    return [];
-  }
-}
-
-function normalizeStringList(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.map((entry) => String(entry ?? '').trim()).filter(Boolean))];
-}
 
 function parseBoolean(value) {
   return value === true || value === 1 || value === '1' || value === 'true';
@@ -68,32 +30,16 @@ export function normalizeAdminScopeRow(row, { guildId = null, serverId = 'defaul
       restricted_kits: [],
     };
   }
-  return {
+  const normalized = {
     guild_id: String(row.guild_id),
     server_id: String(row.server_id ?? 'default'),
-    enabled: parseBoolean(row.enabled),
-    restricted_items: parseJsonArray(row.restricted_items),
-    restricted_kits: parseJsonArray(row.restricted_kits),
-    smart_kit_guard: parseBoolean(row.smart_kit_guard),
-    punishment_type: ['block', 'kick', 'tempban', 'permban'].includes(row.punishment_type)
-      ? row.punishment_type
-      : 'block',
-    tempban_duration_seconds: Math.max(1, Math.trunc(Number(row.tempban_duration_seconds) || 86400)),
-    target_scope: ['staff_only', 'both'].includes(row.target_scope) ? row.target_scope : 'staff_only',
-    inventory_cleanup_mode: ['off', 'item_only', 'full_wipe'].includes(row.inventory_cleanup_mode)
-      ? row.inventory_cleanup_mode
-      : 'item_only',
-    strip_staff_roles: parseBoolean(row.strip_staff_roles),
-    revoke_ingame_auth: parseBoolean(row.revoke_ingame_auth),
-    log_channel_id: row.log_channel_id ? String(row.log_channel_id) : null,
-    dm_owner: parseBoolean(row.dm_owner),
-    native_item_ban: parseBoolean(row.native_item_ban),
-    corpse_cleanup: parseBoolean(row.corpse_cleanup),
-    discord_ban_message: parseBoolean(row.discord_ban_message),
-    ingame_ban_message: parseBoolean(row.ingame_ban_message),
-    created_at: Number(row.created_at ?? 0),
-    updated_at: Number(row.updated_at ?? 0),
   };
+  for (const key of ADMIN_SCOPE_FIELD_KEYS) {
+    normalized[key] = normalizeAdminScopeValue(key, row[key]);
+  }
+  normalized.created_at = Number(row.created_at ?? 0);
+  normalized.updated_at = Number(row.updated_at ?? 0);
+  return normalized;
 }
 
 /** Resolves a guild's default server id when no server id is supplied. */
@@ -139,47 +85,6 @@ export function getAdminScopeConfig(guildId, serverId = null) {
   return normalizeAdminScopeRow(row, { guildId, serverId: requested });
 }
 
-const ALLOWED_COLUMNS = new Set([
-  'enabled',
-  'restricted_items',
-  'restricted_kits',
-  'smart_kit_guard',
-  'punishment_type',
-  'tempban_duration_seconds',
-  'target_scope',
-  'inventory_cleanup_mode',
-  'strip_staff_roles',
-  'revoke_ingame_auth',
-  'log_channel_id',
-  'dm_owner',
-  'native_item_ban',
-  'corpse_cleanup',
-  'discord_ban_message',
-  'ingame_ban_message',
-]);
-
-function normalizePatchValue(key, value) {
-  if (key === 'restricted_items' || key === 'restricted_kits') {
-    return JSON.stringify(normalizeStringList(value));
-  }
-  if (BOOLEAN_COLUMNS.includes(key)) return parseBoolean(value) ? 1 : 0;
-  if (key === 'punishment_type') {
-    return ['block', 'kick', 'tempban', 'permban'].includes(value) ? value : 'block';
-  }
-  if (key === 'target_scope') return ['staff_only', 'both'].includes(value) ? value : 'staff_only';
-  if (key === 'inventory_cleanup_mode') {
-    return ['off', 'item_only', 'full_wipe'].includes(value) ? value : 'item_only';
-  }
-  if (key === 'tempban_duration_seconds') {
-    return Math.max(1, Math.trunc(Number(value) || 86400));
-  }
-  if (key === 'log_channel_id') {
-    const text = String(value ?? '').trim();
-    return text || null;
-  }
-  return value;
-}
-
 /** Writes only the supplied fields and returns the complete saved config. */
 export function saveAdminScopeConfig(guildId, patch = {}, { serverId = null } = {}) {
   const resolvedServerId = resolveAdminScopeServerId(guildId, serverId);
@@ -192,79 +97,28 @@ export function saveAdminScopeConfig(guildId, patch = {}, { serverId = null } = 
   const base = getAdminScopeConfig(guildId, resolvedServerId);
   const next = { ...base };
   for (const [key, value] of Object.entries(patch ?? {})) {
-    if (!ALLOWED_COLUMNS.has(key)) continue;
-    next[key] = normalizePatchValue(key, value);
+    if (!Object.hasOwn(ADMIN_SCOPE_DEFAULTS, key) || key === 'guild_id' || key === 'server_id') continue;
+    next[key] = normalizeAdminScopeValue(key, value);
   }
-  if (patch && 'restricted_items' in patch) next.restricted_items = normalizeStringList(patch.restricted_items);
-  if (patch && 'restricted_kits' in patch) next.restricted_kits = normalizeStringList(patch.restricted_kits);
 
   const now = Date.now();
-  const columns = [
-    'guild_id',
-    'server_id',
-    'enabled',
-    'restricted_items',
-    'restricted_kits',
-    'smart_kit_guard',
-    'punishment_type',
-    'tempban_duration_seconds',
-    'target_scope',
-    'inventory_cleanup_mode',
-    'strip_staff_roles',
-    'revoke_ingame_auth',
-    'log_channel_id',
-    'dm_owner',
-    'native_item_ban',
-    'corpse_cleanup',
-    'discord_ban_message',
-    'ingame_ban_message',
-    'created_at',
-    'updated_at',
-  ];
+  const columns = ['guild_id', 'server_id', ...ADMIN_SCOPE_FIELD_KEYS, 'created_at', 'updated_at'];
   const values = [
     String(guildId),
     resolvedServerId,
-    next.enabled ? 1 : 0,
-    JSON.stringify(normalizeStringList(next.restricted_items)),
-    JSON.stringify(normalizeStringList(next.restricted_kits)),
-    next.smart_kit_guard ? 1 : 0,
-    next.punishment_type,
-    Math.max(1, Math.trunc(Number(next.tempban_duration_seconds) || 86400)),
-    next.target_scope,
-    next.inventory_cleanup_mode,
-    next.strip_staff_roles ? 1 : 0,
-    next.revoke_ingame_auth ? 1 : 0,
-    next.log_channel_id ?? null,
-    next.dm_owner ? 1 : 0,
-    next.native_item_ban ? 1 : 0,
-    next.corpse_cleanup ? 1 : 0,
-    next.discord_ban_message ? 1 : 0,
-    next.ingame_ban_message ? 1 : 0,
+    ...ADMIN_SCOPE_FIELD_KEYS.map((key) => adminScopeColumnValue(key, next[key])),
     Number(existing?.created_at ?? base.created_at ?? now),
     now,
   ];
+  const updates = [
+    ...ADMIN_SCOPE_FIELD_KEYS.map((key) => `${key} = excluded.${key}`),
+    'updated_at = excluded.updated_at',
+  ].join(', ');
   try {
     db.prepare(
       `INSERT INTO admin_scope_configs (${columns.join(', ')})
        VALUES (${columns.map(() => '?').join(', ')})
-       ON CONFLICT(guild_id, server_id) DO UPDATE SET
-         enabled = excluded.enabled,
-         restricted_items = excluded.restricted_items,
-         restricted_kits = excluded.restricted_kits,
-         smart_kit_guard = excluded.smart_kit_guard,
-         punishment_type = excluded.punishment_type,
-         tempban_duration_seconds = excluded.tempban_duration_seconds,
-         target_scope = excluded.target_scope,
-         inventory_cleanup_mode = excluded.inventory_cleanup_mode,
-         strip_staff_roles = excluded.strip_staff_roles,
-         revoke_ingame_auth = excluded.revoke_ingame_auth,
-         log_channel_id = excluded.log_channel_id,
-         dm_owner = excluded.dm_owner,
-         native_item_ban = excluded.native_item_ban,
-         corpse_cleanup = excluded.corpse_cleanup,
-         discord_ban_message = excluded.discord_ban_message,
-         ingame_ban_message = excluded.ingame_ban_message,
-         updated_at = excluded.updated_at`,
+       ON CONFLICT(guild_id, server_id) DO UPDATE SET ${updates}`,
     ).run(...values);
   } catch (error) {
     log.warn(`Could not save Admin Scope config for ${guildId}/${resolvedServerId}: ${error.message}`);

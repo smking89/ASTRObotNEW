@@ -4,7 +4,10 @@ import { runtime } from '../core/runtime.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { customId, modal } from '../ui/components.js';
 import {
+  ADMIN_SCOPE_CLEANUP_LABELS,
   ADMIN_SCOPE_ITEM_CATEGORIES,
+  ADMIN_SCOPE_PUNISHMENT_LABELS,
+  ADMIN_SCOPE_TARGET_LABELS,
   adminScopeCategoryItems,
   adminScopeKitOptions,
   assertAdminScopeOwner,
@@ -117,12 +120,9 @@ export default {
 
     if (action === 'targettoggle') {
       const next = config.target_scope === 'both' ? 'staff_only' : 'both';
-      return save(
-        ctx,
-        { target_scope: next },
-        `Enforcement target set to ${next === 'both' ? 'Both (Staff Violator + Recipient)' : 'Staff Violator Only'}.`,
-        { view: 'enforcement' },
-      );
+      return save(ctx, { target_scope: next }, `Enforcement target set to ${ADMIN_SCOPE_TARGET_LABELS[next]}.`, {
+        view: 'enforcement',
+      });
     }
 
     if (action === 'toggle') {
@@ -152,12 +152,7 @@ export default {
 
     if (action === 'punish') {
       const value = String(ctx.values?.[0] ?? '').trim();
-      if (!Object.prototype.hasOwnProperty.call({
-        block: true,
-        kick: true,
-        tempban: true,
-        permban: true,
-      }, value)) {
+      if (!Object.hasOwn(ADMIN_SCOPE_PUNISHMENT_LABELS, value)) {
         throw new ValidationError('Pick a punishment action.');
       }
       if (value === 'tempban') {
@@ -182,7 +177,7 @@ export default {
       return save(
         ctx,
         { punishment_type: value },
-        `Punishment set to ${value === 'block' ? 'Log & Block Only' : value === 'kick' ? 'Kick' : 'Permanent Ban'}.`,
+        `Punishment set to ${ADMIN_SCOPE_PUNISHMENT_LABELS[value]}.`,
         { view: 'enforcement' },
       );
     }
@@ -200,22 +195,18 @@ export default {
 
     if (action === 'target') {
       const value = String(ctx.values?.[0] ?? '').trim();
-      if (!['staff_only', 'both'].includes(value)) throw new ValidationError('Pick an enforcement target.');
-      return save(
-        ctx,
-        { target_scope: value },
-        `Enforcement target set to ${value === 'both' ? 'Both (Staff Violator + Recipient)' : 'Staff Violator Only'}.`,
-        { view: 'enforcement' },
-      );
+      if (!Object.hasOwn(ADMIN_SCOPE_TARGET_LABELS, value)) throw new ValidationError('Pick an enforcement target.');
+      return save(ctx, { target_scope: value }, `Enforcement target set to ${ADMIN_SCOPE_TARGET_LABELS[value]}.`, {
+        view: 'enforcement',
+      });
     }
 
     if (action === 'cleanup') {
       const value = String(ctx.values?.[0] ?? '').trim();
-      if (!['off', 'item_only', 'full_wipe'].includes(value)) {
+      if (!Object.hasOwn(ADMIN_SCOPE_CLEANUP_LABELS, value)) {
         throw new ValidationError('Pick an inventory cleanup mode.');
       }
-      const label = value === 'off' ? 'Off' : value === 'item_only' ? 'Strip Banned Item Only' : 'Full Recipient Inventory Wipe';
-      return save(ctx, { inventory_cleanup_mode: value }, `Inventory cleanup set to ${label}.`, {
+      return save(ctx, { inventory_cleanup_mode: value }, `Inventory cleanup set to ${ADMIN_SCOPE_CLEANUP_LABELS[value]}.`, {
         view: 'enforcement',
       });
     }

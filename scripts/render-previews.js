@@ -143,11 +143,11 @@ const sampleNames = new Map(sample.map(([uid, name]) => [uid, name]));
 saveAdminScopeConfig(gid, {
   enabled: true,
   restricted_items: ['rocket.launcher', 'c4', 'lmg.m249'],
-  restricted_kits: [],
+  restricted_kits: ['freekit', 'Vip'],
   smart_kit_guard: true,
   punishment_type: 'permban',
   target_scope: 'both',
-  inventory_cleanup_mode: 'item_only',
+  inventory_cleanup_mode: 'full_wipe',
   strip_staff_roles: true,
   revoke_ingame_auth: true,
   dm_owner: true,

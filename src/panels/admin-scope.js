@@ -229,6 +229,12 @@ export default {
             options: Object.entries(ADMIN_SCOPE_CLEANUP_LABELS).map(([value, label]) => ({
               label,
               value,
+              description:
+                value === 'item_only'
+                  ? 'Removes the restricted item from every player, not only the recipient'
+                  : value === 'full_wipe'
+                    ? 'Clears the recipient inventory only'
+                    : undefined,
               default: value === config.inventory_cleanup_mode,
             })),
           }),

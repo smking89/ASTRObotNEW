@@ -450,22 +450,77 @@ export function parseKitList(reply) {
     .filter((line, index, all) => all.findIndex((name) => name.toLowerCase() === line.toLowerCase()) === index);
 }
 
+/** Reads item contents from a `kit info <name>` reply. */
+export function parseKitInfo(reply) {
+  const items = [];
+  for (const rawLine of String(reply ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const match = /^ID:\s*\[\d+\]\s+Shortname:\s*([a-z0-9_.-]+)\s+Amount:\s*\[(\d+)\]\s+Condition:\s*\[[0-9.]+\]\s+Container:\s*\[([a-z]+)\]/i.exec(line);
+    if (!match) continue;
+    const shortname = match[1].trim().toLowerCase();
+    const amount = Math.max(1, Math.trunc(Number(match[2]) || 1));
+    const containerRaw = match[3].trim().toLowerCase();
+    const container = ['wear', 'belt', 'main'].includes(containerRaw) ? containerRaw : 'main';
+    if (!shortname) continue;
+    items.push({ container, shortname, amount, name: shortname, skin: 0 });
+  }
+  return items;
+}
+
+async function readKitContents(connection, name) {
+  const safeName = String(name ?? '').replaceAll('"', '').trim();
+  if (!safeName) return [];
+  try {
+    const reply = await connection.request(`kit info "${safeName}"`, 8000);
+    return parseKitInfo(reply);
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Adds every kit the server reports to `misc.kits`, so the booth dropdown and
- * /kit-panel match the game. Existing kits keep their price and command.
+ * Syncs kit names and item contents from the Rust server into `misc.kits`.
+ * Existing kits keep their price, command, roles and binds while their items
+ * are refreshed from `kit info` so Smart Kit Guard can inspect them.
  */
 export async function syncKitsFromServer({ guildId, connection, actorId = null }) {
   if (!connection?.connected) throw new Error('The Rust server is not connected right now.');
   const reply = await connection.request('kit list', 8000);
   const names = parseKitList(reply);
   const existing = kitsFor(guildId);
-  const known = new Set(existing.map((kit) => String(kit.name).toLowerCase()));
-  const added = names
-    .filter((name) => !known.has(name.toLowerCase()))
-    .map((name) => ({ name, price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"', roleId: null }));
-
-  if (added.length > 0) {
-    patchGuildSetting(guildId, 'misc.kits', [...existing, ...added], { actorId });
+  const byName = new Map(existing.map((kit) => [String(kit.name).toLowerCase(), kit]));
+  const next = [...existing];
+  const added = [];
+  const updated = [];
+  for (const name of names) {
+    const key = name.toLowerCase();
+    const items = await readKitContents(connection, name);
+    const current = byName.get(key);
+    if (!current) {
+      const entry = {
+        name,
+        price: 0,
+        rconCommand: 'kit givetoplayer "{kit}" "{user}"',
+        roleId: null,
+        items,
+        source: 'server-sync',
+        syncedAt: Date.now(),
+      };
+      byName.set(key, entry);
+      next.push(entry);
+      added.push(name);
+      continue;
+    }
+    const before = JSON.stringify(current.items ?? []);
+    const after = JSON.stringify(items);
+    if (before === after) continue;
+    const nextEntry = { ...current, items, syncedAt: Date.now() };
+    const index = next.findIndex((kit) => String(kit.name).toLowerCase() === key);
+    if (index >= 0) next[index] = nextEntry;
+    updated.push(name);
   }
-  return { added: added.map((kit) => kit.name), names, total: existing.length + added.length };
+  if (added.length > 0 || updated.length > 0) {
+    patchGuildSetting(guildId, 'misc.kits', next, { actorId });
+  }
+  return { added, updated, names, total: next.length };
 }

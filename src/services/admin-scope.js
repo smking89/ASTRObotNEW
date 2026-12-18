@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import { Routes } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { getBrandName } from '../config/branding.js';
+import {
+  ADMIN_SCOPE_CLEANUP_LABELS,
+  ADMIN_SCOPE_PUNISHMENT_LABELS,
+  ADMIN_SCOPE_TARGET_LABELS,
+} from '../config/admin-scope-schema.js';
 import { ValidationError, PermissionError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
@@ -33,23 +38,7 @@ export const ADMIN_SCOPE_ITEM_CATEGORIES = Object.freeze([
   'All',
 ]);
 
-export const ADMIN_SCOPE_PUNISHMENT_LABELS = Object.freeze({
-  block: 'Log & Block Only',
-  kick: 'Kick',
-  tempban: 'Temp-Ban',
-  permban: 'Permanent Ban',
-});
-
-export const ADMIN_SCOPE_TARGET_LABELS = Object.freeze({
-  staff_only: 'Staff Violator Only',
-  both: 'Both (Staff Violator + Recipient)',
-});
-
-export const ADMIN_SCOPE_CLEANUP_LABELS = Object.freeze({
-  off: 'Off',
-  item_only: 'Strip Banned Item Only',
-  full_wipe: 'Full Recipient Inventory Wipe',
-});
+export { ADMIN_SCOPE_CLEANUP_LABELS, ADMIN_SCOPE_PUNISHMENT_LABELS, ADMIN_SCOPE_TARGET_LABELS };
 
 export const ADMIN_SCOPE_KICK_MESSAGE = 'Admin Scope: Unauthorized item/kit spawn';
 
@@ -588,20 +577,6 @@ export async function updateAdminScopeSettings(
   return { config: after, before, nativeSync };
 }
 
-/** Re-syncs all blacklisted items when the owner turns native item bans on. */
-export async function syncAllAdminScopeNativeBans(guildId, { serverId = null, connection = null } = {}) {
-  const resolvedServerId = serverId ?? connection?.serverId ?? resolveAdminScopeServerId(guildId, null);
-  const config = getAdminScopeConfig(guildId, resolvedServerId);
-  if (!config.native_item_ban || config.restricted_items.length === 0) return { commands: [], results: [] };
-  const commands = [
-    ...config.restricted_items.map((shortname) => `banitem "${shortname}" "NoItemSpawn"`),
-    'server.writecfg',
-  ];
-  const results = [];
-  for (const command of commands) results.push({ command, ...(await sendRcon(connection, command)) });
-  return { commands, results };
-}
-
 async function stripStaffRoles({ guildId, violator, guild, client }) {
   if (!violator?.discordId) return { attempted: false, status: 'No Discord member linked to the violator.' };
   const guildObj = guild ?? (await resolveGuild(client, guildId));
@@ -777,7 +752,11 @@ async function executeAdminScopeEnforcement({
     }
   } else {
     const shortnames = normalizeAdminScopeItems(cleanup.stripShortnames);
-    if (shortnames.length === 0) {
+    if (!recipientPunishable) {
+      cleanup.status = 'Strip skipped — staff actor was missing from the console line';
+    } else if (!recipientTag) {
+      cleanup.status = 'Strip skipped — recipient has no linked gamertag/PSN ID';
+    } else if (shortnames.length === 0) {
       cleanup.status = 'Strip skipped — no restricted item shortname known';
     } else {
       for (const shortname of shortnames) {
@@ -788,7 +767,8 @@ async function executeAdminScopeEnforcement({
         });
         cleanup.commands.push(`inventory.clearitemfromplayers "${shortname}"`);
       }
-      cleanup.status = `Strip requested for ${shortnames.join(', ')}`;
+      cleanup.serverWide = true;
+      cleanup.status = `Server-wide strip requested for ${shortnames.join(', ')} (removes from all players)`;
     }
   }
   if (postSpawn && config.corpse_cleanup) {
@@ -1502,6 +1482,261 @@ export async function interceptAstroBotAdminScope({
     now,
   });
   return { blocked: true, ...result };
+}
+
+/** Tokenizer for one RCON command, keeping quoted arguments together. */
+function rconCommandTokens(command) {
+  const text = String(command ?? '').trim().replace(/^\/+/, '');
+  const tokens = [];
+  let current = '';
+  let quote = null;
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = null;
+      else current += char;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+/** Parses an RCON item or kit delivery command so the guard can inspect it. */
+export function parseRconDeliveryCommand(command) {
+  const tokens = rconCommandTokens(command);
+  if (tokens.length === 0) return null;
+  const name = tokens[0].toLowerCase().replace(/^(?:global|server)\./, '');
+  if (name === 'kit') {
+    const action = String(tokens[1] ?? '').toLowerCase();
+    if (!['givetoplayer', 'give', 'giveto', 'giveplayer'].includes(action)) return null;
+    return {
+      kind: 'kit',
+      command: String(command).trim(),
+      candidates: tokens.slice(2),
+      recipientGamertag: tokens[3] ?? null,
+      quantity: 1,
+    };
+  }
+  if (!name.startsWith('inventory.give') && !name.startsWith('spawnitem')) return null;
+  const args = tokens.slice(1);
+  const quantityToken = [...args].reverse().find((token) => /^\d+$/.test(token));
+  return {
+    kind: 'item',
+    command: String(command).trim(),
+    candidates: args,
+    recipientGamertag:
+      name.startsWith('inventory.give') && name !== 'inventory.give' && !name.startsWith('inventory.giveitem')
+        ? tokens[1] ?? null
+        : name === 'inventory.giveitem' || name === 'spawnitemtoplayer'
+          ? tokens[1] ?? null
+          : null,
+    quantity: Math.max(1, Math.trunc(Number(quantityToken) || 1)),
+  };
+}
+
+/** Finds the first restricted item or kit delivery command in a batch. */
+function findRestrictedRconDelivery(config, { guildId = null, commands = [], settings = null } = {}) {
+  const restrictedItems = new Map(
+    normalizeAdminScopeItems(config.restricted_items).map((shortname) => [shortname.toLowerCase(), shortname]),
+  );
+  const restrictedKits = new Map(
+    (config.restricted_kits ?? [])
+      .map((name) => String(name ?? '').trim())
+      .filter(Boolean)
+      .map((name) => [name.toLowerCase(), name]),
+  );
+  const resolvedSettings = settings ?? (guildId ? getGuildSettings(guildId) : null);
+  for (const command of commands) {
+    const parsed = parseRconDeliveryCommand(command);
+    if (!parsed) continue;
+    if (parsed.kind === 'kit') {
+      for (const token of parsed.candidates) {
+        const key = String(token ?? '').trim().toLowerCase();
+        if (!key) continue;
+        let kitName = restrictedKits.get(key) ?? null;
+        if (!kitName) {
+          const kitCheck = evaluateKitRestriction(config, {
+            kitName: String(token).trim(),
+            settings: resolvedSettings,
+            guildId,
+          });
+          if (kitCheck.restricted) kitName = kitCheck.kitName;
+        }
+        if (!kitName) continue;
+        const violation = evaluateAdminScopeViolation(config, {
+          kind: 'kit',
+          kitName,
+          settings: resolvedSettings,
+          guildId,
+        });
+        if (!violation.restricted) continue;
+        return {
+          kind: 'kit',
+          kitName: violation.kitName ?? kitName,
+          quantity: 1,
+          recipientGamertag: parsed.recipientGamertag,
+          violation,
+        };
+      }
+      continue;
+    }
+    const match = parsed.candidates.find((token) => restrictedItems.has(String(token).toLowerCase()));
+    if (!match) continue;
+    const shortname = restrictedItems.get(String(match).toLowerCase());
+    const violation = evaluateAdminScopeViolation(config, {
+      kind: 'item',
+      shortname,
+      quantity: parsed.quantity,
+    });
+    return {
+      kind: 'item',
+      shortname,
+      quantity: parsed.quantity,
+      recipientGamertag: parsed.recipientGamertag,
+      violation,
+    };
+  }
+  return null;
+}
+
+/**
+ * Blocks restricted item or kit deliveries sent through `/rcon` by non-owner
+ * staff, using the same Admin Scope enforcement and audit path as commands.
+ * Event delivery can set `blockUnknownActor` so scheduled or unowned RCON
+ * paths are blocked and logged without enforcing on an unknown actor.
+ */
+export async function interceptRconAdminScope({
+  guildId,
+  connection = null,
+  commands = [],
+  actorId = null,
+  actorMember = null,
+  actorGamertag = null,
+  actorGrants = null,
+  actorIsOwner = null,
+  actorIsStaff = null,
+  guild = null,
+  client = null,
+  source = 'AstroBot RCON',
+  blockUnknownActor = false,
+  now = Date.now(),
+} = {}) {
+  if (!guildId || !Array.isArray(commands) || commands.length === 0) {
+    return { blocked: false, skipped: true };
+  }
+  let actor = null;
+  if (actorId) {
+    actor = await resolveAdminScopeActor({
+      guildId,
+      userId: actorId,
+      member: actorMember,
+      guild,
+      client,
+      actorGrants,
+      actorIsOwner,
+      actorIsStaff,
+    });
+    if (actor.isOwner) return { blocked: false, ownerBypass: true };
+    if (!actor.isStaff) return { blocked: false, notStaff: true };
+  } else if (!blockUnknownActor) {
+    return { blocked: false, skipped: true };
+  }
+
+  const resolvedConnection = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
+  const config = getAdminScopeConfig(guildId, resolvedConnection?.serverId ?? null);
+  if (!config.enabled) return { blocked: false, disabled: true };
+
+  const delivery = findRestrictedRconDelivery(config, { guildId, commands });
+  if (!delivery) return { blocked: false };
+
+  if (!actorId) {
+    const activeClient = client ?? runtime.client ?? null;
+    const guildObj = guild ?? (await resolveGuild(activeClient, guildId));
+    const ownerId = await resolveAdminScopeOwnerId({ guild: guildObj, client: activeClient, guildId });
+    const violator = await resolveAdminScopeIdentity({ guildId, client: activeClient });
+    violator.unknownActor = true;
+    const recipient = await resolveAdminScopeIdentity({
+      guildId,
+      gamertag: delivery.recipientGamertag,
+      client: activeClient,
+    });
+    const result = await recordAdminScopeViolation({
+      config,
+      guildId,
+      serverId: resolvedConnection?.serverId ?? null,
+      connection: resolvedConnection,
+      client: activeClient,
+      guild: guildObj,
+      ownerId,
+      violation: delivery.violation,
+      source,
+      postSpawn: false,
+      phase: 'Logged Only — Staff Actor Unknown',
+      logOnly: true,
+      recipientPunishable: false,
+      violator,
+      recipient,
+      now,
+    });
+    return {
+      blocked: true,
+      unknownActor: true,
+      violation: delivery.violation,
+      recipientGamertag: delivery.recipientGamertag,
+      ...result,
+    };
+  }
+
+  if (delivery.kind === 'kit') {
+    return interceptAstroBotAdminScope({
+      guildId,
+      actorId,
+      actorMember,
+      actorGamertag,
+      actorGrants,
+      actorIsOwner,
+      actorIsStaff,
+      guild,
+      client,
+      connection: resolvedConnection,
+      kind: 'kit',
+      kitName: delivery.kitName,
+      quantity: 1,
+      recipientGamertag: delivery.recipientGamertag,
+      source,
+      now,
+    });
+  }
+  return interceptAstroBotAdminScope({
+    guildId,
+    actorId,
+    actorMember,
+    actorGamertag,
+    actorGrants,
+    actorIsOwner,
+    actorIsStaff,
+    guild,
+    client,
+    connection: resolvedConnection,
+    kind: 'item',
+    shortname: delivery.shortname,
+    quantity: delivery.quantity,
+    recipientGamertag: delivery.recipientGamertag,
+    source,
+    now,
+  });
 }
 
 /* ------------------------------------------------------------------ */

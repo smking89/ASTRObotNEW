@@ -1,29 +1,67 @@
-import { ensureGuild, patchGuildSetting } from '../src/db/repositories/guilds.js';
+import { ensureGuild, getGuildSettings, patchGuildSetting } from '../src/db/repositories/guilds.js';
 import { upsertLink } from '../src/db/repositories/links.js';
-import { createAdminScopeTempban, getAdminScopeLog, listAdminScopeTempbans } from '../src/db/repositories/admin-scope.js';
+import {
+  createAdminScopeTempban,
+  getAdminScopeConfig,
+  getAdminScopeLog,
+  listAdminScopeTempbans,
+  saveAdminScopeConfig,
+} from '../src/db/repositories/admin-scope.js';
 import {
   adminScopeBanMessagePreview,
   buildAdminScopeBanMessage,
   buildNativeBanSyncCommands,
   clearAdminScopeOwnerCache,
   handleAdminScopeConsoleEvent,
+  interceptRconAdminScope,
   isAdminScopeOwner,
   parseGlobalPlayersReply,
   parseGlobalUsersReply,
+  parseRconDeliveryCommand,
   processDueAdminScopeTempbans,
+  recordAdminScopeViolation,
   updateAdminScopeSettings,
 } from '../src/services/admin-scope.js';
 import { parseLine } from '../src/services/rcon/parser.js';
+import { parseKitInfo, syncKitsFromServer } from '../src/services/kit-service.js';
+import { createPendingBatch } from '../src/services/rcon-batch.js';
+import {
+  activeCustomEvent,
+  finishCustomEvent,
+  joinCustomEvent,
+  saveCustomEventConfig,
+  startCustomEvent,
+} from '../src/services/custom-event-service.js';
+import { runtime } from '../src/core/runtime.js';
 import adminScopePanel from '../src/panels/admin-scope.js';
 import adminScopePanelCommand from '../src/commands/admin-scope/panel.js';
 import adminScopeComponent from '../src/components/admin-scope.js';
 import adminScopeOpenAdmin from '../src/components/panel-open-admin.js';
+import rconCommand from '../src/commands/rcon.js';
+import rconComponent from '../src/components/rcon.js';
 
 /**
  * Focused Admin Scope smoke coverage. Called from scripts/smoke.js.
  */
 export async function runAdminScopeSmoke({ ok, okAsync }) {
   const OWNER = '930000000000000900';
+
+  ok(
+    'kit info parser reads synced kit contents',
+    (() => {
+      const items = parseKitInfo(
+        '[KITMANAGER] Kit Info\nKit Name: [Vip]\nID: [0] Shortname: explosive.timed Amount: [5] Condition: [0] Container: [Main]\nID: [1] Shortname: rocket.launcher Amount: [1] Condition: [1] Container: [Belt]\n',
+      );
+      return (
+        items.length === 2 &&
+        items[0].shortname === 'explosive.timed' &&
+        items[0].amount === 5 &&
+        items[0].container === 'main' &&
+        items[1].shortname === 'rocket.launcher' &&
+        items[1].container === 'belt'
+      );
+    })(),
+  );
 
   ok(
     'in-game Giving line keeps a missing staff actor unknown',
@@ -563,6 +601,544 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     }
     if (result.enforcement.commands.length > 0 || enforcementCommands.length > 0) {
       throw new Error(`owner-online unknown actor sent enforcement commands: ${enforcementCommands.join('; ')}`);
+    }
+  });
+
+  ok(
+    'RCON delivery parser finds restricted item and kit commands',
+    (() => {
+      const item = parseRconDeliveryCommand('inventory.giveto "Bob" "rocket.launcher" 2');
+      const kit = parseRconDeliveryCommand('kit givetoplayer "Vip" "Bob"');
+      const spawn = parseRconDeliveryCommand('/spawnitem "explosive.timed" 3');
+      return (
+        item?.kind === 'item' &&
+        item.quantity === 2 &&
+        item.recipientGamertag === 'Bob' &&
+        item.candidates.includes('rocket.launcher') &&
+        kit?.kind === 'kit' &&
+        kit.candidates.includes('Vip') &&
+        kit.recipientGamertag === 'Bob' &&
+        spawn?.kind === 'item' &&
+        spawn.quantity === 3 &&
+        parseRconDeliveryCommand('say hello') === null
+      );
+    })(),
+  );
+
+  await okAsync('RCON commands cannot bypass Admin Scope restricted item or kit blocks', async () => {
+    const guildId = '930000000000000171';
+    const staffRoleId = '930000000000000172';
+    const staffId = '930000000000000173';
+    const recipientId = '930000000000000174';
+    ensureGuild({ id: guildId, name: 'Admin Scope RCON Guild' });
+    patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
+    upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'RconStaffGT' });
+    upsertLink({ guildId, userId: recipientId, platform: 'xbox', gamertag: 'RconRecipientGT' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        restricted_kits: ['Vip'],
+        punishment_type: 'permban',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'off',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { connection: null },
+    );
+    const staffMember = {
+      id: staffId,
+      user: { id: staffId, username: 'rconstaff' },
+      displayName: 'RCON Staff',
+      roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
+      permissions: { has: () => false },
+    };
+    const guild = {
+      id: guildId,
+      name: 'Admin Scope RCON Guild',
+      ownerId: OWNER,
+      channels: { cache: new Map() },
+      members: {
+        cache: new Map(),
+        fetch: async (id) => (String(id) === staffId ? staffMember : null),
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      rest: { get: async () => ({ id: guildId, owner_id: OWNER }) },
+      users: { cache: new Map(), fetch: async () => null },
+    };
+    const consoleCommands = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        consoleCommands.push(command);
+        return 'Command executed';
+      },
+    };
+    const actor = {
+      actorId: staffId,
+      actorMember: staffMember,
+      guild,
+      client,
+    };
+
+    const itemScope = await interceptRconAdminScope({
+      guildId,
+      connection,
+      commands: ['say ready', 'inventory.giveto "RconRecipientGT" "rocket.launcher" 2'],
+      ...actor,
+    });
+    if (
+      !itemScope.blocked ||
+      itemScope.violation?.itemShortname !== 'rocket.launcher' ||
+      itemScope.violation?.quantity !== 2 ||
+      !consoleCommands.some((command) => command.startsWith('banid "RconStaffGT"')) ||
+      consoleCommands.some((command) => command.startsWith('inventory.giveto'))
+    ) {
+      throw new Error(`RCON item bypass was not blocked: ${JSON.stringify({ itemScope, consoleCommands })}`);
+    }
+
+    consoleCommands.length = 0;
+    const kitScope = await interceptRconAdminScope({
+      guildId,
+      connection,
+      commands: ['kit givetoplayer "Vip" "RconRecipientGT"'],
+      ...actor,
+    });
+    if (
+      !kitScope.blocked ||
+      String(kitScope.violation?.kitName ?? '').toLowerCase() !== 'vip' ||
+      consoleCommands.some((command) => command.includes('kit givetoplayer'))
+    ) {
+      throw new Error(`RCON kit bypass was not blocked: ${JSON.stringify({ kitScope, consoleCommands })}`);
+    }
+
+    consoleCommands.length = 0;
+    const ownerScope = await interceptRconAdminScope({
+      guildId,
+      connection,
+      commands: ['inventory.giveto "RconRecipientGT" "rocket.launcher" 2'],
+      actorId: OWNER,
+      actorMember: null,
+      guild,
+      client,
+    });
+    if (ownerScope.blocked || !ownerScope.ownerBypass || consoleCommands.length > 0) {
+      throw new Error(`owner RCON bypass failed: ${JSON.stringify({ ownerScope, consoleCommands })}`);
+    }
+
+    const previousRcon = runtime.rconManager;
+    runtime.rconManager = { connectionFor: () => connection };
+    try {
+      consoleCommands.length = 0;
+      let commandError = null;
+      await rconCommand
+        .execute({
+          guildId,
+          userId: staffId,
+          guild,
+          member: staffMember,
+          client,
+          grants: new Set(['player', 'staff', 'admin']),
+          async defer() {},
+          option: () => 'say hello\ninventory.giveto "RconRecipientGT" "rocket.launcher" 1',
+          async reply() {},
+        })
+        .catch((error) => {
+          commandError = error;
+        });
+      if (!String(commandError?.message ?? '').includes('Admin Scope blocked') || consoleCommands.some((command) => command.startsWith('inventory.giveto'))) {
+        throw new Error(`/rcon bypass was not blocked: ${JSON.stringify({ message: commandError?.message, consoleCommands })}`);
+      }
+
+      const token = createPendingBatch({
+        guildId,
+        userId: staffId,
+        commands: ['inventory.giveto "RconRecipientGT" "rocket.launcher" 1'],
+      });
+      consoleCommands.length = 0;
+      let updated = null;
+      let deferredUpdate = false;
+      await rconComponent.execute({
+        guildId,
+        userId: staffId,
+        guild,
+        member: staffMember,
+        client,
+        grants: new Set(['player', 'staff', 'admin']),
+        args: ['confirm', token],
+        async update(payload) {
+          updated = payload;
+        },
+        async deferUpdate() {
+          deferredUpdate = true;
+        },
+        async edit() {},
+      });
+      const updatedEmbed = updated?.embeds?.[0]?.toJSON?.() ?? updated?.embeds?.[0]?.data;
+      if (
+        updatedEmbed?.title !== 'Admin Scope blocked batch' ||
+        deferredUpdate ||
+        consoleCommands.some((command) => command.startsWith('inventory.giveto'))
+      ) {
+        throw new Error(`/rcon confirm bypass was not blocked: ${JSON.stringify({ title: updatedEmbed?.title, deferredUpdate, consoleCommands })}`);
+      }
+    } finally {
+      runtime.rconManager = previousRcon;
+    }
+  });
+
+  await okAsync('Event RCON paths block restricted item deliveries for staff and scheduled starts', async () => {
+    const guildId = '930000000000000175';
+    const staffRoleId = '930000000000000176';
+    const staffId = '930000000000000177';
+    ensureGuild({ id: guildId, name: 'Admin Scope Event Guild' });
+    patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
+    upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'EventStaffGT' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        restricted_kits: ['Vip'],
+        punishment_type: 'permban',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'off',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { connection: null },
+    );
+    saveCustomEventConfig(guildId, 'gun_game', {
+      enabled: true,
+      center: { x: 1, y: 1, z: 1 },
+      options: {
+        requiresLobby: false,
+        gunLadder: [
+          { weapon: 'rock', ammo: null, ammoQuantity: 0, label: 'Rock' },
+          { weapon: 'rocket.launcher', ammo: null, ammoQuantity: 0, label: 'RPG' },
+        ],
+        clearCommand: 'inventory.clear "{user}"',
+        giveCommand: 'inventory.giveto "{user}" "{shortname}" {quantity}',
+      },
+    });
+    const staffMember = {
+      id: staffId,
+      user: { id: staffId, username: 'eventstaff' },
+      displayName: 'Event Staff',
+      roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
+      permissions: { has: () => false },
+    };
+    const guild = {
+      id: guildId,
+      name: 'Admin Scope Event Guild',
+      ownerId: OWNER,
+      channels: { cache: new Map() },
+      members: {
+        cache: new Map(),
+        fetch: async (id) => (String(id) === staffId ? staffMember : null),
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      rest: { get: async () => ({ id: guildId, owner_id: OWNER }) },
+      users: { cache: new Map(), fetch: async () => null },
+    };
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+
+    let staffError = null;
+    await startCustomEvent({
+      guildId,
+      type: 'gun_game',
+      actorId: staffId,
+      client,
+      connection,
+      now: Date.now(),
+    }).catch((error) => {
+      staffError = error;
+    });
+    if (
+      !String(staffError?.message ?? '').includes('Admin Scope blocked') ||
+      sent.some((command) => command.startsWith('inventory.giveto')) ||
+      !sent.some((command) => command.startsWith('banid "EventStaffGT"')) ||
+      activeCustomEvent(guildId, 'gun_game')
+    ) {
+      throw new Error(`event staff item bypass was not blocked: ${JSON.stringify({ message: staffError?.message, sent })}`);
+    }
+
+    sent.length = 0;
+    joinCustomEvent({ guildId, type: 'gun_game', userId: staffId, now: Date.now() + 500 });
+    const ownerResult = await startCustomEvent({
+      guildId,
+      type: 'gun_game',
+      actorId: OWNER,
+      client,
+      connection,
+      now: Date.now() + 1000,
+    });
+    if (
+      !ownerResult?.event?.id ||
+      !sent.some((command) => command.includes('inventory.giveto "EventStaffGT" "rock" 1')) ||
+      sent.some((command) => command.startsWith('banid'))
+    ) {
+      throw new Error(`event owner bypass failed: ${JSON.stringify({ ownerResult, sent })}`);
+    }
+    await finishCustomEvent({ guildId, actorId: OWNER, now: Date.now() + 2000, client, connection });
+
+    sent.length = 0;
+    let scheduledError = null;
+    await startCustomEvent({
+      guildId,
+      type: 'gun_game',
+      actorId: null,
+      source: 'schedule',
+      client,
+      connection,
+      now: Date.now() + 3000,
+    }).catch((error) => {
+      scheduledError = error;
+    });
+    if (
+      !String(scheduledError?.message ?? '').includes('Admin Scope blocked') ||
+      sent.some((command) => command.startsWith('inventory.giveto')) ||
+      sent.some((command) => command.startsWith('banid')) ||
+      activeCustomEvent(guildId, 'gun_game')
+    ) {
+      throw new Error(`scheduled event bypass was not blocked: ${JSON.stringify({ message: scheduledError?.message, sent })}`);
+    }
+  });
+
+  await okAsync('Most Wanted event RCON kit delivery is blocked for non-owner staff', async () => {
+    const guildId = '930000000000000186';
+    const staffRoleId = '930000000000000187';
+    const staffId = '930000000000000188';
+    const targetId = '930000000000000189';
+    ensureGuild({ id: guildId, name: 'Admin Scope Most Wanted Guild' });
+    patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
+    upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'WantedStaffGT' });
+    upsertLink({ guildId, userId: targetId, platform: 'xbox', gamertag: 'WantedTargetGT' });
+    await updateAdminScopeSettings(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: [],
+        restricted_kits: ['Vip'],
+        punishment_type: 'permban',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'off',
+        strip_staff_roles: false,
+        revoke_ingame_auth: false,
+        corpse_cleanup: false,
+        dm_owner: false,
+        log_channel_id: null,
+        native_item_ban: false,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { connection: null },
+    );
+    saveCustomEventConfig(guildId, 'most_wanted', {
+      enabled: true,
+      center: { x: 1, y: 1, z: 1 },
+      options: { requiresLobby: false, kitName: 'Vip' },
+    });
+    const staffMember = {
+      id: staffId,
+      user: { id: staffId, username: 'wantedstaff' },
+      displayName: 'Wanted Staff',
+      roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
+      permissions: { has: () => false },
+    };
+    const guild = {
+      id: guildId,
+      name: 'Admin Scope Most Wanted Guild',
+      ownerId: OWNER,
+      channels: { cache: new Map() },
+      members: {
+        cache: new Map(),
+        fetch: async (id) => (String(id) === staffId ? staffMember : null),
+      },
+    };
+    const client = {
+      guilds: { cache: new Map([[guildId, guild]]), fetch: async () => guild },
+      rest: { get: async () => ({ id: guildId, owner_id: OWNER }) },
+      users: { cache: new Map(), fetch: async () => null },
+    };
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+    let error = null;
+    await startCustomEvent({
+      guildId,
+      type: 'most_wanted',
+      actorId: staffId,
+      client,
+      connection,
+      rconManager: { onlinePlayers: () => ['WantedTargetGT'], connectionFor: () => connection },
+      now: Date.now(),
+    }).catch((caught) => {
+      error = caught;
+    });
+    if (
+      !String(error?.message ?? '').includes('Admin Scope blocked') ||
+      sent.some((command) => command.includes('kit givetoplayer')) ||
+      !sent.some((command) => command.startsWith('banid "WantedStaffGT"')) ||
+      activeCustomEvent(guildId, 'most_wanted')
+    ) {
+      throw new Error(`Most Wanted kit bypass was not blocked: ${JSON.stringify({ message: error?.message, sent })}`);
+    }
+  });
+
+  await okAsync('Admin Scope config schema normalizes defaults and patches', async () => {
+    const guildId = '930000000000000181';
+    ensureGuild({ id: guildId, name: 'Admin Scope Schema Guild' });
+    const defaults = getAdminScopeConfig(guildId, 'default');
+    const saved = saveAdminScopeConfig(
+      guildId,
+      { restricted_kits: [' Vip ', 'Vip'], punishment_type: 'invalid', inventory_cleanup_mode: 'item_only' },
+      { serverId: 'default' },
+    );
+    if (
+      defaults.inventory_cleanup_mode !== 'off' ||
+      saved.punishment_type !== 'block' ||
+      saved.restricted_kits.length !== 1 ||
+      saved.restricted_kits[0] !== 'Vip' ||
+      saved.inventory_cleanup_mode !== 'item_only'
+    ) {
+      throw new Error(`schema normalization failed: ${JSON.stringify({ defaults, saved })}`);
+    }
+  });
+
+  await okAsync('item only cleanup is marked server-wide and skipped without a recipient', async () => {
+    const guildId = '930000000000000182';
+    ensureGuild({ id: guildId, name: 'Admin Scope Cleanup Guild' });
+    const config = saveAdminScopeConfig(
+      guildId,
+      {
+        enabled: true,
+        restricted_items: ['rocket.launcher'],
+        punishment_type: 'block',
+        target_scope: 'staff_only',
+        inventory_cleanup_mode: 'item_only',
+        dm_owner: false,
+        log_channel_id: null,
+        discord_ban_message: false,
+        ingame_ban_message: false,
+      },
+      { serverId: 'default' },
+    );
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      async request(command) {
+        sent.push(command);
+        return 'Command executed';
+      },
+    };
+    const base = {
+      config,
+      guildId,
+      serverId: 'default',
+      connection,
+      postSpawn: true,
+      violation: {
+        violationType: 'item',
+        itemShortname: 'rocket.launcher',
+        items: [{ shortname: 'rocket.launcher', quantity: 2 }],
+        cleanupShortnames: ['rocket.launcher'],
+        quantity: 2,
+      },
+      violator: { gamertag: 'CleanupStaffGT' },
+    };
+    const result = await recordAdminScopeViolation({ ...base, recipient: { gamertag: 'CleanupRecipientGT' } });
+    if (
+      result.enforcement.inventoryCleanup.serverWide !== true ||
+      !result.enforcement.inventoryCleanup.status.includes('Server-wide') ||
+      !result.enforcement.inventoryCleanup.status.includes('all players') ||
+      !sent.includes('inventory.clearitemfromplayers "rocket.launcher"')
+    ) {
+      throw new Error(`server-wide item cleanup mismatch: ${JSON.stringify({ cleanup: result.enforcement.inventoryCleanup, sent })}`);
+    }
+    sent.length = 0;
+    const skipped = await recordAdminScopeViolation({ ...base, recipient: { gamertag: null } });
+    if (
+      !skipped.enforcement.inventoryCleanup.status.includes('skipped') ||
+      skipped.enforcement.inventoryCleanup.serverWide ||
+      sent.some((command) => command.startsWith('inventory.clearitemfromplayers'))
+    ) {
+      throw new Error(`unlinked recipient cleanup was not skipped: ${JSON.stringify({ cleanup: skipped.enforcement.inventoryCleanup, sent })}`);
+    }
+  });
+
+  await okAsync('kit sync stores server kit contents and keeps existing kit settings', async () => {
+    const guildId = '930000000000000183';
+    ensureGuild({ id: guildId, name: 'Admin Scope Kit Sync Guild' });
+    patchGuildSetting(guildId, 'misc.kits', [
+      { name: 'freekit', price: 250, rconCommand: 'kit givetoplayer "{kit}" "{user}"', roleId: null },
+    ]);
+    const connection = {
+      connected: true,
+      async request(command) {
+        if (command === 'kit list') return '[KITMANAGER] Kit list\nfreekit\nVip\n';
+        if (command === 'kit info "freekit"') {
+          return '[KITMANAGER] Kit Info\nKit Name: [freekit]\nID: [0] Shortname: rocket.launcher Amount: [1] Condition: [1] Container: [Belt]\n';
+        }
+        if (command === 'kit info "Vip"') {
+          return '[KITMANAGER] Kit Info\nKit Name: [Vip]\nID: [0] Shortname: explosive.timed Amount: [5] Condition: [0] Container: [Main]\n';
+        }
+        return '';
+      },
+    };
+    const synced = await syncKitsFromServer({ guildId, connection });
+    const kits = getGuildSettings(guildId).misc.kits;
+    const free = kits.find((kit) => kit.name === 'freekit');
+    const vip = kits.find((kit) => kit.name === 'Vip');
+    if (
+      !synced.added.includes('Vip') ||
+      !synced.updated.includes('freekit') ||
+      free?.price !== 250 ||
+      free?.items?.[0]?.shortname !== 'rocket.launcher' ||
+      free?.items?.[0]?.container !== 'belt' ||
+      vip?.items?.[0]?.shortname !== 'explosive.timed' ||
+      vip?.items?.[0]?.amount !== 5 ||
+      vip?.items?.[0]?.container !== 'main'
+    ) {
+      throw new Error(`kit sync failed: ${JSON.stringify({ synced, kits })}`);
     }
   });
 

@@ -555,15 +555,20 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
   `/admin-scope panel`. `/admin-scope toggle` enables or disables enforcement without clearing saved
   lists and settings. `/admin-scope test` sends a simulated alert to the log channel and Owner DM.
 - Blacklist exact Rust item shortnames, configured kits, and turn on Smart Kit Guard to block kits
-  that contain a restricted item. Non-owner staff item deliveries, spawns and kit claims/gifts are
-  blocked before RCON; in-game Admin Menu spawn lines are matched from the WebRCON stream.
+  that contain a restricted item. **Sync from game** in `/kit-panel` reads `kit list` and `kit info`
+  so kit contents are stored in the bot for Smart Kit Guard. Non-owner staff item deliveries, spawns
+  and kit claims/gifts are blocked before RCON; in-game Admin Menu spawn lines are matched from the
+  WebRCON stream. `/rcon` commands and confirm buttons, plus custom event item and kit RCON paths,
+  are guarded too. Scheduled events with no staff actor are blocked and logged without punishing.
 - In-game `[SERVER] Giving ...` lines without a staff actor check `global.players` and
   `global.users` for the only active non-owner staff member. If unknown or ambiguous, the
   violation is log-only: no player is punished. A missing-actor line never targets the recipient.
 - Punishments: Log & Block Only, Kick, Temp-Ban (with modal duration such as `1h`, `12h`, `24h`,
   `7d`, `30d`) and Permanent Ban. Target the staff violator only or both staff and recipient.
-- Inventory cleanup: off, strip banned items with `inventory.clearitemfromplayers`, or wipe with
-  `inventory.clearinventory`; optional corpse cleanup uses `inventory.removefromcorpses`.
+- Inventory cleanup is off by default. **Strip Banned Item (All Players)** runs
+  `inventory.clearitemfromplayers` for the restricted item across every player, not only the
+  recipient. **Full Recipient Inventory Wipe** runs `inventory.clearinventory` for the recipient.
+  Optional corpse cleanup uses `inventory.removefromcorpses`.
 - Optional public ban messages: **Discord Ban Message** posts in the Admin Scope log channel and
   **In-Game Ban Message** runs `global.say` when a non-owner staff member is temporarily or
   permanently banned. Both messages name the staff member, what was spawned and how much. The

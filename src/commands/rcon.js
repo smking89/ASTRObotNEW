@@ -4,6 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { createPendingBatch, destructiveCommands, runRconBatch, splitRconCommands } from '../services/rcon-batch.js';
+import { interceptRconAdminScope } from '../services/admin-scope.js';
 import { button, customId, row } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
@@ -37,6 +38,24 @@ export default {
     const commands = splitRconCommands(ctx.option('commands'));
     if (commands.length === 0) throw new ValidationError('Give at least one command.');
     if (commands.length > MAX_COMMANDS) throw new ValidationError(`That is ${commands.length} commands. The limit is ${MAX_COMMANDS}.`);
+
+    const scope = await interceptRconAdminScope({
+      guildId: ctx.guildId,
+      connection,
+      commands,
+      actorId: ctx.userId,
+      actorMember: ctx.member,
+      actorGrants: ctx.grants,
+      guild: ctx.guild,
+      client: ctx.client,
+    });
+    if (scope?.blocked) {
+      const kind = scope.violation?.violationType === 'kit' ? 'kit' : 'item';
+      const target = scope.violation?.kitName ?? scope.violation?.itemShortname ?? 'restricted';
+      throw new ValidationError(
+        `Admin Scope blocked this batch: unauthorized restricted ${kind} (${target}). Case ${scope.caseId}. No commands were sent.`,
+      );
+    }
 
     const dangerous = destructiveCommands(commands);
     if (dangerous.length > 0) {
