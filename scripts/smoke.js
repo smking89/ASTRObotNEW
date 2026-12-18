@@ -4565,6 +4565,52 @@ async function main() {
     return alice.length === 10 && alice.every((ticket) => ticket.owner_id === ALICE);
   });
 
+  await okAsync('admins without the bot owner role cannot open /support closed', async () => {
+    const guildId = `${GUILD}closed-admin`;
+    ensureGuild({ id: guildId, name: 'Closed Ticket Admin Guild' });
+    patchGuildSetting(guildId, 'tickets', {
+      ...(getGuildSettings(guildId).tickets ?? {}),
+      botOwnerRoleId: 'closed-owner-role',
+      supportRoleIds: [],
+    });
+    const adminCtx = makeCtx();
+    adminCtx.guildId = guildId;
+    adminCtx.userId = 'closed-admin-user';
+    adminCtx.args = ['closed'];
+    adminCtx.member = {
+      id: adminCtx.userId,
+      permissions: {
+        has: (bit) => bit === PermissionFlagsBits.Administrator || bit === PermissionFlagsBits.ManageGuild,
+      },
+      roles: { cache: new Map([['closed-admin-role', {}]]) },
+    };
+    let refused = null;
+    try {
+      await ticketPanel.execute(adminCtx);
+    } catch (error) {
+      refused = error;
+    }
+    if (!(refused instanceof ValidationError) || !/only bot owners can/i.test(refused.message)) {
+      throw new Error(`admin was not refused correctly: ${refused?.message ?? 'no error'}`);
+    }
+
+    const ownerCtx = makeCtx();
+    ownerCtx.guildId = guildId;
+    ownerCtx.userId = 'closed-owner-user';
+    ownerCtx.args = ['closed'];
+    ownerCtx.member = {
+      id: ownerCtx.userId,
+      permissions: { has: () => false },
+      roles: { cache: new Map([['closed-owner-role', {}]]) },
+    };
+    let replyPayload = null;
+    ownerCtx.reply = async (payload) => {
+      replyPayload = payload;
+    };
+    await ticketPanel.execute(ownerCtx);
+    if (!replyPayload) throw new Error('bot owner could not open the closed-ticket list');
+  });
+
   await okAsync('support setup assigns Bot Owner to the server owner and setup user', async () => {
     const role = { id: 'role-bot-owner' };
     const member = (id) => {

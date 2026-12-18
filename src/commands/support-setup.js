@@ -38,7 +38,7 @@ export default {
               ? [`**Left in place** · ${result.keptCategories.join(', ')} still holds a channel. Move it by hand, then run the setup again.`]
               : []),
             '',
-            'The setup tries to give the server owner and the setup user the **Bot Owner** role. Give it to any other verified bot owners. Give the **Staff** role to ticket staff. Only bot owners and admins can see a closed ticket; the bot-owner channel stays private to Bot Owners.',
+            'The setup tries to give the server owner and the setup user the **Bot Owner** role. Give it to any other verified bot owners. Give the **Staff** role to ticket staff. Only bot owners can see a closed ticket; the bot-owner channel stays private to Bot Owners.',
           ].join('\n'),
           footer: 'AstroBot · support setup',
         }),

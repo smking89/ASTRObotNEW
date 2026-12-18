@@ -69,7 +69,7 @@ export default {
 
     if (action === 'closed') {
       if (!canSeeClosedArchive(ctx, settings)) {
-        throw new ValidationError('Only bot owners and admins can view the closed-ticket archive.');
+        throw new ValidationError('Only bot owners can view the closed-ticket archive.');
       }
       const closed = listTickets(ctx.guildId, { status: 'closed', limit: 15 });
       return ctx.reply({

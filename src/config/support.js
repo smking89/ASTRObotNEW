@@ -24,8 +24,8 @@ export const SUPPORT = Object.freeze({
   /** Footer that marks a posted support card and states who can see a ticket. */
   panelMarker: 'can see your ticket.',
   privacyFooter: 'Only you and staff can see your ticket.',
-  closedNotice: 'Only bot owners and admins can see this ticket now.',
-  closedReply: 'Ticket closed. It stays under Support as a private channel. Only bot owners and admins can see it now.',
+  closedNotice: 'Only bot owners can see this ticket now.',
+  closedReply: 'Ticket closed. It stays under Support as a private channel. Only bot owners can see it now.',
 });
 
 /**

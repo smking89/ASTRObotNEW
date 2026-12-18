@@ -339,7 +339,7 @@ function ticketOverwrites(guild, ownerId, settings) {
 }
 
 /**
- * A closed ticket is an archive: bot owners and admins only.
+ * A closed ticket is an archive: bot owners only.
  *
  * The channel stays under Support, and the Support category gives the Staff
  * role ViewChannel. A deny for @everyone alone is not enough, because Discord
