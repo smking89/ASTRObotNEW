@@ -30,6 +30,14 @@ function hashPayloads(payloads) {
   return createHash('sha256').update(JSON.stringify(payloads)).digest('hex');
 }
 
+/**
+ * Removes every global slash command. Guild commands are used at runtime, and
+ * a global copy makes each server show duplicate slash commands.
+ */
+export function clearGlobalCommands({ client = null, rest = null, source = 'cleanup', ...options } = {}) {
+  return deployCommands({ client, rest, payloads: [], guildId: null, source, ...options });
+}
+
 export function commandPayloads(payloads, guildId) {
   // /dev is platform tooling. It belongs in a developer server only, never in
   // a normal server and never in the global list.

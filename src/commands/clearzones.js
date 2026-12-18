@@ -3,6 +3,7 @@ import { ValidationError } from '../core/errors.js';
 import { runtime } from '../core/runtime.js';
 import { clearServerZones, filterZoneNames, listServerZones, matchZoneName } from '../services/zones/zone-cleanup.js';
 import { clearNodeZones, resetNodeZoneTimers } from '../services/node-spawner-service.js';
+import { assignedZoneNames } from '../services/zone-hud-service.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 
@@ -111,27 +112,57 @@ export default {
       return;
     }
 
+    // A zone managed by a Custom Zone HUD assignment must not be deleted by accident.
+    const protectedSet = new Set(assignedZoneNames(ctx.guildId).map((entry) => entry.toLowerCase()));
+    const isProtected = (zoneName) => protectedSet.has(String(zoneName).toLowerCase());
+    const skippedProtected = [];
     let targets;
     if (name) {
       const match = matchZoneName(names, name);
       if (!match) throw new ValidationError(`No zone named \`${name}\` on this server. Use \`/clearzones list:True\` to see the names.`);
+      if (isProtected(match)) {
+        throw new ValidationError(`Zone \`${match}\` has a Custom Zone HUD assignment and is protected. Remove its assignment in \`/zonehud\` first.`);
+      }
       targets = [match];
     } else if (prefix) {
-      targets = filterZoneNames(names, prefix);
-      if (targets.length === 0) throw new ValidationError(`Found ${names.length} zone(s), none starts with \`${prefix}\`.`);
+      const matched = filterZoneNames(names, prefix);
+      if (matched.length === 0) throw new ValidationError(`Found ${names.length} zone(s), none starts with \`${prefix}\`.`);
+      targets = matched.filter((entry) => !isProtected(entry));
+      skippedProtected.push(...matched.filter(isProtected));
+      if (targets.length === 0) {
+        throw new ValidationError(`All ${matched.length} zone(s) starting with \`${prefix}\` have Custom Zone HUD assignments and are protected. Remove those assignments in \`/zonehud\` first.`);
+      }
     } else {
       const admin = Boolean(ctx.grants?.has?.('admin'));
       if (!admin) throw new ValidationError('Only an admin can delete every zone. Give a `name` or a `prefix` to delete fewer.');
+      targets = names.filter((entry) => !isProtected(entry));
+      skippedProtected.push(...names.filter(isProtected));
+      if (targets.length === 0) {
+        await ctx.reply({
+          embeds: [
+            buildEmbed({
+              title: 'No zones deleted',
+              description: 'Every zone on this server has a Custom Zone HUD assignment and is protected. Remove those assignments in `/zonehud` first.',
+              color: COLORS.neutral,
+            }),
+          ],
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       if (ctx.option('confirm') !== true) {
         await ctx.reply({
           embeds: [
             buildEmbed({
-              title: `This would delete ${names.length} zone(s)`,
+              title: `This would delete ${targets.length} zone(s)`,
               description: [
-                listText(names),
+                listText(targets),
+                skippedProtected.length > 0 ? `Protected HUD-assigned zones kept: ${listText(skippedProtected)}` : null,
                 '',
                 'Monument and safe zones are in this list too. Run it with `confirm:True`, or give a `name` or a `prefix` to delete fewer.',
-              ].join('\n'),
+              ]
+                .filter((line) => line !== null)
+                .join('\n'),
               color: COLORS.warning,
             }),
           ],
@@ -139,7 +170,6 @@ export default {
         });
         return;
       }
-      targets = names;
     }
 
     const { removed, failures } = await clearServerZones({ guildId: ctx.guildId, connection, names: targets });
@@ -150,6 +180,7 @@ export default {
           title: `Deleted ${removed.length} of ${targets.length} zone(s)`,
           description: [
             removed.length > 0 ? `Removed: ${listText(removed)}` : 'Nothing was removed.',
+            skippedProtected.length > 0 ? `Protected HUD-assigned zones kept: ${listText(skippedProtected)}` : null,
             failures.length > 0 ? `${failures.length} stayed. First: \`${failures[0].slice(0, 200)}\`` : null,
             failures.length > 0 ? 'Run the command again, or remove the zone by hand.' : null,
           ]

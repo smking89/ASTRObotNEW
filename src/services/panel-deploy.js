@@ -232,6 +232,24 @@ export const PANEL_DEFINITIONS = Object.freeze({
       components: [row(button({ id: customId('qrbroadcast', 'open'), label: 'Open QR Broadcasts', emoji: '📺', style: ButtonStyle.Success }))],
     }),
   },
+  zonehud: {
+    marker: 'AstroBot panel · zone hud',
+    revision: 1,
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '🎨 Custom Zone HUDs',
+          color: COLORS.brand,
+          description:
+            'Design native Custom Zone HUD messages with header, badge, sections and colours. Preview them, pick a real zone from the live server and apply the HUD without creating or deleting zones. Press **Open Custom Zone HUDs**.',
+          footer: 'AstroBot panel · zone hud · v1',
+        }),
+      ],
+      components: [
+        row(button({ id: customId('zonehud', 'open'), label: 'Open Custom Zone HUDs', emoji: '🎨', style: ButtonStyle.Success })),
+      ],
+    }),
+  },
   signs: {
     marker: 'AstroBot panel · signs',
     revision: 1,
@@ -460,6 +478,7 @@ const RULES = Object.freeze([
   { type: 'staff-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'admin-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'qrbroadcast', pattern: /astrobot.staff|staff.panel|admin.panel/i },
+  { type: 'zonehud', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'signs', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'hub', pattern: /astrobot.panel|control.panel|bot.panel/i },
 ]);

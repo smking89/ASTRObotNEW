@@ -37,6 +37,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Schedule Discord and in-game messages.' },
   { id: 'events', label: 'Server events', emoji: '🎪', description: 'Configure and start custom events and The Booth.' },
   { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
+  { id: 'zonehud', label: 'Custom Zone HUDs', emoji: '🎨', description: 'Design native zone-entry HUD messages and assign them to existing zones.' },
   { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'staff', label: 'Staff panel', emoji: '🛡️', description: 'Applications, reports and staff tools.' },
   { id: 'mod', label: 'Moderation', emoji: '🔨', description: 'Cases, warnings and bans.' },
@@ -69,6 +70,7 @@ export const HUB_ASTRO_DESTINATIONS = Object.freeze([
   { id: 'polls', label: 'Polls', emoji: '📊', description: 'Community polls and analytics.' },
   { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Platform-wide scheduled messages.' },
   { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Create, test, pause and delete QR broadcast presets by name.' },
+  { id: 'zonehud', label: 'Custom Zone HUDs', emoji: '🎨', description: 'Design native zone-entry HUD messages and assign them to existing zones.' },
   { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs by name.' },
   { id: 'templates', label: 'Templates', emoji: '🧱', description: 'Official layout templates.' },
 ]);

@@ -1,5 +1,5 @@
 import { ensureGuild } from '../db/repositories/guilds.js';
-import { deployCommands } from '../services/command-deploy.js';
+import { clearGlobalCommands, deployCommands } from '../services/command-deploy.js';
 import { registry } from '../core/registry.js';
 import { env } from '../config/env.js';
 import { createLogger } from '../core/logger.js';
@@ -23,6 +23,9 @@ export async function onGuildCreate(guild) {
       source: 'guild-join',
     });
     log.info(`Commands for ${guild.name}: ${result.skipped ? 'already live' : 'deployed'} (${result.count}).`);
+    // Global commands would show beside the guild commands as duplicates.
+    const cleared = await clearGlobalCommands({ client: guild.client, source: 'guild-join' });
+    if (!cleared.skipped) log.info('Removed old global commands so this server does not show duplicate slash commands.');
   } catch (error) {
     log.warn(`Command deploy failed for ${guild.name}: ${error.message}`);
   }

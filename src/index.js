@@ -10,7 +10,7 @@ import { registerLoaded } from './core/registry.js';
 import { createClient } from './core/client.js';
 import { startJobs } from './services/jobs.js';
 import { runtime } from './core/runtime.js';
-import { deployCommands } from './services/command-deploy.js';
+import { clearGlobalCommands, deployCommands } from './services/command-deploy.js';
 import { deployToGuilds } from './services/startup-deploy.js';
 import { restartNoticeOn, restartNoticeText, sendStaffAlert } from './services/staff-alerts.js';
 import { releaseRollbackClaims } from './db/repositories/template-rollbacks.js';
@@ -120,6 +120,17 @@ async function main() {
     const label = failure.guildId ? client.guilds.cache.get(failure.guildId)?.name ?? 'this server' : 'global';
     logger.error(`Command auto-deploy failed for ${failure.guildId ?? 'global'}; bot stays online: ${failure.message}`);
     deployFailures.push(`${label}: ${failure.message}`);
+  }
+
+  // Guild commands are used at runtime. Remove old global commands so every
+  // server does not show two copies of each slash command.
+  if (client.guilds.cache.size > 0) {
+    try {
+      const cleared = await clearGlobalCommands({ client, source: 'startup' });
+      if (!cleared.skipped) logger.info('Removed global commands so slash commands are not shown twice.');
+    } catch (error) {
+      logger.warn(`Global command cleanup failed: ${error.message}`);
+    }
   }
 
   // One restart notice for staff. A deploy failure gets its own message.

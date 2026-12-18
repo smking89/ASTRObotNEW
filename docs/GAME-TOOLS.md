@@ -38,6 +38,32 @@ the staff member's live position, so nobody types x, y, z, shortnames or ids.
 - Blocked Discord actions return the exact remaining timer. In-game blocks and cooldown notices
   use `global.say`. Cooldowns are shared in `player_cooldowns` and Combat Lock in `combat_state`.
 
+## Custom Zone HUD builder
+
+`/zonehud` (or Admin Panel → **Custom Zone HUDs**) opens the native Custom Zone
+HUD editor. Create, edit, duplicate, preview and delete reusable HUD designs
+with a header, optional status badge, description, up to four labelled sections
+and independent colours for every element. The colour picker has a palette and
+Custom HEX input. The PNG preview is marked as a dashboard approximation.
+
+**Zones & Assign** reads the real Custom Zone list from the connected server
+with `zones.listcustomzones`, shows a paged dropdown, and applies the saved HUD
+to an existing zone only with native `zones.editcustomzone "Zone"
+"showchatmessage" "1"` and `zones.editcustomzone "Zone" "entermessage" "..."`
+commands. It never creates or deletes a zone. A HUD is marked Active only after
+`zones.customzoneinfo` confirms the stored message and chat setting. Overwriting
+a different HUD assignment or a foreign zone message asks for confirmation.
+Deleted zones become Invalid and are not recreated; changed messages become
+Needs reapply. Removing an assignment leaves the zone and its message in game.
+
+Only the verified tags `<b>`, `<color=#RRGGBB>` and `<mark=#RRGGBB>` are sent.
+The live server cuts Custom Zone enter messages at 100 characters including
+tags, so over-limit HUDs are refused on apply with the exact count. Font size
+and header alignment are preview-only/unsupported natively. `/clearzones`
+protects zones with a HUD assignment and reports the protected names it kept.
+See [ZONE-HUDS.md](ZONE-HUDS.md) for limits, database tables, live tests and
+the unverified in-game visual check.
+
 ## Timed in-game ad
 
 `/set` → **Messages**:

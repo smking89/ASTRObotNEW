@@ -478,3 +478,28 @@ the parsed event. Use it before you trust any killfeed, ORP or chat behaviour.
 | Chat and quickchat commands | Chat frames differ per build | Section 22 raw capture |
 | Account linking | Needs a player online on the server | `npm run smoke` covers exact match, spaces, server id and rejection; the listener shows the `playerlist` JSON |
 | Gateway-dependent panels | Needs Discord latency and permissions | Manual click-through on a test guild |
+| Custom Zone HUD in-game appearance | Needs a real player in an assigned zone | `npm run smoke` checks the preview PNG and native markup; live console read-back confirmed stored messages (see `docs/ZONE-HUDS.md`) |
+
+## 24. Custom Zone HUD builder
+
+Use temporary zones only. Never overwrite an existing zone such as `Targets`
+unless the owner asks for it.
+
+| Done | Step | Expected result | If it fails |
+| --- | --- | --- | --- |
+| [ ] | Run `/zonehud`, press **New**, enter a name | HUD design opens with header, badge/body buttons, colours, preview PNG and note that it is an approximation | `src/commands/zonehud.js`, `src/panels/zonehud.js` |
+| [ ] | Edit **Header**, **Badge** and **Body** (use short text under 100 characters including tags) | Panel notice shows saved fields and character count; native message shows only `<b>`, `<color=#...>` and `<mark=#...>` | `src/components/zonehud.js`, `src/services/zone-hud-service.js` |
+| [ ] | Open **Colours** and change each element; try a palette colour, **Custom HEX** and **Accent separators** | Only that element's colour changes in the panel and preview PNG | same files |
+| [ ] | Press **Duplicate**, edit the copy, then delete the copy with confirmation | Copy is independent; deleted copy leaves the source unchanged; deleting an assigned HUD is blocked | same files |
+| [ ] | Open **Zones & Assign**; confirm the dropdown shows real live zone names from the server (page arrows if more than 25) | Names match `zones.listcustomzones`; no zone is created | `src/panels/zonehud.js`, `src/services/zone-hud-service.js` |
+| [ ] | Pick a temporary existing zone and press **Assign HUD** | Server read-back matches; assignment becomes **Active**; server shows `Show Chat Message [True]` and the exact `Enter Message [...]` | `applyZoneHudAssignment` |
+| [ ] | Assign a second HUD to a second temporary zone | Both zones keep different messages and both are **Active** | same function |
+| [ ] | In game (real player), enter each temporary zone | The matching notification appears; if not, record the real chat output before changing code (this step needs a player) | Rust Console client output |
+| [ ] | Edit the first HUD, press **Refresh** in Zones & Assign, then **Reapply HUD** | Zone first shows **Needs reapply**; after Reapply it is **Active** with the new message confirmed on the server | `syncZoneHudAssignments`, `applyZoneHudAssignment` |
+| [ ] | Change a zone message by hand in console, then press **Refresh** | Assignment shows **Needs reapply**; pressing Reapply restores the saved HUD | `syncZoneHudAssignments` |
+| [ ] | Delete a temporary zone outside KOBA, then press **Refresh** | Assignment shows **Invalid (zone missing)**; KOBA does not recreate the zone | `applyZoneHudAssignment`, `syncZoneHudAssignments` |
+| [ ] | Test confirmation: assign a HUD to a zone with a foreign message or a different HUD assigned | Confirmation prompt shows the current message; Cancel changes nothing; Confirm overwrites and marks Active | `src/components/zonehud.js` |
+| [ ] | Press **Remove assignment** | KOBA's row disappears; the zone and its current message stay in game | `removeZoneHudAssignment` |
+| [ ] | Try `/clearzones name:<protected zone>` and `/clearzones prefix:...` that includes a protected zone | Named protected zone is refused; bulk/prefix deletes skip it and report **Protected HUD-assigned zones kept** | `src/commands/clearzones.js` |
+| [ ] | Restart WebRCON or restart the bot, then open `/zonehud` | Templates and assignments remain; connected server re-syncs Active/Stale/Invalid statuses | `src/db/migrations/097_zone_huds.sql` |
+| [ ] | Run `npm run check` and `npm run smoke` | Structure checks pass; all runtime checks pass (including `scripts/test-zone-hud.js`) | Fix the failing check |

@@ -32,6 +32,7 @@ export const STAFF_PANELS = new Set([
   'reaction-roles',
   'announcements',
   'qrbroadcast',
+  'zonehud',
   'signs',
   'admin-hub',
   'feature-switches',

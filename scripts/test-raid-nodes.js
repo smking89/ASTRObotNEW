@@ -82,7 +82,7 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
       Boolean(registry.commands.get('spawn')) &&
       !registry.commands.get('nodezone') &&
       !registry.commands.get('nodespawner') &&
-      registry.commands.size === 92,
+      registry.commands.size === 93,
   );
 
   const zoneJson = registry.commands.get('zone').data;
