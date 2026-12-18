@@ -2,6 +2,7 @@ import { HUB_SUPERADMIN_DESTINATIONS } from '../config/panel-hub.js';
 import { hubView } from '../ui/hub-view.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { icon } from '../ui/icons.js';
 
 /** Superadmin hub: developer-only tools for the platform operator. */
 export default {
@@ -33,10 +34,10 @@ export default {
       color: COLORS.danger,
       buttonHandler: 'openpanel-dev',
       buttons: [
-        { panel: 'dev', label: 'Developer', emoji: '🛠️' },
-        { panel: 'license', label: 'Licenses', emoji: '🔑' },
-        { panel: 'announcements', label: 'Announcements', emoji: '📣' },
-        { panel: 'server', label: 'Servers', emoji: '🗄️' },
+        { panel: 'dev', label: 'Developer', emoji: icon('dev') },
+        { panel: 'license', label: 'Licenses', emoji: icon('license') },
+        { panel: 'announcements', label: 'Announcements', emoji: icon('announcements') },
+        { panel: 'server', label: 'Servers', emoji: icon('server') },
       ],
     });
   },

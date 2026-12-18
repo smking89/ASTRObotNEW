@@ -2,6 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS, EMOJI } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
+import { icon, iconFallback } from '../ui/icons.js';
 import { balances } from '../services/economy-service.js';
 import { formatCoins } from '../utils/format.js';
 import { getGameConfig } from '../services/games/game-config.js';
@@ -12,31 +13,31 @@ import { CORE_MULTIPLAYER_GAMES, CORE_SOLO_GAMES } from '../config/plans.js';
 import { guildPlan } from '../services/plan-service.js';
 
 export const GAME_CATALOG = Object.freeze([
-  { id: 'blackjack', label: 'Blackjack', emoji: '🃏', blurb: 'Beat the dealer. Naturals pay 3:2.' },
-  { id: 'colorclash', label: 'Color Clash', emoji: '🎴', blurb: 'Race the house bot to an empty hand.' },
-  { id: 'dice', label: 'Dice', emoji: '🎲', blurb: 'Under, over or exactly 7 on two dice.' },
-  { id: 'slots', label: 'Treasure Slots', emoji: '🎰', blurb: 'Match three relics for up to 100x.' },
-  { id: 'wheel', label: 'Spin Wheel', emoji: '🎡', blurb: 'Weighted multipliers up to 10x.' },
-  { id: 'tower', label: 'Tower Climb', emoji: '🗼', blurb: 'Climb floors or cash out before you fall.' },
-  { id: 'mines', label: 'Mines', emoji: '💣', blurb: 'Reveal safe tiles and cash out before a mine.' },
-  { id: 'crash', label: 'Astro Crash', emoji: '🚀', blurb: 'Cash out before the rocket crashes.' },
-  { id: 'plinko', label: 'Plinko', emoji: '🔻', blurb: 'Drop the ball for multipliers up to 18x.' },
-  { id: 'roulette', label: 'Roulette', emoji: '🔴', blurb: 'Red, black, dozens or a straight number.' },
-  { id: 'lootbox', label: 'Lootbox', emoji: '📦', blurb: 'Open a lucky box for a random reward.' },
-  { id: 'defuse', label: 'The Defuse Wire', emoji: '✂️', blurb: 'Cut a wire on the bomb — clip safe, double your pot, or blow it all.' },
-  { id: 'minefield', label: 'The Grid Minefield', emoji: '🧱', blurb: 'Reveal cells on a 6x6 grid — stars grow your payout, but 3 hidden traps lurk.' },
-  { id: 'ticket', label: 'The Ticket Jackpot', emoji: '🎟️', blurb: 'Buy raffle tickets to win the pool — odds scale with entries.' },
-  { id: 'recycler', label: 'The Recycler Roulette', emoji: '♻️', blurb: 'Recycle scrap into cash — match 2 or 3 symbols on the reels.' },
-  { id: 'range', label: 'The Target Range', emoji: '🎯', blurb: 'Pick a weapon and fire at the range — each hit builds a score multiple.' },
-  { id: 'scratch-radiation', label: 'Radiation Rush', emoji: '☢️', blurb: 'Scratch a 3x3 card — find three hazmat tokens before the card runs out.' },
-  { id: 'scratch-voltage', label: 'High-Voltage Grid', emoji: '⚡', blurb: 'Match three overclock cores on the neon grid for up to 10x.' },
-  { id: 'scratch-royal', label: 'The Royal Vault', emoji: '🏛️', blurb: 'Crack the vault for three imperial crown marks and a huge multiplier.' },
-  { id: 'scratch-scrap', label: 'The Scrap Pile', emoji: '🌲', blurb: 'Dig three salvaged pickaxes out of the outpost scrap.' },
+  { id: 'blackjack', label: 'Blackjack', icon: 'game_blackjack', emoji: '🃏', blurb: 'Beat the dealer. Naturals pay 3:2.' },
+  { id: 'colorclash', label: 'Color Clash', icon: 'game_colorclash', emoji: '🎴', blurb: 'Race the house bot to an empty hand.' },
+  { id: 'dice', label: 'Dice', icon: 'game_dice', emoji: '🎲', blurb: 'Under, over or exactly 7 on two dice.' },
+  { id: 'slots', label: 'Treasure Slots', icon: 'game_slots', emoji: '🎰', blurb: 'Match three relics for up to 100x.' },
+  { id: 'wheel', label: 'Spin Wheel', icon: 'game_wheel', emoji: '🎡', blurb: 'Weighted multipliers up to 10x.' },
+  { id: 'tower', label: 'Tower Climb', icon: 'game_tower', emoji: '🗼', blurb: 'Climb floors or cash out before you fall.' },
+  { id: 'mines', label: 'Mines', icon: 'game_mines', emoji: '💣', blurb: 'Reveal safe tiles and cash out before a mine.' },
+  { id: 'crash', label: 'Astro Crash', icon: 'game_crash', emoji: '🚀', blurb: 'Cash out before the rocket crashes.' },
+  { id: 'plinko', label: 'Plinko', icon: 'game_plinko', emoji: '🔻', blurb: 'Drop the ball for multipliers up to 18x.' },
+  { id: 'roulette', label: 'Roulette', icon: 'game_roulette', emoji: '🔴', blurb: 'Red, black, dozens or a straight number.' },
+  { id: 'lootbox', label: 'Lootbox', icon: 'game_lootbox', emoji: '📦', blurb: 'Open a lucky box for a random reward.' },
+  { id: 'defuse', label: 'The Defuse Wire', icon: 'game_defuse', emoji: '✂️', blurb: 'Cut a wire on the bomb — clip safe, double your pot, or blow it all.' },
+  { id: 'minefield', label: 'The Grid Minefield', icon: 'game_minefield', emoji: '🧱', blurb: 'Reveal cells on a 6x6 grid — stars grow your payout, but 3 hidden traps lurk.' },
+  { id: 'ticket', label: 'The Ticket Jackpot', icon: 'game_ticket', emoji: '🎟️', blurb: 'Buy raffle tickets to win the pool — odds scale with entries.' },
+  { id: 'recycler', label: 'The Recycler Roulette', icon: 'game_recycler', emoji: '♻️', blurb: 'Recycle scrap into cash — match 2 or 3 symbols on the reels.' },
+  { id: 'range', label: 'The Target Range', icon: 'game_range', emoji: '🎯', blurb: 'Pick a weapon and fire at the range — each hit builds a score multiple.' },
+  { id: 'scratch-radiation', label: 'Radiation Rush', icon: 'game_scratch_radiation', emoji: '☢️', blurb: 'Scratch a 3x3 card — find three hazmat tokens before the card runs out.' },
+  { id: 'scratch-voltage', label: 'High-Voltage Grid', icon: 'game_scratch_voltage', emoji: '⚡', blurb: 'Match three overclock cores on the neon grid for up to 10x.' },
+  { id: 'scratch-royal', label: 'The Royal Vault', icon: 'game_scratch_royal', emoji: '🏛️', blurb: 'Crack the vault for three imperial crown marks and a huge multiplier.' },
+  { id: 'scratch-scrap', label: 'The Scrap Pile', icon: 'game_scratch_scrap', emoji: '🌲', blurb: 'Dig three salvaged pickaxes out of the outpost scrap.' },
 ]);
 
 export const MULTIPLAYER_CATALOG = Object.freeze([
-  { id: 'dice', label: 'Dice Duel', emoji: '🎲', blurb: 'Roll highest to take the pot.' },
-  { id: 'coinflip', label: 'Coin Flip', emoji: '🪙', blurb: 'Pick heads or tails against a friend.' },
+  { id: 'dice', label: 'Dice Duel', icon: 'game_dice_duel', emoji: '🎲', blurb: 'Roll highest to take the pot.' },
+  { id: 'coinflip', label: 'Coin Flip', icon: 'game_coinflip', emoji: '🪙', blurb: 'Pick heads or tails against a friend.' },
 ]);
 
 const ADMIN = 'admin';
@@ -94,7 +95,7 @@ export default {
                 label: game.label,
                 value: game.id,
                 description: game.blurb,
-                emoji: game.emoji,
+                emoji: icon(game.icon),
               })),
             }),
           ),
@@ -133,7 +134,7 @@ export default {
               { name: 'Casino status', value: config.enabled ? '🟢 Open' : '🔴 Closed', inline: true },
               {
                 name: 'Available games',
-                value: soloGames.length ? soloGames.map((game) => `${game.emoji} ${game.label}`).join(' · ') : 'No solo games enabled.',
+                value: soloGames.length ? soloGames.map((game) => `${iconFallback(game.icon) || game.emoji} ${game.label}`).join(' · ') : 'No solo games enabled.',
                 inline: false,
               },
               { name: '🎁 Game prize pools', value: prizePoolSummary, inline: false },
@@ -179,9 +180,9 @@ export default {
             }),
           ),
           row(
-            button({ id: customId('play', 'reset'), label: 'Change mode', emoji: '↩️' }),
-            jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: '💎' }) : null,
-            isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: '⚙️' }) : null,
+            button({ id: customId('play', 'reset'), label: 'Change mode', emoji: icon('back') }),
+            jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot') }) : null,
+            isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: icon('game_setup') }) : null,
           ),
           navRow({ refreshArgs: ['play'] }),
         ].filter((entry) => entry.components.length > 0),
@@ -211,7 +212,7 @@ export default {
     }
 
     const fields = games.length
-      ? games.map((game) => ({ name: `${game.emoji} ${game.label}`, value: game.blurb, inline: true }))
+      ? games.map((game) => ({ name: `${iconFallback(game.icon) || game.emoji} ${game.label}`, value: game.blurb, inline: true }))
       : [{ name: 'Games', value: 'None enabled', inline: true }];
 
     const controls = [];
@@ -225,7 +226,7 @@ export default {
               label: game.label,
               value: game.id,
               description: game.blurb,
-              emoji: game.emoji,
+              emoji: icon(game.icon),
             })),
           }),
         ),
@@ -234,10 +235,10 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('play', 'change-server', mode), label: 'Change server', emoji: '🗄️' }),
-        button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: '💎' }),
-        button({ id: customId('play', 'reset'), label: 'Change mode', emoji: '↩️' }),
-        isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: '⚙️' }) : null,
+        button({ id: customId('play', 'change-server', mode), label: 'Change server', emoji: icon('server') }),
+        button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot') }),
+        button({ id: customId('play', 'reset'), label: 'Change mode', emoji: icon('back') }),
+        isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: icon('game_setup') }) : null,
       ),
       navRow({ refreshArgs: ['play'] }),
     );

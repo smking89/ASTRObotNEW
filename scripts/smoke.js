@@ -4045,9 +4045,9 @@ async function main() {
   await okAsync('every app icon is white line art with no red tint', async () => {
     const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const keys = Object.keys(ICON_ART);
-    if (keys.length !== 51) throw new Error(`expected 51 icons, got ${keys.length}`);
+    if (keys.length !== 100) throw new Error(`expected 100 icons, got ${keys.length}`);
     const appMap = JSON.parse(fs.readFileSync('data/app-emojis.json', 'utf8'));
-    if (Object.keys(appMap).length !== keys.length) throw new Error('app emoji map is not 51 entries');
+    if (Object.keys(appMap).length !== keys.length) throw new Error(`app emoji map is not ${keys.length} entries`);
     const missing = keys.filter((key) => !appMap[key]);
     if (missing.length > 0) throw new Error(`app emoji map misses ${missing.join(', ')}`);
     for (const key of keys) {

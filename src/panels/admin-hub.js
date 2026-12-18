@@ -21,10 +21,10 @@ export default {
       color: COLORS.gold,
       buttons: [
         { panel: 'setup-wizard', label: 'Setup wizard', emoji: icon('hub') },
-        { panel: 'announcements', label: 'Announcements', emoji: '📣' },
-        { panel: 'config', label: 'Config', emoji: '⚙️' },
-        { panel: 'feature-switches', label: 'Features', emoji: '⚙️' },
-        { panel: 'vip-store-admin', label: 'VIP store', emoji: '💎' },
+        { panel: 'announcements', label: 'Announcements', emoji: icon('announcements') },
+        { panel: 'config', label: 'Config', emoji: icon('config') },
+        { panel: 'feature-switches', label: 'Features', emoji: icon('switches') },
+        { panel: 'vip-store-admin', label: 'VIP store', emoji: icon('vip') },
       ],
       extraRows: [
         row(

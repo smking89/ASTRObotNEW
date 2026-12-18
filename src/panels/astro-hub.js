@@ -2,6 +2,7 @@ import { HUB_ASTRO_DESTINATIONS } from '../config/panel-hub.js';
 import { hubView } from '../ui/hub-view.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { icon } from '../ui/icons.js';
 
 /** Astro staff hub for the official guild. */
 export default {
@@ -32,10 +33,10 @@ export default {
       footer: 'AstroBot panel · Astro staff',
       color: COLORS.info,
       buttons: [
-        { panel: 'license', label: 'Licenses', emoji: '🔑' },
-        { panel: 'status', label: 'Status', emoji: '📡' },
-        { panel: 'analytics', label: 'Analytics', emoji: '📊' },
-        { panel: 'announcements', label: 'Announcements', emoji: '📣' },
+        { panel: 'license', label: 'Licenses', emoji: icon('license') },
+        { panel: 'status', label: 'Status', emoji: icon('status') },
+        { panel: 'analytics', label: 'Analytics', emoji: icon('analytics') },
+        { panel: 'announcements', label: 'Announcements', emoji: icon('announcements') },
       ],
     });
   },

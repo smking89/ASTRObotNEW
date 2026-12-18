@@ -2,6 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row, stringSelect } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
 import { HUB_MOD_DESTINATIONS, HUB_PLAYER_DESTINATIONS } from '../config/panel-hub.js';
 
 const optionsFor = (entries) =>
@@ -9,7 +10,7 @@ const optionsFor = (entries) =>
     label: entry.label,
     value: entry.id,
     description: entry.description,
-    emoji: entry.emoji,
+    emoji: entry.icon ? icon(entry.icon) : entry.emoji,
   }));
 
 /** Player master panel: every player tool, no slash commands. */
@@ -75,10 +76,10 @@ export function staffHubPayload() {
         }),
       ),
       row(
-        button({ id: customId('openpanel-admin', 'mod'), label: 'Moderation', emoji: '🔨' }),
-        button({ id: customId('openpanel-admin', 'staff'), label: 'Staff', emoji: '🛡️' }),
-        button({ id: customId('openpanel-admin', 'wipe'), label: 'Wipes', emoji: '🧨' }),
-        button({ id: customId('openpanel-admin', 'status'), label: 'Status', emoji: '📡' }),
+        button({ id: customId('openpanel-admin', 'mod'), label: 'Moderation', emoji: icon('mod') }),
+        button({ id: customId('openpanel-admin', 'staff'), label: 'Staff', emoji: icon('staff') }),
+        button({ id: customId('openpanel-admin', 'wipe'), label: 'Wipes', emoji: icon('wipe') }),
+        button({ id: customId('openpanel-admin', 'status'), label: 'Status', emoji: icon('status') }),
       ),
     ],
   };

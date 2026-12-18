@@ -20,9 +20,9 @@ export function ownerHubPayload(params = {}) {
     buttons: [
       { panel: 'templates', label: 'Templates', emoji: icon('templates') },
       { panel: 'setup-wizard', label: 'Setup wizard', emoji: icon('hub') },
-      { panel: 'config', label: 'Config', emoji: '⚙️' },
-      { panel: 'license', label: 'Licenses', emoji: '🔑' },
-      { panel: 'analytics', label: 'Analytics', emoji: '📊' },
+      { panel: 'config', label: 'Config', emoji: icon('config') },
+      { panel: 'license', label: 'Licenses', emoji: icon('license') },
+      { panel: 'analytics', label: 'Analytics', emoji: icon('analytics') },
     ],
     extraRows: [
       row(

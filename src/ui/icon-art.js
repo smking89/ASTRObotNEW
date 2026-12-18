@@ -24,7 +24,7 @@ export const ICON_ART = Object.freeze({
   },
   support: {
     fallback: '🎫',
-    body: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3l3.4 3.4M14.3 14.3l3.4 3.4M17.7 6.3l-3.4 3.4M9.7 14.3l-3.4 3.4"/>',
+    body: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/>',
   },
   ticket: {
     fallback: '🎟️',
@@ -36,7 +36,7 @@ export const ICON_ART = Object.freeze({
   },
   market: {
     fallback: '🏪',
-    body: '<path d="M4 9l4-4.5L12 9M8 4.5v12"/><path d="M20 15l-4 4.5L12 15M16 19.5v-12"/>',
+    body: '<path d="M4 7h16l1 4H3z"/><path d="M3 11q2.25 3 4.5 0q2.25 3 4.5 0q2.25 3 4.5 0q2.25 3 4.5 0"/><path d="M8 7v4M12 7v4M16 7v4"/><path d="M5 13v7h14v-7"/><path d="M9 20v-4h6v4"/>',
   },
   games: {
     fallback: '🎮',
@@ -56,11 +56,11 @@ export const ICON_ART = Object.freeze({
   },
   pass: {
     fallback: '🎖️',
-    body: '<circle cx="12" cy="14.5" r="5.5"/><path d="M9 3.5l2.2 5.2M15 3.5l-2.2 5.2"/><path d="M12 12l.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>',
+    body: '<path d="M8 3l4 7 4-7"/><circle cx="12" cy="15" r="5.5"/><path d="M12 12.2l.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>',
   },
   trophy: {
     fallback: '🏆',
-    body: '<path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v1.2A3 3 0 008 10.2M16 6h3v1.2a3 3 0 01-3 3"/><path d="M12 13v4M9 21h6M10 17h4v4"/>',
+    body: '<path d="M7.5 4h9v5.5a4.5 4.5 0 01-9 0z"/><path d="M7.5 6H4.5v1.2a3.8 3.8 0 003.6 3.8"/><path d="M16.5 6h3v1.2a3.8 3.8 0 01-3.6 3.8"/><path d="M12 14v4"/><path d="M8.5 18h7v3h-7z"/>',
   },
   bounty: {
     fallback: '🎯',
@@ -72,15 +72,15 @@ export const ICON_ART = Object.freeze({
   },
   lfg: {
     fallback: '🤝',
-    body: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0111 0"/><path d="M16 5.6a3 3 0 010 5.6M18 19a5.5 5.5 0 00-2.2-4.4"/>',
+    body: '<circle cx="8.5" cy="8" r="3"/><path d="M3 20v-1.5A4.5 4.5 0 017.5 14h2a4.5 4.5 0 014.5 4.5V20"/><circle cx="16.5" cy="8.5" r="2.5"/><path d="M15.5 14h1.5a4 4 0 014 4v2"/>',
   },
   mod: {
     fallback: '🔨',
-    body: '<path d="M14 3.5l6.5 6.5-3 3-6.5-6.5z"/><path d="M11 8L4 15l5 5 7-7"/>',
+    body: '<rect x="6" y="4" width="12" height="5" rx="1.5"/><path d="M11 9h2l.5 11h-3z"/>',
   },
   config: {
     fallback: '⚙️',
-    body: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+    body: '<path d="M12 2.8l1.4 2.1 2.4-.5.7 2.3 2.3.8-.6 2.4 1.6 1.9-1.6 1.9.6 2.4-2.3.8-.7 2.3-2.4-.5L12 21.2l-1.4-2.1-2.4.5-.7-2.3-2.3-.8.6-2.4L4.2 12l1.6-1.9-.6-2.4 2.3-.8.7-2.3 2.4.5z"/><circle cx="12" cy="12" r="3.2"/>',
   },
   templates: {
     fallback: '🧱',
@@ -132,11 +132,11 @@ export const ICON_ART = Object.freeze({
   },
   gavel: {
     fallback: '🔨',
-    body: '<path d="M15 12l-8.4 8.4a1.4 1.4 0 01-2-2L13 10"/><path d="M18 15l4-4"/><path d="M21.5 11.5l-1.9-1.9a2 2 0 01-.6-1.4V7l-2.3-2.3a6 6 0 00-4.2-1.7L9 3l.9.8a6.2 6.2 0 012.1 4.6V10l2 2h1.2a2 2 0 011.4.6l1.9 1.9"/>',
+    body: '<path d="M8.5 9.5l3.5-3.5 6 6-3.5 3.5z"/><path d="M12 12L4 20"/><path d="M14 20h6"/>',
   },
   refund: {
     fallback: '🔃',
-    body: '<path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4v4h-4"/><path d="M12 8.2v7.6"/><path d="M12.9 9.4c-.5-.5-1.9-.6-2.4.1-.6.9.2 1.6 1.5 1.9 1.6.4 2 1.6 1.2 2.4-.5.5-1.9.5-2.6 0"/>',
+    body: '<path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/><circle cx="12" cy="12" r="3"/><path d="M12 10.2v3.6"/>',
   },
   wrench: {
     fallback: '🔧',
@@ -172,7 +172,7 @@ export const ICON_ART = Object.freeze({
   },
   star: {
     fallback: '⭐',
-    body: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.2 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.7l5.9-.9z"/>',
+    body: '<path d="M12 3l2.7 5.7 6.3.8-4.6 4.4 1.2 6.2L12 17.1 6.4 20.1l1.2-6.2L3 9.5l6.3-.8z"/>',
   },
   search: {
     fallback: '🔎',
@@ -208,11 +208,207 @@ export const ICON_ART = Object.freeze({
   },
   bug: {
     fallback: '❗',
-    body: '<rect x="8" y="7.5" width="8" height="10" rx="4"/><path d="M9.5 5.5L8 3.5M14.5 5.5L16 3.5M8 11H5M8 15H5M16 11h3M16 15h3"/>',
+    body: '<ellipse cx="12" cy="13" rx="5" ry="6.5"/><path d="M12 6.5v13"/><path d="M8 4.5L9.5 7M16 4.5L14.5 7"/><path d="M7 11H4M7 15H4.5M17 11h3M17 15h2.5"/>',
   },
   bot: {
     fallback: '🤖',
     body: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12v1M15 12v1M9.5 16h5"/><circle cx="12" cy="3" r="1"/>',
+  },
+  profile: {
+    fallback: '👤',
+    body: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/>',
+  },
+  history: {
+    fallback: '📜',
+    body: '<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>',
+  },
+  timeline: {
+    fallback: '📅',
+    body: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M12 14h4M8 18h4"/>',
+  },
+  teleport: {
+    fallback: '📍',
+    body: '<path d="M12 21s6-5.3 6-10a6 6 0 10-12 0c0 4.7 6 10 6 10z"/><circle cx="12" cy="11" r="2"/>',
+  },
+  freeroles: {
+    fallback: '🎭',
+    body: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12l3 3 5-6"/>',
+  },
+  events: {
+    fallback: '🎪',
+    body: '<path d="M6 21V4"/><path d="M6 5h12l-2 4 2 4H6"/><path d="M4 21h5"/>',
+  },
+  jackpot: {
+    fallback: '🎰',
+    body: '<path d="M9 3h6l-1.5 3h-3z"/><path d="M9.5 6C6 8 4 11 4 14.5A5.5 5.5 0 009.5 20h5a5.5 5.5 0 005.5-5.5C20 11 18 8 14.5 6z"/><path d="M12 10.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/>',
+  },
+  challenges: {
+    fallback: '📈',
+    body: '<path d="M3 20l6-10 4 6 3-4 5 8z"/><path d="M9 10V4h5l-1.5 2L14 8H9"/>',
+  },
+  referral: {
+    fallback: '🎟️',
+    body: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 019.5-3.8"/><path d="M16 14v6M13 17h6"/>',
+  },
+  staff: {
+    fallback: '🛡️',
+    body: '<circle cx="10" cy="8" r="3.5"/><path d="M4 20a6 6 0 0112 0"/><path d="M18 12l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/>',
+  },
+  wipe: {
+    fallback: '🧨',
+    body: '<path d="M6 3h12M6 21h12"/><path d="M7 3c0 4 5 5.5 5 9s-5 5-5 9"/><path d="M17 3c0 4-5 5.5-5 9s5 5 5 9"/><path d="M10 17h4"/>',
+  },
+  status: {
+    fallback: '📡',
+    body: '<path d="M3 12h4l2-7 4 14 2-7h6"/>',
+  },
+  announcements: {
+    fallback: '📣',
+    body: '<path d="M4 10l12-6v16L4 14z"/><path d="M4 10H2v4h2M8 16v4h3"/>',
+  },
+  server_events: {
+    fallback: '🎉',
+    body: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 14l3 3 3-3"/>',
+  },
+  qr: {
+    fallback: '📺',
+    body: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/>',
+  },
+  zonehud: {
+    fallback: '🎨',
+    body: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M13 12h5M13 15h3"/>',
+  },
+  signs: {
+    fallback: '🪧',
+    body: '<path d="M4 4h12l4 4-4 4H4z"/><path d="M8 8h8M12 12v8M8 20h8"/>',
+  },
+  switches: {
+    fallback: '⚙️',
+    body: '<rect x="3" y="6" width="18" height="5" rx="2.5"/><circle cx="16" cy="8.5" r="1.2"/><rect x="3" y="14" width="18" height="5" rx="2.5"/><circle cx="8" cy="16.5" r="1.2"/>',
+  },
+  stock: {
+    fallback: '📦',
+    body: '<rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="8" y="13" width="8" height="7" rx="1"/><path d="M7 4v2M17 4v2M12 13v2"/>',
+  },
+  vip: {
+    fallback: '💎',
+    body: '<path d="M6 4h12l3 6-9 10L3 10z"/><path d="M3 10h18M9 4l3 6 3-6"/>',
+  },
+  game_setup: {
+    fallback: '🎛️',
+    body: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  },
+  streak: {
+    fallback: '🔥',
+    body: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M12 17c-2 0-3-1.5-2.6-3 .3-1.2 1.3-1.8 1.6-3 .8.8 1.4 1.5 1.5 2.4.6-.4 1-.9 1.2-1.5.6 1 .9 2 .9 3 0 1.3-1 2.1-2.6 2.1z"/>',
+  },
+  prize: {
+    fallback: '🏆',
+    body: '<path d="M4 20h16M6 20v-6h4v6M10 20V8h4v12M14 20v-9h4v9"/>',
+  },
+  license: {
+    fallback: '🔑',
+    body: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/><circle cx="16" cy="16" r="2"/>',
+  },
+  analytics: {
+    fallback: '📊',
+    body: '<path d="M4 20V4M4 20h16"/><rect x="7" y="12" width="3" height="5"/><rect x="12" y="8" width="3" height="9"/><rect x="17" y="5" width="3" height="12"/>',
+  },
+  onboarding: {
+    fallback: '👋',
+    body: '<path d="M8 13V6a1.5 1.5 0 013 0v5M11 11V5a1.5 1.5 0 013 0v6M14 11V7a1.5 1.5 0 013 0v7a7 7 0 01-7 7H8a6 6 0 01-5-3l-1-2 4-2 2 2"/>',
+  },
+  dev: {
+    fallback: '🛠️',
+    body: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  },
+  game_blackjack: {
+    fallback: '🃏',
+    body: '<rect x="5" y="4" width="11" height="15" rx="2"/><path d="M9 8h3M9 11h3M9 14h2"/><path d="M17 8a2 2 0 012 2v8a2 2 0 01-2 2"/>',
+  },
+  game_colorclash: {
+    fallback: '🎴',
+    body: '<rect x="3" y="4" width="8" height="12" rx="2"/><rect x="13" y="8" width="8" height="12" rx="2"/><path d="M5 8h4M15 12h4"/>',
+  },
+  game_dice: {
+    fallback: '🎲',
+    body: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
+  },
+  game_slots: {
+    fallback: '🎰',
+    body: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14M15 5v14M6 12h.01M12 12h.01M18 12h.01"/>',
+  },
+  game_wheel: {
+    fallback: '🎡',
+    body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18"/><circle cx="12" cy="12" r="1.8"/>',
+  },
+  game_tower: {
+    fallback: '🗼',
+    body: '<path d="M5 21h14M7 21V9l5-5 5 5v12"/><path d="M10 13h4M10 17h4M8 9h8"/>',
+  },
+  game_mines: {
+    fallback: '💣',
+    body: '<circle cx="12" cy="14" r="6"/><path d="M15 9l2-2"/><path d="M17 7c1.5 0 2.5-1 2.5-2.5"/><path d="M17 5l1.8-1.8"/><circle cx="10" cy="12" r="1"/>',
+  },
+  game_crash: {
+    fallback: '🚀',
+    body: '<path d="M14 4c3 .5 5 2.5 6 6l-4 4-6-6z"/><path d="M10 8L6 9l-2 3 4 1"/><path d="M16 14l-1 4-3 2-1-4"/><circle cx="15.5" cy="8.5" r="1.2"/>',
+  },
+  game_plinko: {
+    fallback: '🔻',
+    body: '<path d="M4 4h16M6 10h12M8 16h8"/><circle cx="8" cy="7" r="1"/><circle cx="16" cy="7" r="1"/><circle cx="10" cy="13" r="1"/><circle cx="14" cy="13" r="1"/><circle cx="12" cy="20" r="1.5"/>',
+  },
+  game_roulette: {
+    fallback: '🔴',
+    body: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>',
+  },
+  game_lootbox: {
+    fallback: '📦',
+    body: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M12 8v12M7 8l1-4h8l1 4"/>',
+  },
+  game_defuse: {
+    fallback: '✂️',
+    body: '<circle cx="6.5" cy="7" r="2"/><circle cx="6.5" cy="17" r="2"/><path d="M8.2 8.3L20 16M8.2 15.7L20 8"/><path d="M13 12h8"/>',
+  },
+  game_minefield: {
+    fallback: '🧱',
+    body: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/><path d="M11 11l2 2M13 11l-2 2"/>',
+  },
+  game_ticket: {
+    fallback: '🎟',
+    body: '<path d="M4 8a2 2 0 012-2h12a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2a2 2 0 000-4z"/><path d="M9 9l2 2 4-4"/>',
+  },
+  game_recycler: {
+    fallback: '♻️',
+    body: '<path d="M4 12a8 8 0 0113.5-5.8L20 8M20 12a8 8 0 01-13.5 5.8L4 16"/><path d="M20 4v4h-4M4 20v-4h4"/>',
+  },
+  game_range: {
+    fallback: '🎯',
+    body: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  },
+  game_scratch_radiation: {
+    fallback: '☢️',
+    body: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M12 7v3M7 12h3M17 12h-3M9 9l2 2M15 9l-2 2M9 15l2-2M15 15l-2-2"/>',
+  },
+  game_scratch_voltage: {
+    fallback: '⚡',
+    body: '<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',
+  },
+  game_scratch_royal: {
+    fallback: '🏛️',
+    body: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v8M8 12h8"/>',
+  },
+  game_scratch_scrap: {
+    fallback: '🌲',
+    body: '<path d="M3 9c5-5 13-5 18 0"/><path d="M12 7L8 21"/><path d="M5 6l-2 3M19 6l2 3"/>',
+  },
+  game_dice_duel: {
+    fallback: '🎲',
+    body: '<rect x="3" y="5" width="8" height="12" rx="2"/><rect x="13" y="7" width="8" height="12" rx="2"/><path d="M6 9h.01M8 13h.01M16 11h.01M18 15h.01M17 9h.01"/>',
+  },
+  game_coinflip: {
+    fallback: '🪙',
+    body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M14.5 9.5c-.5-.8-4.5-1-4.5 1 0 2.2 4.5 1.2 4.5 3.4 0 1.8-3.5 1.6-4.5.8"/>',
   },
 });
 
@@ -398,4 +594,25 @@ export const EMOJI_TO_ICON = Object.freeze({
   '🎧': 'headset',
   '⚖️': 'gavel',
   '🧰': 'wrench',
+  '🪧': 'signs',
+  '🎛': 'switches',
+  '🎛️': 'switches',
+  '🍿': 'play',
+  '🎉': 'events',
+  '🎙': 'mic',
+  '🎥': 'features',
+  '🎬': 'features',
+  '🏠': 'server',
+  '🐺': 'bounty',
+  '💡': 'features',
+  '💤': 'clock',
+  '📁': 'item',
+  '📄': 'wiki',
+  '📚': 'wiki',
+  '📢': 'announcements',
+  '📰': 'announcements',
+  '🔉': 'mic',
+  '🔊': 'mic',
+  '😂': 'hub',
+  '🛍': 'shop',
 });
