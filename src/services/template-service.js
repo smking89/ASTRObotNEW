@@ -855,14 +855,32 @@ async function applyGuildTemplateUnlocked(
     try {
       const current = getGuildSettings(guild.id) ?? {};
       const tickets = current.tickets ?? {};
+      const roleNameById = new Map(
+        (template.roles ?? [])
+          .map((entry) => [roleMap.get(keyOf(entry.name)), String(entry.name ?? '')])
+          .filter(([id]) => id),
+      );
+      const templateStaffIds = [
+        ...new Set((template.staffRoles ?? []).map((name) => roleMap.get(keyOf(name))).filter(Boolean)),
+      ];
+      const primaryStaffId =
+        templateStaffIds.find((id) => /^(support team|staff)$/i.test(roleNameById.get(id) ?? '')) ??
+        templateStaffIds.find((id) => /support|staff/i.test(roleNameById.get(id) ?? '')) ??
+        templateStaffIds[0] ??
+        null;
+      const existingSupportIds = Array.isArray(tickets.supportRoleIds) ? tickets.supportRoleIds : [];
+      const supportRoleIds = [...new Set([...existingSupportIds, ...templateStaffIds])];
       const nextTickets = {
         ...tickets,
         ...(supportCategoryId ? { supportCategoryId, openCategoryId: null, closedCategoryId: null } : {}),
         ...(playerSupportId ? { playerChannelId: playerSupportId } : {}),
         ...(botOwnerSupportId ? { botOwnerChannelId: botOwnerSupportId } : {}),
+        ...(tickets.staffRoleId ? {} : primaryStaffId ? { staffRoleId: primaryStaffId } : {}),
+        ...(supportRoleIds.length ? { supportRoleIds } : {}),
       };
-      const changed = Object.keys(nextTickets).some((key) => nextTickets[key] !== tickets[key]);
-      if (changed) patchGuildSetting(guild.id, 'tickets', nextTickets, { actorId });
+      if (JSON.stringify(nextTickets) !== JSON.stringify(tickets)) {
+        patchGuildSetting(guild.id, 'tickets', nextTickets, { actorId });
+      }
       if (playerSupportId && current.channels?.tickets !== playerSupportId) {
         patchGuildSetting(guild.id, 'channels.tickets', playerSupportId, { actorId });
       }

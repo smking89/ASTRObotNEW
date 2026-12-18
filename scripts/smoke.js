@@ -1252,6 +1252,26 @@ async function main() {
     if (labels(ownerPanel.payload).length !== 5) throw new Error('owner panel buttons are wrong');
   });
 
+  await okAsync('template apply sets ticket staff roles', async () => {
+    const guildId = '920000000000000312';
+    ensureGuild({ id: guildId, name: 'Ticket Roles Guild' });
+    const fresh = makeTemplateGuild('Ticket Roles');
+    fresh.guild.id = guildId;
+    const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('astro-official').payload);
+    if (result.errors.length > 0) throw new Error(result.errors.join('; '));
+    const tickets = getGuildSettings(guildId).tickets;
+    const roleId = (name) => fresh.roles.find((role) => role.name === name)?.id;
+    // Official AstroBot roles belong only to the official guild; a customer
+    // layout sets its normal Server Owner, Admin and Moderator roles.
+    const expected = ['Server Owner', 'Server Admin', 'Server Moderator'].map(roleId);
+    if (tickets?.staffRoleId !== roleId('Server Owner')) {
+      throw new Error(`primary staff role is wrong: ${tickets?.staffRoleId}`);
+    }
+    if (!expected.every((id) => tickets?.supportRoleIds?.includes(id))) {
+      throw new Error(`ticket staff roles missing: ${JSON.stringify(tickets?.supportRoleIds)}`);
+    }
+  });
+
   await okAsync('an existing support channel gets the template support permissions', async () => {
     const existing = makeTemplateGuild('Existing Support');
     const category = await existing.guild.channels.create({ name: '🎫・Support', type: ChannelType.GuildCategory });
