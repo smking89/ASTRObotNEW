@@ -34,9 +34,9 @@ export default {
             { name: 'Icons on this server', value: `**${result.total}/${wanted}**`, inline: true },
             { name: 'Emoji slots', value: `**${after}/${limit}** used`, inline: true },
             {
-              name: 'If icons are still plain',
+              name: 'If icons are missing',
               value:
-                'The bot needs the **Manage Expressions** permission. It also needs a free emoji slot. Panels keep plain emoji until both are true.',
+                'Run `npm run icons:app` on the bot host. Panels show no icon until the app emoji are uploaded.',
             },
           ],
           footer: 'AstroBot icon repair',

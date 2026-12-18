@@ -44,7 +44,7 @@ export function hubView({
           button({
             id: customId(buttonHandler, entry.panel),
             label: entry.label,
-            emoji: entry.emoji,
+            emoji: entryEmoji(entry),
             style: entry.style,
           }),
         ),

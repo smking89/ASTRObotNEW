@@ -329,6 +329,11 @@ export async function executeKitClaim({
       kit: resolvedKit,
       gamertag: targetGamertag || null,
       connection: conn,
+      actorId: targetUserId,
+      actorMember: memberObj,
+      guild: memberObj?.guild ?? null,
+      client,
+      source: 'AstroBot Command',
     });
   } catch (error) {
     return {

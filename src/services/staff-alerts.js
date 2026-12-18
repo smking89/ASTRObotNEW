@@ -73,6 +73,7 @@ export const ALERT_KINDS = {
   deployWait: { title: 'Command deploy is waiting on Discord', silent: true },
   deployFailed: { title: 'Command deploy failed', silent: false },
   previewCheck: { title: 'Preview check found problems', silent: true },
+  iconFreshness: { title: 'Icon freshness check found problems', silent: true },
   streakStuck: { title: 'Login streak reward stuck', silent: false },
   templateCopyOpen: { title: 'Template copy stayed open', silent: false },
 };

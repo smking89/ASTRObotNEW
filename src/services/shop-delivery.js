@@ -6,6 +6,7 @@ import { createLogger } from '../core/logger.js';
 import { buildItemCommand } from './rust-items.js';
 import { sendLogged } from './delivery-log.js';
 import { combatLockFor } from './combat-service.js';
+import { interceptAstroBotAdminScope } from './admin-scope.js';
 
 const log = createLogger('shop:delivery');
 
@@ -28,12 +29,36 @@ export function itemProductTarget(guildId, userId) {
   return { link, connection };
 }
 
-export async function deliverItemProduct({ guildId, userId, product }) {
+export async function deliverItemProduct({ guildId, userId, product, actor = null }) {
   const settings = getGuildSettings(guildId);
   const lock = combatLockFor({ guildId, userId, feature: 'kits', settings });
   if (lock) throw new ValidationError(lock.message);
   const { link, connection } = itemProductTarget(guildId, userId);
   const quantity = Math.max(1, Math.trunc(Number(product.quantity) || 1));
+
+  // Admin Scope blocks non-owner staff item deliveries before any RCON payload.
+  const scope = await interceptAstroBotAdminScope({
+    guildId,
+    actorId: actor?.id ?? null,
+    actorMember: actor?.member ?? null,
+    actorGrants: actor?.grants ?? null,
+    actorIsOwner: actor?.isOwner ?? null,
+    actorIsStaff: actor?.isStaff ?? null,
+    guild: actor?.guild ?? null,
+    client: actor?.client ?? runtime.client ?? null,
+    kind: 'item',
+    shortname: product.shortname,
+    quantity,
+    recipientId: userId,
+    recipientGamertag: link.gamertag,
+    connection,
+    source: 'AstroBot Command',
+  });
+  if (scope.blocked) {
+    throw new ValidationError(
+      `Admin Scope blocked **${product.name ?? product.shortname}**: unauthorized restricted item. Case ${scope.caseId}.`,
+    );
+  }
 
   const command = buildItemCommand({
     gamertag: link.gamertag,

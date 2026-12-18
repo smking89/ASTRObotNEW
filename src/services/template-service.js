@@ -10,6 +10,7 @@ import {
   STAFF_ROLE_NAMES,
 } from '../config/server-templates.js';
 import { statsChannelBase } from './stats-channels.js';
+import { splitStructureIconPrefix, stripStructureIcon, withStructureIcon } from '../ui/structure-icons.js';
 import { getStatsChannelName, listStatsChannelNames } from '../db/repositories/player-stats.js';
 import { listTickets } from '../db/repositories/tickets.js';
 
@@ -59,8 +60,8 @@ import { ensureGuildIcons } from './icon-upload.js';
  * Server templates are additive snapshots. Capturing records role names,
  * categories, channels, role and member permission overwrites, staff roles and kits.
  * Applying creates missing structure and reuses anything that already matches
- * after Discord's name sanitisation; it never deletes or renames server
- * structure. Roles/categories/channels duplicated inside a template are skipped.
+ * after Discord's name sanitisation; it removes old emoji prefixes from matched
+ * names and prune mode removes extra structure. Duplicate template entries are skipped.
  */
 
 const CLONED_CHANNEL_TYPES = new Set([
@@ -89,27 +90,57 @@ const THIN_DIGITS = new Map(
 /**
  * Category headings use Unicode mathematical bold. Discord has no markdown in
  * channel names, and normalizeStructureName() NFKD-folds these back to ASCII,
- * so a bold heading still matches the same template entry.
+ * so a bold heading still matches the same template entry. An icon prefix is
+ * kept untouched so its custom emoji markup stays valid.
  */
 export function boldCategoryName(name) {
-  return String(name ?? '').replace(/[A-Za-z]/g, (letter) => BOLD_UPPER.get(letter.toUpperCase()) ?? letter);
+  const { prefix, text } = splitStructureIconPrefix(name);
+  return `${prefix}${text.replace(/[A-Za-z]/g, (letter) => BOLD_UPPER.get(letter.toUpperCase()) ?? letter)}`;
 }
 
 /**
  * Channel names use Unicode mathematical sans-serif, which Discord shows as
- * a thin font. Emoji prefixes and punctuation stay unchanged.
+ * a thin font. Icon and emoji prefixes and punctuation stay unchanged.
  */
 export function thinChannelName(name) {
-  return String(name ?? '').replace(/[A-Za-z0-9]/g, (char) => {
+  const { prefix, text } = splitStructureIconPrefix(name);
+  return `${prefix}${text.replace(/[A-Za-z0-9]/g, (char) => {
     if (THIN_DIGITS.has(char)) return THIN_DIGITS.get(char);
     if (THIN_UPPER.has(char)) return THIN_UPPER.get(char);
     return THIN_LOWER.get(char) ?? char;
-  });
+  })}`;
 }
 
-function keepDecorPrefix(original, next) {
-  const prefix = String(original ?? '').match(/^([^\p{L}\p{N}]+)/u)?.[1] ?? '';
-  return `${prefix}${next}`;
+function keepDecorPrefix(_original, next) {
+  return stripStructureIcon(next);
+}
+
+/** The clean display name for a template category. */
+function categoryDisplayName(entry) {
+  const plain = stripStructureIcon(entry?.name);
+  return withStructureIcon(boldCategoryName(plain)).slice(0, 100);
+}
+
+/** The clean display name for a template channel. */
+function channelDisplayName(entry) {
+  const plain = stripStructureIcon(entry?.name);
+  return withStructureIcon(thinChannelName(plain)).slice(0, 100);
+}
+
+/** Keeps a matched category or channel name clean and without old prefixes. */
+async function syncStructureName(channel, next, reason, errors) {
+  if (!channel || typeof channel.setName !== 'function') return false;
+  // Live stats channels keep their count-only name; the stats loop owns it.
+  if (savedStatsBase(channel.id)) return false;
+  if (!next || next === channel.name) return false;
+  try {
+    await channel.setName(next, reason);
+    channel.name = next;
+    return true;
+  } catch (error) {
+    errors.push(`rename ${channel.name}: ${error.message}`);
+    return false;
+  }
 }
 
 export async function captureGuildTemplate(guild) {
@@ -127,7 +158,7 @@ export async function captureGuildTemplate(guild) {
     .filter((channel) => channel.type === ChannelType.GuildCategory)
     .sort((a, b) => a.position - b.position)
     .map((channel) => ({
-      name: channel.name,
+      name: stripStructureIcon(channel.name),
       position: channel.position,
       overwrites: serializeOverwrites(channel, roleById, guild.id),
     }));
@@ -148,11 +179,11 @@ export async function captureGuildTemplate(guild) {
       const parent = channel.parentId ? categoryById.get(channel.parentId) : null;
       const configKey = killfeedConfigKeys.get(String(channel.id));
       return {
-        name: channel.name,
+        name: stripStructureIcon(channel.name),
         type: channel.type,
         ...(configKey ? { configKey } : {}),
         position: channel.position,
-        parentName: parent?.name ?? null,
+        parentName: parent ? stripStructureIcon(parent.name) : null,
         topic: 'topic' in channel ? channel.topic ?? null : null,
         nsfw: 'nsfw' in channel ? Boolean(channel.nsfw) : false,
         rateLimitPerUser: 'rateLimitPerUser' in channel ? Number(channel.rateLimitPerUser ?? 0) : 0,
@@ -472,7 +503,9 @@ async function applyGuildTemplateUnlocked(
   let rolesCreated = 0;
   let rolesUpdated = 0;
   let categoriesCreated = 0;
+  let categoriesRenamed = 0;
   let channelsCreated = 0;
+  let channelsRenamed = 0;
   let prunedChannels = 0;
   let prunedCategories = 0;
   let skipped = 0;
@@ -551,13 +584,14 @@ async function applyGuildTemplateUnlocked(
     const existing = channels.find((channel) => channel.type === ChannelType.GuildCategory && keyOf(channel.name) === key);
     if (existing) {
       categoryMap.set(key, existing.id);
+      if (await syncStructureName(existing, categoryDisplayName(entry), reason, errors)) categoriesRenamed += 1;
       continue;
     }
 
     try {
       const resolved = resolveOverwrites(entry.overwrites, roleMap, guild.id);
       const category = await guild.channels.create({
-        name: boldCategoryName(entry.name),
+        name: categoryDisplayName(entry),
         type: ChannelType.GuildCategory,
         permissionOverwrites: resolved.filter((overwrite) => overwrite.type === OverwriteType.Role),
         reason,
@@ -605,6 +639,7 @@ async function applyGuildTemplateUnlocked(
       matchedExistingChannels.add(existing.id);
       channelKeys.add(structuralKey);
       if (!channelIds.has(key)) channelIds.set(key, existing.id);
+      if (await syncStructureName(existing, channelDisplayName(entry), reason, errors)) channelsRenamed += 1;
       skipped += 1;
       continue;
     }
@@ -621,7 +656,7 @@ async function applyGuildTemplateUnlocked(
 
     const resolved = resolveOverwrites(entry.overwrites, roleMap, guild.id);
     const options = {
-      name: thinChannelName(entry.name),
+      name: channelDisplayName(entry),
       type: createType,
       permissionOverwrites: resolved.filter((overwrite) => overwrite.type === OverwriteType.Role),
       reason,
@@ -680,6 +715,7 @@ async function applyGuildTemplateUnlocked(
         channels.find((channel) => !movedChannels.has(channel.id) && channelMatchesEntry(channel, entry));
       if (!existing) continue;
       movedChannels.add(existing.id);
+      if (await syncStructureName(existing, channelDisplayName(entry), reason, errors)) channelsRenamed += 1;
       if (existing.parentId === targetParentId) continue;
       try {
         await existing.setParent(targetParentId, { lockPermissions: false, reason });
@@ -944,7 +980,9 @@ async function applyGuildTemplateUnlocked(
     rolesCreated,
     rolesUpdated,
     categoriesCreated,
+    categoriesRenamed,
     channelsCreated,
+    channelsRenamed,
     prunedChannels,
     prunedCategories,
     pruneKept,

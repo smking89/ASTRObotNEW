@@ -41,10 +41,13 @@ export function button({ id, label, style = ButtonStyle.Secondary, emoji = null,
   const builder = new ButtonBuilder().setStyle(url ? ButtonStyle.Link : style).setDisabled(disabled);
   if (label) builder.setLabel(String(label).slice(0, 80));
   if (emoji) {
-    // Replace a unicode emoji with our own uploaded icon when the guild has it.
+    // Replace a unicode emoji with our uploaded icon. If the upload is missing,
+    // keep the label only; never fall back to a unicode emoji.
     const nextEmoji = iconEmoji(emoji);
-    assertEmoji(nextEmoji);
-    builder.setEmoji(nextEmoji);
+    if (nextEmoji) {
+      assertEmoji(nextEmoji);
+      builder.setEmoji(nextEmoji);
+    }
   }
   if (url) {
     builder.setURL(url);

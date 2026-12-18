@@ -61,7 +61,10 @@ export function staffHubPayload() {
         fields: [
           {
             name: '🛡️ Staff tools',
-            value: HUB_MOD_DESTINATIONS.map((entry) => `${entry.emoji ? `${entry.emoji} ` : ''}${entry.label}`).join(' · '),
+            value: HUB_MOD_DESTINATIONS.map((entry) => {
+              const mark = entryEmoji(entry);
+              return `${mark ? `${mark} ` : ''}${entry.label}`;
+            }).join(' · '),
           },
         ],
         footer: 'AstroBot panel · staff hub · v5',

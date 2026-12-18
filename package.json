@@ -29,6 +29,8 @@
     "rcon:listen": "node --experimental-sqlite scripts/rcon-listen.js",
     "package": "bash scripts/package.sh",
     "icons:app": "node --env-file=.env scripts/upload-app-icons.js",
+    "icons:check": "node --env-file=.env scripts/check-icons.js",
+    "channels:clean": "node --env-file=.env scripts/clean-channel-names.js",
     "previews": "node --experimental-sqlite --env-file=.env scripts/render-previews.js",
     "previews:upload": "node --experimental-sqlite --env-file=.env scripts/render-previews.js --upload"
   },

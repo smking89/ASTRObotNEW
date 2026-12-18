@@ -211,6 +211,41 @@ const NOTE_PATTERNS = [
 ];
 const ADMIN_PATTERN = /^(?:ADMIN|OWNER|MOD)\b|\b(?:banned|kicked|muted|teleported|granted|spawned)\b/i;
 
+// Rust Console admin menu spawn / give lines. The first shape is the live
+// `[SERVER] Giving <Target> <Amount> x <Item>` line; the others accept staff
+// name variants and an optional `by <Staff>` actor.
+const ADMIN_SPAWN_PATTERNS = [
+  /^\[(?:SERVER|ADMIN|OWNER|MOD)\]\s+(?:Giving|Gave|Spawning|Spawned)\s+(?<target>[^,]+?)\s+(?<amount>\d+)\s*[x×]\s*(?<item>[^()]+?)(?:\s+\(by\s+(?<actor>[^)]+)\))?(?:\s+to\s+[^()]+)?$/i,
+  /^\[(?:SERVER|ADMIN|OWNER|MOD)\]\s+(?<actor>[A-Za-z0-9_ .\-\[\]]{2,32})\s+(?:gave|gives|giving|spawned|spawns|spawning)\s+(?<target>[^,]+?)\s+(?<amount>\d+)\s*[x×]\s*(?<item>.+?)(?:\s+to\s+.+)?$/i,
+  /^\[(?:SERVER|ADMIN|OWNER|MOD)\]\s+(?<actor>[A-Za-z0-9_ .\-\[\]]{2,32})\s+(?:gave|gives|giving|spawned|spawns|spawning)\s+(?<amount>\d+)\s*[x×]\s*(?<item>[A-Za-z0-9_.-]+)\s+(?:to|for)\s+(?<target>.+)$/i,
+  /^(?:ADMIN|OWNER|MOD)\s+(?<actor>[A-Za-z0-9_ .\-\[\]]{2,32})\s+(?:spawned|spawns|spawning|gave|gives|giving|granted)\s+(?<amount>\d+)\s*[x×]\s*(?<item>[A-Za-z0-9_.-]+)\s+(?:to|for)\s+(?<target>.+)$/i,
+  /^(?:ADMIN|OWNER|MOD)\s+(?<actor>[A-Za-z0-9_ .\-\[\]]{2,32})\s+(?:spawned|spawns|spawning|gave|gives|giving|granted)\s+(?<item>[A-Za-z0-9_.-]+)(?:\s*[x×]\s*(?<amount>\d+))?(?:\s+(?:to|for)\s+(?<target>.+))?$/i,
+  /^(?<actor>[A-Za-z0-9_ .\-\[\]]{2,32})\s+(?:admin\s+)?(?:spawned|spawns|spawning|gave|gives|given|granted)\s+(?<amount>\d+)\s*[x×]?\s*(?<item>[A-Za-z0-9_.-]+)\s+(?:to|for)\s+(?<target>.+)$/i,
+  /^\[(?:SERVER|ADMIN|OWNER|MOD)\]\s+(?<item>[A-Za-z0-9_.-]+)\s*[x×]\s*(?<amount>\d+)\s+(?:given\s+to|gave\s+to|for)\s+(?<target>.+?)(?:\s+by\s+(?<actor>.+))?$/i,
+];
+
+function parseAdminSpawnLine(line, context = {}) {
+  for (const pattern of ADMIN_SPAWN_PATTERNS) {
+    const match = pattern.exec(line);
+    if (!match?.groups) continue;
+    const item = String(match.groups.item ?? '').trim();
+    const target = String(match.groups.target ?? '').trim();
+    if (!item || (!target && !match.groups.actor)) continue;
+    const amount = Math.max(1, Math.trunc(Number(match.groups.amount) || 1));
+    return {
+      kind: 'admin_spawn',
+      actor: String(match.groups.actor ?? '').trim() || null,
+      target,
+      item,
+      amount,
+      raw: line,
+      at: Date.now(),
+      ...context,
+    };
+  }
+  return null;
+}
+
 export function parseLine(rawLine, context = {}) {
   const originalLine = String(rawLine ?? '').replaceAll(/\u0000/g, '').trim();
   if (!originalLine) return null;
@@ -339,6 +374,11 @@ export function parseLine(rawLine, context = {}) {
       };
     }
   }
+
+  // Admin menu spawns are checked before the generic admin line so Admin Scope
+  // receives the target, amount and item for every restricted spawn.
+  const adminSpawn = parseAdminSpawnLine(line, context);
+  if (adminSpawn) return adminSpawn;
 
   // Event spawns use the past tense (`Cargo Ship spawned`). Admin and moderator
   // console lines can also contain `spawned`, so the prefix stays an admin line.

@@ -35,6 +35,7 @@ import { handleRaidAlertChat } from '../raid-alert-service.js';
 import { ingestConsoleLine, ingestParsedEvent, resolveWeapon } from '../game-intelligence/index.js';
 import { extractRawWeapon } from '../game-intelligence/rce-weapons.js';
 import { handleQuickChatRewards } from '../quick-chat-rewards.js';
+import { handleAdminScopeConsoleEvent } from '../admin-scope.js';
 
 const log = createLogger('telemetry');
 // Warn once per booth when an old zone still carries marker text.
@@ -121,6 +122,14 @@ export class TelemetryRouter {
           break;
         case 'pve':
           await this.handlePve(server, event);
+          break;
+        case 'admin_spawn':
+          await handleAdminScopeConsoleEvent({
+            connection: server,
+            event,
+            client: this.client,
+            rconManager: this.rconManager,
+          });
           break;
         case 'admin':
           await this.handleAdmin(server, event);

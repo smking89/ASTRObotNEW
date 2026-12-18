@@ -161,9 +161,10 @@ import {
   buildArenaZoneCommands,
   cleanArenaName,
 } from '../src/services/zones/arena-zones.js';
-import { claimsStatsChannel, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
+import { claimsStatsChannel, convertLegacyStatsName, isGlobalStats, statsChannelBase, statsChannelName, statsCounter } from '../src/services/stats-channels.js';
 import { buildEmbed, setEmbedChannelLookup } from '../src/ui/embeds.js';
 import { runWithIcons } from '../src/ui/icons.js';
+import { structureIconFromName } from '../src/ui/structure-icons.js';
 import {
   blackjackView,
   defuseView,
@@ -412,6 +413,7 @@ import { getMembership, revokeMembership } from '../src/db/repositories/membersh
 import { issueLicense } from '../src/db/repositories/licenses.js';
 import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../src/services/license-service.js';
 import { testUnifiedActions } from './test-unified-actions.js';
+import { runAdminScopeSmoke } from './smoke-admin-scope.js';
 
 /**
  * Runtime smoke test with no gateway connection and an in-memory database.
@@ -2903,23 +2905,26 @@ async function main() {
     JSON.stringify(totals),
   );
   ok(
-    'live stats line uses the player count and a Discord-safe queue title format',
-    statsCounter(totals.players, totals.queue) === '🌐10｜⏰3' &&
-      statsCounter(7, 2) === '🌐7｜⏰2' &&
-      statsCounter(-1, 0) === '🌐0｜⏰0' &&
-      !/\s/.test(statsCounter(10, 3)),
+    'live stats line uses the player count and queue count without emoji',
+    statsCounter(totals.players, totals.queue) === '10-online-3-queue' &&
+      statsCounter(7, 2) === '7-online-2-queue' &&
+      statsCounter(-1, 0) === '0-online-0-queue' &&
+      !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\s]/u.test(statsCounter(10, 3)),
     statsCounter(totals.players, totals.queue),
   );
   ok(
-    'stats channel name carries the counts and no words',
-    statsChannelName(10, 3) === '🌐10｜⏰3' &&
-      statsChannelName(0, 0) === '🌐0｜⏰0' &&
-      !/[A-Za-z\s]/.test(statsChannelName(10, 3)),
+    'stats channel name carries the counts in a plain Discord-safe format',
+    statsChannelName(10, 3) === '10-online-3-queue' &&
+      statsChannelName(0, 0) === '0-online-0-queue' &&
+      /^\d+-online-\d+-queue$/.test(statsChannelName(10, 3)) &&
+      !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\s]/u.test(statsChannelName(10, 3)),
   );
   ok(
     'a bare stats channel takes its scope from a styled category name',
     isGlobalStats({ name: '0-online-0-queue', parent: { name: '𝐆𝐋𝐎𝐁𝐀𝐋-𝐒𝐓𝐀𝐓𝐔𝐒' } }) === true &&
       isGlobalStats({ name: '0-online-0-queue', parent: { name: '𝐑𝐔𝐒𝐓-𝐒𝐄𝐑𝐕𝐄𝐑' } }) === false &&
+      isGlobalStats({ name: '12-online-3-queue', parent: { name: 'GLOBAL-STATUS' } }) === true &&
+      isGlobalStats({ name: '12-online-3-queue', parent: { name: 'RUST-SERVER' } }) === false &&
       isGlobalStats({ name: '5-online-1-queue・global-players-queue' }) === true,
   );
   ok(
@@ -2927,7 +2932,8 @@ async function main() {
     claimsStatsChannel({ id: 'stats-a', name: '🌐10｜⏰3', parent: { name: 'COMMUNITY' } }, 'regional', { scope: 'regional' }) === true &&
       claimsStatsChannel({ id: 'stats-a', name: '🌐10｜⏰3', parent: { name: 'COMMUNITY' } }, 'global', { scope: 'regional' }) === false &&
       claimsStatsChannel({ id: 'stats-b', name: '🌐4｜⏰0', parent: { name: 'RUST' } }, 'regional') === true &&
-      claimsStatsChannel({ id: 'stats-c', name: '🌐4｜⏰0', parent: { name: 'COMMUNITY' } }, 'regional') === false,
+      claimsStatsChannel({ id: 'stats-c', name: '🌐4｜⏰0', parent: { name: 'COMMUNITY' } }, 'regional') === false &&
+      claimsStatsChannel({ id: 'stats-d', name: '4-online-0-queue', parent: { name: 'RUST' } }, 'regional') === true,
   );
   ok(
     'the stats loop never claims a player channel that only looks like a counter',
@@ -2949,7 +2955,16 @@ async function main() {
       statsChannelBase('🌐-12--⏰-3') === '' &&
       statsChannelBase('🌐-12｜⏰-3') === '' &&
       statsChannelBase('🌐 2 | ⏰️ 1・global-players-queue') === 'global-players-queue' &&
-      statsChannelBase('🌐2｜⏰1・global-players-queue') === 'global-players-queue',
+      statsChannelBase('🌐2｜⏰1・global-players-queue') === 'global-players-queue' &&
+      statsChannelBase('12-online-3-queue') === '' &&
+      statsChannelBase('<:astro_status:123>・12-online-3-queue・players-queue') === 'players-queue' &&
+      statsChannelBase('<:astro_status:123>・12-online-3-queue') === '' &&
+      statsChannelBase('astro_status1583456783630868632・12-online-3-queue・players-queue') === 'players-queue' &&
+      isGlobalStats({ name: '<:astro_live:123>・global-players-queue' }) === true &&
+      convertLegacyStatsName('🌐10｜⏰3') === '10-online-3-queue' &&
+      convertLegacyStatsName('🌐 10 | ⏰️ 3') === '10-online-3-queue' &&
+      convertLegacyStatsName('12-online-3-queue') === null &&
+      convertLegacyStatsName('👥・players-queue') === null,
   );
   await okAsync('the live stats loop runs serverinfo, locks the queue channel and updates its title', async () => {
     const { startStatsChannelsLoop } = await import('../src/services/stats-channels.js');
@@ -3006,9 +3021,10 @@ async function main() {
       },
       serverInfo: () => ({ players: 12, queue: 3, at: Date.now() }),
     };
+    const expectedTitle = statsChannelName(12, 3);
     const stop = startStatsChannelsLoop(client, { rconManager, intervalMs: 60_000 });
     try {
-      for (let i = 0; i < 60 && channel.name !== '🌐12｜⏰3'; i += 1) {
+      for (let i = 0; i < 60 && channel.name !== expectedTitle; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     } finally {
@@ -3018,7 +3034,10 @@ async function main() {
     const saved = getStatsChannelName(channelId);
     const readOnly = Boolean(everyone) && (BigInt(everyone.deny) & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages;
     if (polls < 1) throw new Error('stats loop did not run serverinfo');
-    if (channel.name !== '🌐12｜⏰3') throw new Error(`stats title stayed ${channel.name}`);
+    if (channel.name !== expectedTitle) throw new Error(`stats title stayed ${channel.name}`);
+    if (/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\s]/u.test(channel.name)) {
+      throw new Error(`stats title is not plain Discord-safe text: ${channel.name}`);
+    }
     if (!saved || saved.base !== 'players-queue') throw new Error(`saved base is ${saved?.base}`);
     if (!readOnly) throw new Error('stats channel was not locked to view only');
     if (getStatsChannelName(staleId)) throw new Error('stale stats row was not removed by the loop');
@@ -3734,7 +3753,7 @@ async function main() {
     })(),
   );
 
-  await okAsync('template apply writes plain names, bold categories and thin channels', async () => {
+  await okAsync('template apply keeps categories bold and channels thin with clean names', async () => {
     const fresh = makeTemplateGuild('Styled Layout');
     const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
     if (result.errors.length > 0) throw new Error(result.errors.join('; '));
@@ -3745,17 +3764,37 @@ async function main() {
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'welcome',
     );
     const emoji = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
-    if (!category || emoji.test(category.name) || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
-      throw new Error(`category is not bold without an emoji: ${category?.name}`);
+    if (
+      !category ||
+      emoji.test(category.name) ||
+      !/[\u{1D400}-\u{1D433}]/u.test(category.name) ||
+      structureIconFromName(category.name) ||
+      /^astro_/i.test(category.name)
+    ) {
+      throw new Error(`category is not clean bold text: ${category?.name}`);
     }
-    if (!welcome || emoji.test(welcome.name) || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
-      throw new Error(`channel is not thin without an emoji: ${welcome?.name}`);
+    if (
+      !welcome ||
+      emoji.test(welcome.name) ||
+      !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name) ||
+      structureIconFromName(welcome.name) ||
+      /^astro_/i.test(welcome.name)
+    ) {
+      throw new Error(`text channel is not clean thin text: ${welcome?.name}`);
     }
     const killfeeds = [...fresh.channels.values()].filter(
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
     );
     if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
-    if (!killfeeds.every((channel) => !emoji.test(channel.name) && !/global|local/i.test(channel.name))) {
+    if (
+      !killfeeds.every(
+        (channel) =>
+          !emoji.test(channel.name) &&
+          !structureIconFromName(channel.name) &&
+          !/^[^\p{L}\p{N}]/u.test(channel.name) &&
+          !/global|local/i.test(channel.name),
+      )
+    ) {
       throw new Error(`bad killfeed channel names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
     }
   });
@@ -3797,6 +3836,8 @@ async function main() {
     fresh.guild.id = guildId;
     const payload = getPresetTemplate('minimal').payload;
     const oldInfo = await fresh.guild.channels.create({ name: '📢・𝐎𝐋𝐃 𝐈𝐍𝐅𝐎', type: ChannelType.GuildCategory });
+    const oldServer = await fresh.guild.channels.create({ name: '🎮・𝐒𝐄𝐑𝐕𝐄𝐑', type: ChannelType.GuildCategory });
+    const oldWelcome = await fresh.guild.channels.create({ name: '👋・𝗐𝖾𝗅𝖼𝗈𝗆𝖾', type: ChannelType.GuildText, parent: oldServer.id });
     const oldEmpty = await fresh.guild.channels.create({ name: '🗑️・old-empty', type: ChannelType.GuildCategory });
     const extra = await fresh.guild.channels.create({ name: 'old-extra', type: ChannelType.GuildText, parent: oldInfo.id });
     const keepSetting = await fresh.guild.channels.create({ name: 'killfeed', type: ChannelType.GuildText, parent: oldInfo.id });
@@ -3843,7 +3884,68 @@ async function main() {
     if (!left.some((channel) => channel.id === ticketChannel.id)) throw new Error('open ticket channel was pruned');
     if (!left.some((channel) => channel.id === previewBoard.id)) throw new Error('preview channel was pruned');
     if (!left.some((channel) => channel.id === oldInfo.id)) throw new Error('category with kept channels was deleted');
+    const renamedServer = left.find((channel) => channel.id === oldServer.id);
+    if (
+      renamedServer?.name !== '𝐒𝐄𝐑𝐕𝐄𝐑' ||
+      structureIconFromName(renamedServer?.name) ||
+      /^astro_/i.test(renamedServer?.name ?? '')
+    ) {
+      throw new Error(`prune did not clean the category name: ${renamedServer?.name}`);
+    }
+    const renamedWelcome = left.find((channel) => channel.id === oldWelcome.id);
+    if (
+      renamedWelcome?.name !== '𝗐𝖾𝗅𝖼𝗈𝗆𝖾' ||
+      structureIconFromName(renamedWelcome?.name) ||
+      /^astro_/i.test(renamedWelcome?.name ?? '')
+    ) {
+      throw new Error(`prune did not clean the text channel name: ${renamedWelcome?.name}`);
+    }
     if (!result.rollback?.id) throw new Error('prune did not save an undo copy');
+  });
+
+  await okAsync('channel cleanup strips old icon and emoji prefixes and converts legacy stats names', async () => {
+    const { applyChannelCleanup, cleanChannelName, stripLegacyEmojiPrefix } = await import('../src/services/channel-cleanup.js');
+    if (stripLegacyEmojiPrefix('🎟️・𝗉𝗅𝖺𝗒𝖾𝗋-𝗌𝗎𝗉𝗉𝗈𝗋𝗍') !== '𝗉𝗅𝖺𝗒𝖾𝗋-𝗌𝗎𝗉𝗉𝗈𝗋𝗍') throw new Error('prefix strip failed');
+    if (stripLegacyEmojiPrefix('welcome') !== 'welcome') throw new Error('plain name changed');
+    if (cleanChannelName('🌐10｜⏰3') !== '10-online-3-queue') throw new Error('legacy stats name was not converted');
+    if (cleanChannelName('welcome') !== null) throw new Error('clean name was flagged');
+    if (cleanChannelName('<:astro_server:1581593854224769045>・𝐒𝐄𝐑𝐕𝐄𝐑') !== '𝐒𝐄𝐑𝐕𝐄𝐑') {
+      throw new Error('custom icon prefix was not removed');
+    }
+    if (cleanChannelName('astro_status1583456783630868632・welcome') !== 'welcome') {
+      throw new Error('mangled icon prefix was not removed');
+    }
+    const make = (id, name, type = ChannelType.GuildText) => {
+      const channel = { id, name, type, setName: async (next) => { channel.name = next; } };
+      return channel;
+    };
+    const category = make('clean-cat', '🎫・𝐒𝐔𝐏𝐏𝐎𝐑𝐓', ChannelType.GuildCategory);
+    const support = make('clean-support', '🎟️・𝗉𝗅𝖺𝗒𝖾𝗋-𝗌𝗎𝗉𝗉𝗈𝗋𝗍');
+    const stats = make('clean-stats', '🌐10｜⏰3');
+    const plain = make('clean-plain', 'welcome');
+    const voice = make('clean-voice', '🎮・lobby', ChannelType.GuildVoice);
+    const guild = {
+      channels: {
+        cache: new Map([[category.id, category], [support.id, support], [stats.id, stats], [plain.id, plain], [voice.id, voice]]),
+      },
+    };
+    const dry = await applyChannelCleanup(guild);
+    if (dry.planned.length !== 4 || dry.renamed !== 0 || !support.name.startsWith('🎟')) {
+      throw new Error('dry run changed channels or missed a prefix');
+    }
+    const result = await applyChannelCleanup(guild, { apply: true });
+    if (result.renamed !== 4 || result.errors.length > 0) throw new Error(JSON.stringify(result.errors));
+    if (
+      category.name !== '𝐒𝐔𝐏𝐏𝐎𝐑𝐓' ||
+      support.name !== '𝗉𝗅𝖺𝗒𝖾𝗋-𝗌𝗎𝗉𝗉𝗈𝗋𝗍' ||
+      stats.name !== '10-online-3-queue' ||
+      plain.name !== 'welcome' ||
+      voice.name !== 'lobby' ||
+      structureIconFromName(category.name) ||
+      structureIconFromName(voice.name)
+    ) {
+      throw new Error('cleanup left a wrong or prefixed name');
+    }
   });
 
   await okAsync('killfeed channels share the same display name and link live settings', async () => {
@@ -3857,7 +3959,15 @@ async function main() {
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'killfeed',
     );
     if (killfeeds.length !== 2) throw new Error(`expected 2 killfeed channels, got ${killfeeds.length}`);
-    if (!killfeeds.every((channel) => !/^[^\p{L}\p{N}]/u.test(channel.name) && !/global|local/i.test(channel.name))) {
+    if (
+      !killfeeds.every(
+        (channel) =>
+          !structureIconFromName(channel.name) &&
+          !/^[^\p{L}\p{N}]/u.test(channel.name) &&
+          normalizeStructureName(channel.name) === 'killfeed' &&
+          !/global|local/i.test(channel.name),
+      )
+    ) {
       throw new Error(`bad killfeed names: ${killfeeds.map((channel) => channel.name).join(', ')}`);
     }
     const settings = getGuildSettings(guildId);
@@ -4160,6 +4270,27 @@ async function main() {
     if (empty.missing.length !== empty.count || empty.uploaded !== 0) {
       throw new Error('icon sheet did not flag missing uploads');
     }
+    const staleSheet = await renderIconSheet({ stale: ['hub'] });
+    if (staleSheet.stale.length !== 1 || staleSheet.stale[0] !== 'hub' || staleSheet.fresh !== sheet.count - 1) {
+      throw new Error('icon sheet did not flag a stale upload');
+    }
+  });
+
+  await okAsync('panels never fall back to unicode emoji icons', async () => {
+    const { iconFromMap, mapEmojiToIcons, entryEmoji } = await import('../src/ui/icons.js');
+    const emoji = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
+    if (iconFromMap('hub', {}, null) !== '') throw new Error('missing upload returned an icon');
+    if (iconFromMap('hub', { hub: '123' }, null) !== '<:astro_hub:123>') throw new Error('icon map lookup failed');
+    const stripped = mapEmojiToIcons('🎟️ Ticket and ⚙️ settings', () => '');
+    if (stripped !== 'Ticket and settings' || emoji.test(stripped)) {
+      throw new Error(`missing icon text was not cleaned: ${stripped}`);
+    }
+    if (!/^<:astro_hub:\d+>$/.test(entryEmoji({ icon: 'hub', emoji: '✨' }))) {
+      throw new Error('entryEmoji did not use the uploaded icon');
+    }
+    if (entryEmoji({ icon: 'missing', emoji: '✨' }) !== '' || entryEmoji({ label: 'No icon' }) !== '') {
+      throw new Error('entryEmoji fell back to unicode emoji');
+    }
   });
 
   await okAsync('preview generator includes Game Setup and open menus', async () => {
@@ -4179,6 +4310,9 @@ async function main() {
     }
     if (!pkg.scripts?.previews || !pkg.scripts?.['previews:upload']) {
       throw new Error('preview generator npm scripts are missing');
+    }
+    if (!pkg.scripts?.['channels:clean'] || !fs.readFileSync('scripts/package.sh', 'utf8').includes('--desktop')) {
+      throw new Error('channel cleanup or desktop package option is missing');
     }
   });
 
@@ -4214,6 +4348,43 @@ async function main() {
         if (r < 200 || g < 200 || b < 200) throw new Error(`${key} has a colored pixel (${r},${g},${b})`);
       }
       if (painted === 0) throw new Error(`${key} drew nothing at 32 px`);
+    }
+  });
+
+  await okAsync('icon freshness check finds fresh, stale, missing and mismatched icons', async () => {
+    const { checkIconFreshness } = await import('../src/services/icon-freshness.js');
+    const { iconPng } = await import('../src/ui/icon-render.js');
+    const keys = ['hub', 'check'];
+    const ids = { hub: '1001', check: '1002' };
+    const pngs = { hub: await iconPng('hub'), check: await iconPng('check') };
+    const makeFetch = ({ stale = false, missing = false } = {}) => async (url) => {
+      const link = String(url);
+      if (link.includes('/applications/')) {
+        const items = keys
+          .filter((key) => !(missing && key === 'hub'))
+          .map((key) => ({ id: ids[key], name: `astro_${key}` }));
+        return new Response(JSON.stringify({ items }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      const match = link.match(/emojis\/(\d+)\.png/);
+      const key = match ? keys.find((item) => ids[item] === match[1]) : null;
+      if (!key) return new Response('missing', { status: 404 });
+      const bytes = stale && key === 'hub' ? Buffer.from('different png') : pngs[key];
+      return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+    };
+    const fresh = await checkIconFreshness({ token: 't', appId: 'a', ids, iconKeys: keys, fetchImpl: makeFetch() });
+    if (!fresh.ok || fresh.fresh !== 2 || fresh.stale.length > 0) throw new Error('fresh icons were not reported fresh');
+    const stale = await checkIconFreshness({ token: 't', appId: 'a', ids, iconKeys: keys, fetchImpl: makeFetch({ stale: true }) });
+    if (stale.ok || stale.stale[0] !== 'hub' || stale.fresh !== 1) throw new Error('stale icon was not reported stale');
+    const missing = await checkIconFreshness({ token: 't', appId: 'a', ids, iconKeys: keys, fetchImpl: makeFetch({ missing: true }) });
+    if (missing.ok || missing.missingLive[0] !== 'hub') throw new Error('missing live icon was not reported');
+    const local = await checkIconFreshness({ ids: { hub: '1001' }, iconKeys: keys, offline: true });
+    if (local.ok || local.missingInMap[0] !== 'check') throw new Error('missing map id was not reported');
+    const { iconFreshnessIssues } = await import('../src/services/icon-freshness.js');
+    if (!iconFreshnessIssues(stale).some((line) => line.includes('--stale'))) {
+      throw new Error('stale issue does not name the --stale upload option');
+    }
+    if (!fs.readFileSync('scripts/upload-app-icons.js', 'utf8').includes('--stale')) {
+      throw new Error('icon upload script does not support --stale');
     }
   });
 
@@ -8108,6 +8279,7 @@ async function main() {
     JSON.stringify({ fields: adminPayload?.embeds?.[0]?.data?.fields?.length, issues: payloadLimitIssues(adminPayload) }),
   );
 
+  await runAdminScopeSmoke({ ok, okAsync });
   await testUnifiedActions({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
   await testEventsTools({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
   await testRaidAndNodes({ ok, okAsync, makeCtx, registry });

@@ -48,8 +48,9 @@ export function formatEmbedText(text) {
   }
 
   return mapOutsideInlineCode(text, (chunk) => {
-    // Embed text uses the uploaded SVG icons too, so panels never show raw
-    // unicode emoji when the icon set is available. Unknown emoji stay as-is.
+    // Embed text uses the uploaded SVG icons too. Known emoji become icons;
+    // when an upload is missing, the emoji is removed instead of falling back
+    // to unicode. Unknown emoji stay as-is.
     let output = applyIcons(chunk).replace(COMMAND_PATTERN, '`/$1`');
     if (channels?.size) {
       output = output.replace(CHANNEL_PATTERN, (match, name) => {

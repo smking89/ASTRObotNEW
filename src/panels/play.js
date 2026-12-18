@@ -1,8 +1,8 @@
 import { ButtonStyle } from 'discord.js';
-import { COLORS, EMOJI } from '../config/constants.js';
+import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
-import { icon, iconFallback } from '../ui/icons.js';
+import { icon } from '../ui/icons.js';
 import { balances } from '../services/economy-service.js';
 import { formatCoins } from '../utils/format.js';
 import { getGameConfig } from '../services/games/game-config.js';
@@ -42,6 +42,7 @@ export const MULTIPLAYER_CATALOG = Object.freeze([
 
 const ADMIN = 'admin';
 const MODE_LABEL = { solo: 'Solo', multiplayer: '1v1' };
+const gameLabel = (game) => [icon(game.icon), game.label].filter(Boolean).join(' ');
 
 function planAllowsSolo(plan, gameId) {
   return plan.features.fullGames || CORE_SOLO_GAMES.includes(gameId);
@@ -119,7 +120,7 @@ export default {
       return {
         embeds: [
           buildEmbed({
-            title: `${EMOJI.game} Games & Casino`,
+            title: `${icon('games')} Games & Casino`,
             color: config.enabled ? COLORS.brand : COLORS.warning,
             description:
               'Choose a game from the menu to open its wager prompt. Solo games settle instantly or keep their controls in the game message. Staff can use **Configure** for game and prize-pool settings, or **Quick Setup** to enable every game with the default wager range.',
@@ -131,13 +132,13 @@ export default {
               },
               { name: 'Wager range', value: `${formatCoins(config.minWager)}–${formatCoins(config.maxWager)}`, inline: true },
               { name: 'Jackpot', value: formatCoins(jackpot.balance), inline: true },
-              { name: 'Casino status', value: config.enabled ? '🟢 Open' : '🔴 Closed', inline: true },
+              { name: 'Casino status', value: config.enabled ? `${icon('check')} Open` : `${icon('ban')} Closed`, inline: true },
               {
                 name: 'Available games',
-                value: soloGames.length ? soloGames.map((game) => `${iconFallback(game.icon) || game.emoji} ${game.label}`).join(' · ') : 'No solo games enabled.',
+                value: soloGames.length ? soloGames.map(gameLabel).join(' · ') : 'No solo games enabled.',
                 inline: false,
               },
-              { name: '🎁 Game prize pools', value: prizePoolSummary, inline: false },
+              { name: `${icon('rewards')} Game prize pools`, value: prizePoolSummary, inline: false },
             ],
             footer: baseFooter,
           }),
@@ -161,7 +162,7 @@ export default {
       return {
         embeds: [
           buildEmbed({
-            title: `${EMOJI.game} Astro Casino · ${MODE_LABEL[mode]}`,
+            title: `${icon('games')} Astro Casino · ${MODE_LABEL[mode]}`,
             color: config.enabled ? COLORS.brand : COLORS.warning,
             description: 'Choose the server this session belongs to, then pick a game.',
             fields: [
@@ -212,7 +213,7 @@ export default {
     }
 
     const fields = games.length
-      ? games.map((game) => ({ name: `${iconFallback(game.icon) || game.emoji} ${game.label}`, value: game.blurb, inline: true }))
+      ? games.map((game) => ({ name: gameLabel(game), value: game.blurb, inline: true }))
       : [{ name: 'Games', value: 'None enabled', inline: true }];
 
     const controls = [];
@@ -246,7 +247,7 @@ export default {
     return {
       embeds: [
         buildEmbed({
-          title: `${EMOJI.game} Astro Casino · ${MODE_LABEL[mode]}`,
+          title: `${icon('games')} Astro Casino · ${MODE_LABEL[mode]}`,
           color: config.enabled && modeEnabled ? COLORS.brand : COLORS.warning,
           description,
           fields: [

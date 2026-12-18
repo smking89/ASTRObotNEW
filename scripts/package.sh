@@ -5,15 +5,20 @@ cd "$(dirname "$0")/.."
 
 archive="astrobot.zip"
 temporary="astrobot-new.zip"
-mode="${1:-build}"
+mode="build"
+copy_desktop=0
+desktop_dir="${ASTROBOT_DESKTOP_DIR:-${XDG_DESKTOP_DIR:-$HOME/Desktop}}"
 
-case "$mode" in
-  build|--check|--validate) ;;
-  *)
-    echo "usage: $0 [--check|--validate]" >&2
-    exit 2
-    ;;
-esac
+for arg in "$@"; do
+  case "$arg" in
+    --check|--validate) mode="check" ;;
+    --desktop) copy_desktop=1 ;;
+    *)
+      echo "usage: $0 [--check|--validate] [--desktop]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 for command in zip unzip; do
   if ! command -v "$command" >/dev/null 2>&1; then
@@ -54,7 +59,7 @@ validate_archive() {
   printf 'Validated %s (%s entries, %s)\n' "$file" "$count" "$(du -h "$file" | cut -f1)"
 }
 
-if [[ "$mode" == "--check" || "$mode" == "--validate" ]]; then
+if [[ "$mode" == "check" ]]; then
   validate_archive "$archive"
   exit 0
 fi
@@ -92,3 +97,14 @@ mv -f "$temporary" "$archive"
 trap - EXIT
 
 printf 'Created %s (%s)\n' "$archive" "$(du -h "$archive" | cut -f1)"
+
+if [[ "$copy_desktop" == "1" ]]; then
+  if [[ ! -d "$desktop_dir" ]]; then
+    echo "Desktop folder not found: $desktop_dir" >&2
+    exit 1
+  fi
+  desktop_archive="$desktop_dir/$(basename "$archive")"
+  cp -f "$archive" "$desktop_archive"
+  validate_archive "$desktop_archive"
+  printf 'Updated %s\n' "$desktop_archive"
+fi

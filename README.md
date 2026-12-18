@@ -422,12 +422,12 @@ Events**.
 - **Role gates** let owners pick Discord roles for each feature in `/config` → **Feature roles** (Shop, Marketplace, Casino, LFG, Claim, Battle Pass, Teams, Bounties, Challenges, Referrals, Leaderboards, Events, Support, Moderation, Free roles and Dial-A-Ride). Empty means everyone; staff and admins always pass. Role settings use native Discord role pickers in `/config` and `/set`, and templates ship Rider, Pilot and Driver roles wired to Dial-A-Ride.
 - The **Staff Panel** (`/mod-panel` or the posted staff card) holds Moderation, Staff management, Wipes and Server status. The **Admin Panel** (`/admin-panel`) holds every administrator tool. The **Owner Panel** (`/admin-panel` for owners) adds templates, setup wizard, licenses, analytics, backups and every server setting.
 - The official layout also posts the **Astro Staff & Dev Panel** card in the private staff panel channel. It opens for Astro staff and developers: developer administration, licenses, server fleet, templates, announcements, analytics, marketplace, status, wipes, polls, QR broadcasts, Zone HUDs and signs. Developer administration stays limited to the developer allowlist and a developer guild.
-- Templates can update a live server with **Update & prune**: matching channels keep their messages and move into the new categories, missing structure and panels are added, and extra channels and empty categories are removed. Protected system channels and channels referenced in server settings stay. The apply saves a 24-hour undo copy. **Confirm & replace server** still does a full wipe and rebuild.
+- Templates can update a live server with **Update & prune**: matching channels keep their messages and move into the new categories, old emoji, custom icon and mangled prefixes are removed from channel and category names, missing structure and panels are added, and extra channels and empty categories are removed. Protected system channels and channels referenced in server settings stay. The apply saves a 24-hour undo copy. **Confirm & replace server** still does a full wipe and rebuild. Use `npm run channels:clean` to preview or `-- --apply` to clean live category and channel names.
 
 Every built-in layout posts a Player Panel card in the public control-panel channel, a Support card, and Staff, Admin and Owner panel cards in the private staff panel channel. The standalone QR Broadcasts and Signs cards are gone; both panels open from the Admin and Owner menus.
-- Built-in templates use plain category and channel names with no emoji prefixes. Categories use bold unicode letters and channels use thin unicode letters. Roles keep plain names. Every template creates two `killfeed` channels: one for the local killfeed and one for the global killfeed. Both keep the same display name; the bot links them to `channels.killfeed` and `channels.globalKillfeed` on apply.
+- Built-in templates keep channel and category names plain. Categories use bold unicode letters and channels use thin unicode letters. No unicode emoji or custom icon markup is added to names. Roles keep plain names. Every template creates two `killfeed` channels: one for the local killfeed and one for the global killfeed. Both keep the same plain display name; the bot links them to `channels.killfeed` and `channels.globalKillfeed` on apply.
 - Built-in layouts are panel-first with four categories: **Server** (welcome, general-chat, control-panel, bot-updates, local players-queue and local killfeed), **Global** (global players-queue and global killfeed), **Support** (player-support, plus bot-owner-support in official/network layouts, and ticket channels) and **Staff** (staff-panel). Both killfeed channels use the same `killfeed` name and are linked by settings. Other features live in the panels, not in their own channels.
-- The **players-queue** channel is read only. Its name updates from RCON `serverinfo` as **`🌐<players>｜⏰<queue>`**; the refresh interval is set by `STATS_CHANNELS_INTERVAL_SECONDS` (default 60 seconds). Every update runs `serverinfo`, then updates the regional and global counters. Discord allows two renames per ten minutes per channel, so the loop uses that rolling limit when the interval is shorter. Channel matching accepts spaces, Discord's hyphen form, and old count formats.
+- The **players-queue** channel is read only. Its name updates from RCON `serverinfo` as **`<players>-online-<queue>-queue`** (for example `10-online-3-queue`); the refresh interval is set by `STATS_CHANNELS_INTERVAL_SECONDS` (default 60 seconds). Every update runs `serverinfo`, then updates the regional and global counters. Discord allows two renames per ten minutes per channel, so the loop uses that rolling limit when the interval is shorter. Channel matching accepts spaces, Discord's hyphen form, old icon or emoji prefixes, and hyphen count formats.
 
 Plan roles (`ASTRO PRO`, `VIP`, `Donator`, `Business`, `Creator`) are created only in the
 developer guild. A template applied in any other server skips them.
@@ -439,10 +439,13 @@ The bot ships its own SVG icons. The art lives in `src/ui/icon-art.js` and is wr
 application emoji (`astro_<name>`) and saves the ids in `data/app-emojis.json`.
 
 - Panels, buttons, select menus and embed text use the uploaded SVG icons instead of unicode emoji.
-- A server without uploads keeps the unicode fallback, so a panel never breaks.
+- Panels never fall back to unicode emoji. If an upload is missing, a button or menu option keeps its label with no icon, and embed text drops the old emoji.
 - Channel and role names in templates stay plain: Discord does not allow custom emoji in names.
 - `npm run icons:app -- --only <key>` replaces one uploaded icon without changing the other ids.
-- Staff can open `/icons` to see every icon, its app emoji id and any missing uploads.
+- `npm run icons:app -- --stale` replaces only stale or missing icons.
+- `npm run icons:check` compares every live app emoji PNG with the local SVG art and reports missing or stale icons. Add `-- --offline` to check only `data/app-emojis.json`.
+- The bot runs the freshness check at boot and every 30 minutes. It sends one alert to the bot log channel for each new set of stale or missing icons.
+- Staff can open `/icons` to see every icon, its app emoji id, and any missing or stale uploads.
 - Use `npm run previews` to rebuild the panel preview images and `npm run previews:upload` to update `#bot-previews`.
 - Use `/features` for the full feature catalogue.
 
@@ -513,7 +516,7 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
 - The manager keeps one WebRCON connection per enabled server, reconnects with backoff, and fans
   frames out to the parser.
 - The live `global-players-queue` and per-server `players-queue` channels are view-only. The bot
-  denies post permissions and updates only the channel name (for example `🌐0｜⏰0`) from SQLite
+  denies post permissions and updates only the channel name (for example `0-online-0-queue`) from SQLite
   `server_live_stats`; it never posts stats messages. Old bot messages in those channels are
   removed once per process, and automation alert targets refuse those channel ids.
 - Killfeed layout is a template with `{killer}`, `{victim}`, `{weapon}`, `{distance}`, `{grid}`,
@@ -546,6 +549,29 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
 > Without an owner in the log line, damage is still forwarded to the defending team channel but
 > cannot be attributed to a specific clan.
 
+### Admin Scope
+
+- Server Owners configure Admin Scope from the Owner Panel (`/owner` → **Admin Scope**) or
+  `/admin-scope panel`. `/admin-scope toggle` enables or disables enforcement without clearing saved
+  lists and settings. `/admin-scope test` sends a simulated alert to the log channel and Owner DM.
+- Blacklist exact Rust item shortnames, configured kits, and turn on Smart Kit Guard to block kits
+  that contain a restricted item. Non-owner staff item deliveries, spawns and kit claims/gifts are
+  blocked before RCON; in-game Admin Menu spawn lines are matched from the WebRCON stream.
+- In-game `[SERVER] Giving ...` lines without a staff actor check `global.players` and
+  `global.users` for the only active non-owner staff member. If unknown or ambiguous, the
+  violation is log-only: no player is punished. A missing-actor line never targets the recipient.
+- Punishments: Log & Block Only, Kick, Temp-Ban (with modal duration such as `1h`, `12h`, `24h`,
+  `7d`, `30d`) and Permanent Ban. Target the staff violator only or both staff and recipient.
+- Inventory cleanup: off, strip banned items with `inventory.clearitemfromplayers`, or wipe with
+  `inventory.clearinventory`; optional corpse cleanup uses `inventory.removefromcorpses`.
+- Optional native sync uses `banitem "<shortname>" "NoItemSpawn"` and `unbanitem "<shortname>"`.
+  Turning Native Item Ban Sync off runs `unbanitem` for every synced item and saves the config.
+  Every violation is logged in `admin_scope_logs` with a unique Case ID, posted to the configured
+  log channel, and sent to the Owner by DM. Failed Owner DMs (for example Discord error 50007) are
+  caught and mention the Owner in the log channel embed.
+- Temp-bans are stored in `admin_scope_tempbans`; a 60-second background sweep runs `unban` and
+  `server.writecfg` when each temp-ban expires.
+
 ## Scripts
 
 | Command | Purpose |
@@ -557,7 +583,10 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
 | `npm run check` | Load every module and validate the command tree (no Discord connection) |
 | `npm run smoke` | In-memory runtime test: economy, XP, parser, killfeed, protection, all game engines, every panel render, a settings edit |
 | `npm run package` | Rebuild `astrobot.zip` without secrets, runtime data or dependencies |
+| `npm run package -- --desktop` | Rebuild `astrobot.zip` and copy it to `~/Desktop/astrobot.zip` |
 | `npm run package -- --check` | Validate the existing `astrobot.zip` without rebuilding it |
+| `npm run icons:check` | Check that uploaded app emoji match the SVG icon art (`-- --offline` skips Discord) |
+| `npm run channels:clean` | Preview old icon and emoji prefix cleanup on channel and category names (`-- --apply` renames them) |
 | `npm run audit-panels` | Audit every registered panel and deploy missing entry panels (`-- --deploy`) |
 | `npm run deploy:global-killfeed` | Create/configure the global killfeed channel for the selected guild |
 | `npm run rcon:listen` | Print raw WebRCON frames and parsed events for one server (`--save` and `--replay` supported) |

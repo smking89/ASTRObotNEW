@@ -41,9 +41,15 @@ const LINE = new RegExp(`^${COUNT_LINE}$`, 'u');
  * Counter prefix: the plain "3-online-1-queue" form, the compact
  * "🌐10｜⏰️3" form, the older spaced form and its Discord-rendered hyphen
  * forms, so a live channel keeps its label through the first rename.
+ * A leading SVG icon prefix is stripped before the match.
  */
 const COUNT_PREFIX = '🌐[\\s-]*\\d*[\\s-]*(?:[｜|]|-+)[\\s-]*⏰\\uFE0F?[\\s-]*\\d*';
 const PREFIX = new RegExp(`^(?:\\d+-online-\\d+-queue|${COUNT_PREFIX})`, 'u');
+const stripIconPrefix = (name) =>
+  String(name ?? '').replace(
+    /^(?:(?:<a?:[A-Za-z0-9_~]+:\d+>|astro_[A-Za-z0-9_~]+?\d{10,})[\s・|｜\-–—:]*)+/u,
+    '',
+  );
 /** Label used when the suffix was lost in an earlier rename. */
 export const DEFAULT_STATS_BASE = Object.freeze({
   global: 'global-players-queue',
@@ -60,17 +66,16 @@ const renameHistory = new Map();
 const cleaned = new Set();
 
 /**
- * Live channel name, for example "🌐10｜⏰3". The numbers come from the
- * latest RCON `serverinfo` snapshot; the label is dropped after the first
- * rename so only the live counts stay in the title. No spaces: Discord turns
- * a space in a channel name into a hyphen, which made the title look broken.
+ * Live counter text, for example "10-online-3-queue". The numbers come from
+ * the latest RCON `serverinfo` snapshot; the label is dropped after the first
+ * rename so only the live counts stay in the title. No emoji and no spaces.
  */
 export function statsCounter(players, queue) {
   const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
-  return `🌐${count(players)}｜⏰${count(queue)}`.slice(0, 100);
+  return `${count(players)}-online-${count(queue)}-queue`.slice(0, 100);
 }
 
-/** The name a claimed stats channel gets: the counts and nothing else. */
+/** The name a claimed stats channel gets: the live counts only. */
 export function statsChannelName(players, queue) {
   return statsCounter(players, queue);
 }
@@ -78,22 +83,32 @@ export function statsChannelName(players, queue) {
 /** Server icons and names often use styled letters ("𝐆𝐋𝐎𝐁𝐀𝐋"); NFKC maps them to ASCII. */
 const plain = (value) => String(value ?? '').normalize('NFKC');
 
-/** The channel label without the counts: "🌐3｜⏰️1・players-queue" -> "players-queue". */
+/** The channel label without the icon prefix and counts: "...・players-queue" -> "players-queue". */
 export function statsChannelBase(name) {
-  return String(name ?? '')
+  return stripIconPrefix(name)
     .replace(PREFIX, '')
     .replace(/^[\s・-]+/u, '')
     .trim();
 }
 
+/** Converts an old emoji count-only name to the plain counter name, or null. */
+export function convertLegacyStatsName(name) {
+  const plain = stripIconPrefix(name);
+  if (!PREFIX.test(plain) || statsChannelBase(name)) return null;
+  const numbers = plain.match(/\d+/g) ?? [];
+  if (numbers.length < 2) return null;
+  const next = statsCounter(numbers[0], numbers[1]);
+  return next === plain ? null : next;
+}
+
 /**
- * Decides whether a stats channel is the global one. A bare "🌐0｜⏰️0" keeps
- * no scope in its name, so the parent category decides instead.
+ * Decides whether a stats channel is the global one. A bare
+ * "0-online-0-queue" keeps no scope in its name, so the parent decides.
  */
 export function isGlobalStats(channel, name = channel?.name) {
   // The prefix keeps its full-width bar, so test it on the raw name. NFKC is
   // only for the styled letters in the label and category name.
-  const raw = String(name ?? '');
+  const raw = stripIconPrefix(name);
   const base = statsChannelBase(raw);
   if (/global|network/i.test(plain(base || raw))) return true;
   // A bare counter keeps no scope in its name, so the parent decides.
@@ -108,7 +123,7 @@ export function isGlobalStats(channel, name = channel?.name) {
  *
  * A channel is only claimed when its label names a players/queue board, or
  * when it carries the counts alone inside the matching category. A player
- * channel such as "🌐 5｜⏰ 2・general" is never renamed.
+ * channel such as "5-online-2-queue・general" is never renamed.
  */
 export function claimsStatsChannel(channel, scope, known = null) {
   // After the first rename the name carries only counts, so a stored row is
@@ -119,15 +134,15 @@ export function claimsStatsChannel(channel, scope, known = null) {
 }
 
 function claimsByName(channel, scope) {
-  const name = String(channel?.name ?? '');
+  const name = stripIconPrefix(channel?.name);
   const base = statsChannelBase(name);
   const global = isGlobalStats(channel, name);
   if (scope === 'global' ? !global : global) return false;
   if (/player/i.test(plain(base)) && /queue/i.test(plain(base))) return true;
   if (PREFIX.test(name) && !base) {
     // A bare counter is only ours inside a status/server category. Without
-    // that guard a player channel called "🌐0｜⏰0" in any category would be
-    // renamed by the loop.
+    // that guard a player channel called "0-online-0-queue" in any category
+    // would be renamed by the loop.
     const parent = plain(channel?.parent?.name);
     if (scope === 'global') return /global|network/i.test(parent);
     return /rust|server|status|queue/i.test(parent);

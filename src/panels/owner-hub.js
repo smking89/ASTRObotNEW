@@ -14,7 +14,7 @@ export function ownerHubPayload(params = {}) {
       'Server owner tools: templates, setup, licenses, plans, analytics, backups, staff roles and every server setting. Admins can use it too; each destination re-checks your role.',
     destinations: HUB_ADMIN_DESTINATIONS,
     highlights:
-      'Templates · setup wizard · config · features · licenses · analytics · backups · staff panel · announcements · events · QR broadcasts · Zone HUDs · signs · shop · kits · VIP store · wipes · status',
+      'Templates · setup wizard · config · features · licenses · analytics · backups · Admin Scope · staff panel · announcements · events · QR broadcasts · Zone HUDs · signs · shop · kits · VIP store · wipes · status',
     footer: 'AstroBot panel · owner',
     color: COLORS.gold,
     buttons: [
@@ -26,6 +26,7 @@ export function ownerHubPayload(params = {}) {
     ],
     extraRows: [
       row(
+        button({ id: customId('openpanel-admin', 'admin-scope'), label: 'Admin Scope', emoji: icon('lock'), style: 1 }),
         button({ id: customId('ownertools', 'db-backup'), label: 'Backup database', emoji: icon('item'), style: 2 }),
       ),
     ],

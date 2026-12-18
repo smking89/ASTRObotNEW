@@ -6,8 +6,8 @@
  * rendered to PNG by `npm run icons` and uploaded as guild emoji, because
  * Discord does not accept SVG in buttons or embeds.
  *
- * `fallback` is the unicode emoji used when a guild has no uploaded copy, so a
- * panel always renders even before the icons exist.
+ * `fallback` is the old unicode emoji used to map source text to the SVG icon.
+ * Panels never show it as a fallback; missing uploads show no icon.
  */
 export const ICON_ART = Object.freeze({
   hub: {
@@ -25,6 +25,18 @@ export const ICON_ART = Object.freeze({
   support: {
     fallback: '🛟',
     body: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/>',
+  },
+  chat: {
+    fallback: '🗨️',
+    body: '<path d="M4 5.5h16a2 2 0 012 2v8a2 2 0 01-2 2h-7l-4.5 3.5V17.5H4a2 2 0 01-2-2v-8a2 2 0 012-2z"/><path d="M7.5 10h.01M12 10h.01M16.5 10h.01"/>',
+  },
+  hash: {
+    fallback: '#️⃣',
+    body: '<path d="M9.5 3.5L7.5 20.5M16.5 3.5l-2 17M4 8.5h16M3.5 15.5h16"/>',
+  },
+  voice: {
+    fallback: '🔈',
+    body: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>',
   },
   ticket: {
     fallback: '🎟️',
@@ -499,6 +511,9 @@ export const EMOJI_TO_ICON = Object.freeze({
   '⭐': 'star',
   '📋': 'features',
   '📖': 'wiki',
+  '🗨️': 'chat',
+  '#️⃣': 'hash',
+  '🔈': 'voice',
   '🎫': 'ticket',
   '🎟️': 'ticket',
   '🎟': 'ticket',

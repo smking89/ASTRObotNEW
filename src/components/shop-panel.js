@@ -189,7 +189,18 @@ export default {
 
       if (isItem) {
         try {
-          const result = await deliverItemProduct({ guildId: ctx.guildId, userId: ctx.userId, product });
+          const result = await deliverItemProduct({
+            guildId: ctx.guildId,
+            userId: ctx.userId,
+            product,
+            actor: {
+              id: ctx.userId,
+              member: ctx.member ?? null,
+              grants: ctx.grants ?? null,
+              guild: ctx.guild ?? null,
+              client: ctx.client ?? null,
+            },
+          });
           delivered.push(
             result.confirmation === 'confirmed'
               ? `**x${result.quantity} ${product.name}** to \`${result.gamertag}\` in game (server confirmed)`
@@ -201,7 +212,7 @@ export default {
             credit({ guildId: ctx.guildId, userId: ctx.userId, amount: price, kind: 'shop_refund', respectCap: false });
           }
           log.warn(`Item delivery failed for ${ctx.userId}; refunded ${price}`, error);
-          if (error instanceof ValidationError && /Combat Locked/i.test(error.message)) throw error;
+          if (error instanceof ValidationError && (/Combat Locked/i.test(error.message) || /^Admin Scope/.test(error.message))) throw error;
           throw new ValidationError('The server rejected the delivery, so your purchase was refunded. Try again in a moment.');
         }
       }

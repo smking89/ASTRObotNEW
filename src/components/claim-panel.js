@@ -112,7 +112,18 @@ export default {
       }
       if (result.kit) {
         try {
-          await provideKit({ guildId: ctx.guildId, userId: ctx.userId, kit: { name: result.kit, price: 0 }, gamertag: null });
+          await provideKit({
+            guildId: ctx.guildId,
+            userId: ctx.userId,
+            kit: { name: result.kit, price: 0 },
+            gamertag: null,
+            actorId: ctx.userId,
+            actorMember: ctx.member ?? null,
+            actorGrants: ctx.grants ?? null,
+            guild: ctx.guild ?? null,
+            client: ctx.client ?? null,
+            source: 'AstroBot Command',
+          });
           extras.push(`**${result.kit}** kit`);
         } catch {
           extras.push(`**${result.kit}** kit queued`);

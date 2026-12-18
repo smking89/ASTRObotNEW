@@ -54,6 +54,9 @@ import { tickVipPurchases, tickVipRestocks } from './vip-store-service.js';
 import { refreshPanelCards } from './panel-deploy.js';
 import { reloadIcons } from '../ui/icons.js';
 import { pruneAllGuildIcons } from './icon-prune.js';
+import { checkIconFreshness, iconFreshnessIssues } from './icon-freshness.js';
+import { sendStaffAlert } from './staff-alerts.js';
+import { processDueAdminScopeTempbans } from './admin-scope.js';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -194,7 +197,7 @@ export function startJobs(client) {
       try {
         parts.push(fs.readFileSync(file));
       } catch {
-        // A missing map falls back to the unicode emoji.
+        // A missing map renders labels without icons.
       }
     }
     return Buffer.concat(parts);
@@ -210,7 +213,7 @@ export function startJobs(client) {
         await refreshPanelCards({ guild }).catch(() => 0);
       }
     } catch {
-      // No map yet: every panel keeps its unicode fallback.
+      // No map yet: panels render labels without icons.
     }
   };
   const iconCardLoop = setInterval(() => {
@@ -225,6 +228,45 @@ export function startJobs(client) {
       .finally(() => refreshCardsForIcons().catch(() => {}));
   }, 45_000);
   firstIconRefresh.unref?.();
+
+  // Compare the uploaded app emoji with the local SVG art. Staff get one alert
+  // in #bot-logs for each new set of stale or missing icons.
+  let iconFreshnessHash = null;
+  let iconFreshnessRunning = false;
+  const checkIconFreshnessNow = async () => {
+    if (iconFreshnessRunning || !env.discord.token || !env.discord.clientId) return;
+    iconFreshnessRunning = true;
+    try {
+      const result = await checkIconFreshness({ token: env.discord.token, appId: env.discord.clientId });
+      if (result.ok) {
+        iconFreshnessHash = null;
+        return;
+      }
+      const issues = iconFreshnessIssues(result);
+      const hash = crypto.createHash('sha1').update(issues.join('\n')).digest('hex');
+      if (hash === iconFreshnessHash) return;
+      log.warn(`Icon freshness check found ${issues.length} issue(s).`);
+      const alerted = await sendStaffAlert(client, {
+        kind: 'iconFreshness',
+        description: issues.slice(0, 10).map((line) => `• ${line}`).join('\n'),
+        color: COLORS.warning,
+        fields: [{ name: 'Icons', value: `${result.fresh}/${result.total} fresh`, inline: true }],
+      });
+      if (alerted) iconFreshnessHash = hash;
+    } catch (error) {
+      log.warn(`Icon freshness check failed: ${error.message}`);
+    } finally {
+      iconFreshnessRunning = false;
+    }
+  };
+  const iconFreshnessLoop = setInterval(() => {
+    checkIconFreshnessNow().catch(() => {});
+  }, 30 * 60_000);
+  iconFreshnessLoop.unref?.();
+  const firstIconFreshness = setTimeout(() => {
+    checkIconFreshnessNow().catch(() => {});
+  }, 75_000);
+  firstIconFreshness.unref?.();
 
   const partnerRoleLoop = setInterval(() => {
     grantPartnerRoles(client).catch((error) => log.warn('Partner role sweep failed', error));
@@ -315,6 +357,23 @@ export function startJobs(client) {
     sweepAnnouncementRetries({ client, rconManager }).catch((error) => log.warn('Announcement retry failed', error));
   }, 20_000);
   firstDeliverySweep.unref?.();
+
+  // Admin Scope temp-bans: check every 60 seconds and unban expired players,
+  // then save the console config so the unban survives a restart.
+  let adminScopeTempbanSweepRunning = false;
+  const sweepAdminScopeTempbans = () => {
+    if (adminScopeTempbanSweepRunning) return;
+    adminScopeTempbanSweepRunning = true;
+    processDueAdminScopeTempbans({ rconManager, client })
+      .catch((error) => log.warn('Admin Scope temp-ban sweep failed', error))
+      .finally(() => {
+        adminScopeTempbanSweepRunning = false;
+      });
+  };
+  const adminScopeTempbanLoop = setInterval(sweepAdminScopeTempbans, 60_000);
+  adminScopeTempbanLoop.unref?.();
+  const firstAdminScopeTempbanSweep = setTimeout(sweepAdminScopeTempbans, 15_000);
+  firstAdminScopeTempbanSweep.unref?.();
 
   const shopSweep = setInterval(() => {
     runShopMaintenance({ client }).catch((error) => log.warn('Shop maintenance failed', error));
@@ -525,6 +584,8 @@ export function startJobs(client) {
       clearTimeout(firstPollSweep);
       clearInterval(deliverySweeper);
       clearTimeout(firstDeliverySweep);
+      clearInterval(adminScopeTempbanLoop);
+      clearTimeout(firstAdminScopeTempbanSweep);
       clearInterval(shopSweep);
       clearTimeout(firstShopSweep);
       clearInterval(wipeLoop);
@@ -546,6 +607,8 @@ export function startJobs(client) {
       clearInterval(partnerRoleLoop);
       clearTimeout(firstPartnerRoles);
       clearInterval(iconCardLoop);
+      clearInterval(iconFreshnessLoop);
+      clearTimeout(firstIconFreshness);
       clearInterval(previewHealthLoop);
       clearTimeout(firstPreviewHealth);
       clearTimeout(firstIconRefresh);

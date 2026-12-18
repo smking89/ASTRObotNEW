@@ -12,6 +12,7 @@ import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { sendLogged } from './delivery-log.js';
+import { interceptAstroBotAdminScope } from './admin-scope.js';
 import { partnerKitExpired, partnerKitRemainingMinutes } from './partner-board.js';
 import { chatTriggerKey, quickChatPhrase } from '../utils/chat-text.js';
 
@@ -65,10 +66,53 @@ export function emoteBindAllows(bind, member, settings) {
  * Delivers a registered kit: charges the price, records inventory and fires the
  * RCON command (queued as inventory when the server is offline).
  */
-export async function provideKit({ guildId, userId, kit, gamertag = null, connection = null, dedupeKey = null }) {
+export async function provideKit({
+  guildId,
+  userId,
+  kit,
+  gamertag = null,
+  connection = null,
+  dedupeKey = null,
+  actorId = null,
+  actorMember = null,
+  actorGrants = null,
+  actorIsOwner = null,
+  actorIsStaff = null,
+  guild = null,
+  client = null,
+  source = 'AstroBot Command',
+  skipAdminScope = false,
+}) {
   // A retry after a crash finds the key and stops before any new work.
   if (dedupeKey && hasRewardDeliveryKey(dedupeKey)) {
     return { delivered: false, queued: false, duplicate: true };
+  }
+
+  // Admin Scope runs before any charge, inventory row or RCON command.
+  if (!skipAdminScope) {
+    const scope = await interceptAstroBotAdminScope({
+      guildId,
+      actorId,
+      actorMember,
+      actorGrants,
+      actorIsOwner,
+      actorIsStaff,
+      guild,
+      client: client ?? runtime.client ?? null,
+      kind: 'kit',
+      kitName: kit?.name ?? null,
+      kit,
+      quantity: 1,
+      recipientId: userId,
+      recipientGamertag: gamertag,
+      connection: connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null,
+      source,
+    });
+    if (scope.blocked) {
+      throw new ValidationError(
+        `Admin Scope blocked kit **${kit?.name ?? 'Unknown'}**: unauthorized restricted kit. Case ${scope.caseId}.`,
+      );
+    }
   }
   if (partnerKitExpired(kit)) throw new Error('The partnership for this kit has ended.');
   const remaining = partnerKitRemainingMinutes(guildId, userId, kit);

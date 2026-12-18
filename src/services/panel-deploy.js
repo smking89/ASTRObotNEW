@@ -63,6 +63,7 @@ export function featuresPayload(ids = null) {
           { name: '🎮 Player Panel & role panels', value: 'The **Player Panel** (`/player-panel` or the posted card) puts every player tool in one menu: profile, history, timeline, teleports and raids, daily rewards, kits and rides, shop, marketplace, free roles, events, games, jackpot, wallet, leaderboards, battle pass, challenges, bounties, teams, LFG, referrals and support. The private staff channel has the **Staff Panel**, **Admin Panel** and **Owner Panel**.', inline: false },
           { name: '🎨 Custom Zone HUDs', value: 'Use `/zonehud` or the Admin/Owner panels to design native Custom Zone HUD messages with header, badge, body, equipment rows, colours and preview. Assign a HUD to a real Custom Zone from the live server; sync changes only `showchatmessage` and `entermessage`, and never creates or deletes a zone.', inline: false },
           { name: '📺 QR broadcasts, signs and placeholders', value: 'QR codes from `/qr` and repeating QR broadcast presets from `/qrbroadcast` use `serverbroadcastmessage` with rich-text marks. Entity and neon signs come from `/sign`, and `/placeholders` lists every killfeed and game feed token with PvP and PvE stats, K/D ratios, wallets, distance, legacy tokens and formatting rules.', inline: false },
+          { name: '🛡️ Admin Scope (Owner)', value: 'Owner-only anti-admin-abuse: blacklist items and kits with Smart Kit Guard, block non-owner staff spawns/gifts from AstroBot and the in-game Admin Menu, punish with kick/temp-ban/permanent ban, clean inventories, log audit alerts and DM the owner. Use `/admin-scope panel`, `/admin-scope toggle` and `/admin-scope test`, or **Admin Scope** in the Owner Panel (`/owner`).', inline: false },
           { name: '🧱 Templates & control panels', value: 'Official panel-first layouts with Server, Global, Support and Staff categories: local feeds in Server, the global player count/queue and killfeed in Global, ticket panels in Support, and owner/admin/moderator command panels in Staff. Includes a full template builder, **Update & prune** to update a live server while keeping matching channels and messages, template repair, one-click panel deployment, a Staff Panel for moderation, staff, wipes and status, an Admin Panel for admin tools and an Owner Panel for every server setting.', inline: false },
           {
             name: '⌨️ Command list',
@@ -133,6 +134,7 @@ const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
   { label: 'Live player queue', tokens: [/players-queue/i, /serverinfo/i, /read.only/i] },
   { label: 'Custom Zone HUDs', tokens: [/Custom Zone HUD/i, /showchatmessage/i] },
   { label: 'Template prune', tokens: [/Update & prune/i] },
+  { label: 'Admin Scope', tokens: [/Admin Scope/i, /Smart Kit Guard/i, /\/admin-scope panel/i, /\/admin-scope toggle/i, /\/admin-scope test/i] },
 ]);
 
 /** Staff and developer tools belong in their own panels, not the public guide. */

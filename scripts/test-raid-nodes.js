@@ -82,7 +82,9 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
       Boolean(registry.commands.get('spawn')) &&
       !registry.commands.get('nodezone') &&
       !registry.commands.get('nodespawner') &&
-      registry.commands.size === 94,
+      Boolean(registry.commands.get('admin-scope')) &&
+      Boolean(registry.commands.get('owner')) &&
+      registry.commands.size === 96,
   );
 
   const zoneJson = registry.commands.get('zone').data;

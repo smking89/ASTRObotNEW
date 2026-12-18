@@ -2,6 +2,7 @@ import { ValidationError } from '../core/errors.js';
 import { hasAccess, hasOwnerAdminAccess } from '../core/permissions.js';
 import { HUB_MOD_DESTINATIONS } from '../config/panel-hub.js';
 import { canViewAnalytics } from '../services/analytics-access.js';
+import { isAdminScopeOwner } from '../services/admin-scope.js';
 
 const STAFF_TIER_PANELS = new Set([...HUB_MOD_DESTINATIONS.map((entry) => entry.id), 'staff-hub']);
 
@@ -36,6 +37,7 @@ export const STAFF_PANELS = new Set([
   'signs',
   'admin-hub',
   'owner-hub',
+  'admin-scope',
   'feature-switches',
   'astro-hub',
   'server',
@@ -58,6 +60,8 @@ export default {
     // open it without the wider admin grant.
     if (panelId === 'analytics') {
       if (!canViewAnalytics(ctx)) throw new ValidationError('That panel is for the server owner and co-owners only.');
+    } else if (panelId === 'admin-scope') {
+      if (!(await isAdminScopeOwner(ctx))) throw new ValidationError('Admin Scope is for the Server Owner only.');
     } else if (panelId === 'kit-panel' || panelId === 'owner-hub') {
       if (!hasOwnerAdminAccess(ctx)) throw new ValidationError('That panel is for the server owner and admins only.');
     } else if (STAFF_TIER_PANELS.has(panelId)) {

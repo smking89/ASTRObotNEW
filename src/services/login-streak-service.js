@@ -266,6 +266,7 @@ async function deliverMilestoneParts({ guildId, userId, milestone, member, deliv
         userId,
         kit: { name: milestone.kit, price: 0 },
         dedupeKey: partKey('kit'),
+        skipAdminScope: true,
       });
       if (result?.refused) throw new Error('The console refused the kit.');
     });

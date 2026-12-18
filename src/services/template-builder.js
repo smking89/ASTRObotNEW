@@ -2,6 +2,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { createTemplate, findTemplateByName, getTemplate, updateTemplate } from '../db/repositories/templates.js';
 import { ValidationError } from '../core/errors.js';
 import { resolveColor } from '../config/colour-words.js';
+import { stripStructureIcon } from '../ui/structure-icons.js';
 
 /**
  * In-bot template builder.
@@ -26,8 +27,9 @@ const drafts = new Map();
  */
 export function normalizeStructureName(value) {
   // Fold compatibility characters before lowercasing. Mathematical bold
-  // capitals decompose to ASCII uppercase only after NFKD.
-  return String(value ?? '')
+  // capitals decompose to ASCII uppercase only after NFKD. SVG icon prefixes
+  // and old emoji prefixes are not part of the name used for matching.
+  return stripStructureIcon(String(value ?? ''))
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')

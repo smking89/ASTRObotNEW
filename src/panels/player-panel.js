@@ -37,7 +37,10 @@ export default {
         {
           name: 'Sections',
           value: truncate(
-            HUB_PLAYER_DESTINATIONS.map((entry) => `${entry.emoji ? `${entry.emoji} ` : ''}**${entry.label}**`).join(' · '),
+            HUB_PLAYER_DESTINATIONS.map((entry) => {
+              const mark = entryEmoji(entry);
+              return `${mark ? `${mark} ` : ''}**${entry.label}**`;
+            }).join(' · '),
             1024,
           ),
         },

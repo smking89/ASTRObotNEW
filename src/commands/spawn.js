@@ -15,6 +15,7 @@ import {
   spawnNodeZone,
 } from '../services/node-spawner-service.js';
 import { nodeTypeSelect } from '../components/nodezone.js';
+import { interceptAstroBotAdminScope } from '../services/admin-scope.js';
 
 import { icon } from '../ui/icons.js';
 export default {
@@ -212,6 +213,24 @@ export default {
     if (name && !every) throw new ValidationError('Give `every:<minutes>` to repeat this spawn.');
     if (every && !name) throw new ValidationError('Give `name:<name>` to save this repeating spawn.');
     const amount = Math.max(1, Math.min(10, Number(ctx.option('amount')) || 1));
+
+    const scope = await interceptAstroBotAdminScope({
+      guildId: ctx.guildId,
+      actorId: ctx.userId,
+      actorMember: ctx.member ?? null,
+      actorGrants: ctx.grants ?? null,
+      guild: ctx.guild ?? null,
+      client: ctx.client ?? null,
+      kind: 'spawn',
+      shortname: entity.shortname,
+      quantity: amount,
+      recipientId: ctx.userId,
+      connection,
+      source: 'AstroBot Command',
+    });
+    if (scope.blocked) {
+      throw new ValidationError(`Admin Scope blocked **${entity.name}**: unauthorized restricted spawn. Case ${scope.caseId}.`);
+    }
 
     // No coordinates are typed: the bot reads the staff member's live position.
     const { pose, spawned, lastReply, ids } = await spawnEntityAtStaff({
