@@ -4015,8 +4015,8 @@ async function main() {
 
   await okAsync('preview uploads accept images only and cover all panel previews', async () => {
     const { PREVIEW_PANELS, isPreviewImage } = await import('../src/services/preview-service.js');
-    if (PREVIEW_PANELS.length !== 11) throw new Error(`expected 11 panels, got ${PREVIEW_PANELS.length}`);
-    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud', 'game-setup'];
+    if (PREVIEW_PANELS.length !== 12) throw new Error(`expected 12 panels, got ${PREVIEW_PANELS.length}`);
+    const required = ['hub', 'player-panel', 'support', 'staff-hub', 'admin-hub', 'owner-hub', 'admin-scope', 'zonehud', 'game-setup'];
     if (!required.every((type) => PREVIEW_PANELS.some((entry) => entry.type === type))) {
       throw new Error(`missing preview entries: ${required.filter((type) => !PREVIEW_PANELS.some((entry) => entry.type === type)).join(', ')}`);
     }
@@ -4028,6 +4028,9 @@ async function main() {
     }
     if (PREVIEW_PANELS.find((entry) => entry.type === 'game-setup')?.handler !== 'openpanel-admin') {
       throw new Error('game setup preview button uses the wrong gated handler');
+    }
+    if (PREVIEW_PANELS.find((entry) => entry.type === 'admin-scope')?.handler !== 'openpanel-admin') {
+      throw new Error('Admin Scope preview button uses the wrong gated handler');
     }
     const playerMenu = PREVIEW_PANELS.find((entry) => entry.type === 'player-panel');
     if (!playerMenu?.label.includes('/player-panel') || !playerMenu.description.includes('not the full `/commands` list')) {
@@ -8835,7 +8838,7 @@ async function main() {
   const { previewHealthIssues } = await import('../src/services/preview-health.js');
   const previewGuild = '100000000000000009';
   const previewChannel = '400000000000000009';
-  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'game-setup', 'staff-hub', 'admin-hub', 'owner-hub', 'zonehud'];
+  const previewTypes = ['hub', 'player-panel', 'player-profile', 'support', 'shop', 'leaderboards', 'game-setup', 'staff-hub', 'admin-hub', 'owner-hub', 'admin-scope', 'zonehud'];
   const previewPost = (type, index) => ({
     id: `9000000000000000${index}`,
     pinned: true,

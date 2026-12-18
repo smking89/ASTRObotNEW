@@ -564,6 +564,10 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
   `7d`, `30d`) and Permanent Ban. Target the staff violator only or both staff and recipient.
 - Inventory cleanup: off, strip banned items with `inventory.clearitemfromplayers`, or wipe with
   `inventory.clearinventory`; optional corpse cleanup uses `inventory.removefromcorpses`.
+- Optional public ban messages: **Discord Ban Message** posts in the Admin Scope log channel and
+  **In-Game Ban Message** runs `global.say` when a non-owner staff member is temporarily or
+  permanently banned. Both messages name the staff member, what was spawned and how much. The
+  **Preview Messages** button shows example Discord and in-game text without sending anything.
 - Optional native sync uses `banitem "<shortname>" "NoItemSpawn"` and `unbanitem "<shortname>"`.
   Turning Native Item Ban Sync off runs `unbanitem` for every synced item and saves the config.
   Every violation is logged in `admin_scope_logs` with a unique Case ID, posted to the configured

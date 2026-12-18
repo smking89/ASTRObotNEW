@@ -116,6 +116,20 @@ export default {
       );
     }
 
+    if (action === 'previewban') {
+      return ctx.panel('admin-scope', { view: 'enforcement', preview: 'ban' });
+    }
+
+    if (action === 'targettoggle') {
+      const next = config.target_scope === 'both' ? 'staff_only' : 'both';
+      return save(
+        ctx,
+        { target_scope: next },
+        `Enforcement target set to ${next === 'both' ? 'Both (Staff Violator + Recipient)' : 'Staff Violator Only'}.`,
+        { view: 'enforcement' },
+      );
+    }
+
     if (action === 'toggle') {
       const token = String(ctx.args?.[1] ?? '');
       const toggleFields = {
@@ -126,6 +140,8 @@ export default {
         roles: ['strip_staff_roles', 'enforcement'],
         auth: ['revoke_ingame_auth', 'enforcement'],
         native: ['native_item_ban', 'enforcement'],
+        discordban: ['discord_ban_message', 'enforcement'],
+        ingameban: ['ingame_ban_message', 'enforcement'],
       };
       const entry = toggleFields[token];
       if (!entry) throw new ValidationError('That Admin Scope switch is not available.');

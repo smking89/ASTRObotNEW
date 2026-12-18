@@ -23,6 +23,7 @@ export const PREVIEW_PANELS = Object.freeze([
   { type: 'staff-hub', label: 'Staff Panel', description: 'Moderation, staff tools, wipes and live server status.', panel: 'staff-hub', handler: 'openpanel-admin' },
   { type: 'admin-hub', label: 'Admin Panel', description: 'Server administration tools and settings.', panel: 'admin-hub', handler: 'openpanel-admin' },
   { type: 'owner-hub', label: 'Owner Panel', description: 'Owner tools: templates, setup wizard, licenses, analytics and backups.', panel: 'owner-hub', handler: 'openpanel-admin' },
+  { type: 'admin-scope', label: 'Admin Scope', description: 'Owner-only anti-admin-abuse controls, punishments and public ban messages.', panel: 'admin-scope', handler: 'openpanel-admin' },
   { type: 'zonehud', label: 'Custom Zone HUDs', description: 'Custom Zone HUD editor and live zone assignment.', panel: 'zonehud', handler: 'openpanel-admin' },
 ]);
 

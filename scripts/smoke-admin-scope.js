@@ -1,18 +1,22 @@
 import { ensureGuild, patchGuildSetting } from '../src/db/repositories/guilds.js';
 import { upsertLink } from '../src/db/repositories/links.js';
-import { getAdminScopeLog } from '../src/db/repositories/admin-scope.js';
+import { createAdminScopeTempban, getAdminScopeLog, listAdminScopeTempbans } from '../src/db/repositories/admin-scope.js';
 import {
+  adminScopeBanMessagePreview,
+  buildAdminScopeBanMessage,
   buildNativeBanSyncCommands,
   clearAdminScopeOwnerCache,
   handleAdminScopeConsoleEvent,
   isAdminScopeOwner,
   parseGlobalPlayersReply,
   parseGlobalUsersReply,
+  processDueAdminScopeTempbans,
   updateAdminScopeSettings,
 } from '../src/services/admin-scope.js';
 import { parseLine } from '../src/services/rcon/parser.js';
 import adminScopePanel from '../src/panels/admin-scope.js';
 import adminScopePanelCommand from '../src/commands/admin-scope/panel.js';
+import adminScopeComponent from '../src/components/admin-scope.js';
 import adminScopeOpenAdmin from '../src/components/panel-open-admin.js';
 
 /**
@@ -108,7 +112,87 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     if (title !== 'Admin Scope' || !(payload.components?.length > 0)) {
       throw new Error(`Admin Scope panel rendered wrong: ${title}`);
     }
+    if (payload.components.length > 5) throw new Error(`Admin Scope blacklist view has ${payload.components.length} action rows`);
+    const previewPayload = await adminScopePanel.render({ ctx, params: { view: 'enforcement', preview: 'ban' } });
+    if (previewPayload.components.length > 5) {
+      throw new Error(`Admin Scope enforcement view has ${previewPayload.components.length} action rows (Discord maximum is 5)`);
+    }
+    const previewEmbed = previewPayload.embeds?.[0]?.toJSON?.() ?? previewPayload.embeds?.[0]?.data;
+    const fieldNames = (previewEmbed?.fields ?? []).map((field) => field.name);
+    const previewText = (previewEmbed?.fields ?? [])
+      .filter((field) => field.name.includes('Ban Message Preview'))
+      .map((field) => field.value)
+      .join('\n');
+    if (
+      !fieldNames.includes('Discord Ban Message Preview') ||
+      !fieldNames.includes('In-Game Ban Message Preview') ||
+      !previewText.includes('ExampleAdmin') ||
+      !previewText.includes('2x') ||
+      !previewText.includes('rocket.launcher') ||
+      !previewText.includes('Preview only') ||
+      previewText.includes('global.say')
+    ) {
+      throw new Error(`Admin Scope ban preview is incomplete: ${previewText}`);
+    }
+    let previewAction = null;
+    await adminScopeComponent.execute({
+      ...ctx,
+      args: ['previewban'],
+      async panel(id, params) {
+        previewAction = { id, params };
+      },
+    });
+    if (previewAction?.id !== 'admin-scope' || previewAction?.params?.preview !== 'ban') {
+      throw new Error('Preview Messages button did not open the ban message preview');
+    }
+    let targetAction = null;
+    await adminScopeComponent.execute({
+      ...ctx,
+      args: ['targettoggle'],
+      async panel(id, params) {
+        targetAction = { id, params };
+      },
+    });
+    if (
+      targetAction?.id !== 'admin-scope' ||
+      targetAction?.params?.view !== 'enforcement' ||
+      !String(targetAction?.params?.notice ?? '').includes('Both (Staff Violator + Recipient)')
+    ) {
+      throw new Error(`Target toggle failed: ${JSON.stringify(targetAction)}`);
+    }
   });
+
+  ok(
+    'Admin Scope ban messages show the spawned item names and amounts',
+    (() => {
+      const messages = buildAdminScopeBanMessage({
+        violation: {
+          kitName: 'Starter',
+          items: [
+            { shortname: 'rocket.launcher', quantity: 2 },
+            { shortname: 'lmg.m249', quantity: 1 },
+          ],
+        },
+        violator: { gamertag: 'ModGT' },
+        punishment: 'tempban',
+        tempbanDurationSeconds: 7200,
+        serverName: 'Rusthaven',
+      });
+      const preview = adminScopeBanMessagePreview({ restricted_items: ['lmg.m249'], punishment_type: 'permban' });
+      return (
+        messages.discord.includes('ModGT') &&
+        messages.discord.includes('temporarily banned (2h)') &&
+        messages.discord.includes('2x **Rocket Launcher**') &&
+        messages.discord.includes('1x **M249**') &&
+        messages.discord.includes('kit **Starter**') &&
+        messages.ingame.startsWith('[Admin Scope] ModGT was temporarily banned (2h)') &&
+        messages.ingame.includes('2x Rocket Launcher (rocket.launcher)') &&
+        !messages.ingame.includes('**') &&
+        preview.discord.includes('ExampleAdmin') &&
+        preview.discord.includes('2x')
+      );
+    })(),
+  );
 
   ok(
     'native item ban sync builds unban commands when turned off',
@@ -252,6 +336,7 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     const staffRoleId = '930000000000000142';
     const staffId = '930000000000000143';
     const recipientId = '930000000000000144';
+    const announcementChannelId = '930000000000000145';
     ensureGuild({ id: guildId, name: 'Admin Scope Active Staff Guild' });
     patchGuildSetting(guildId, 'access.staffRoleIds', [staffRoleId]);
     upsertLink({ guildId, userId: staffId, platform: 'xbox', gamertag: 'ActiveStaffGT' });
@@ -261,15 +346,17 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       {
         enabled: true,
         restricted_items: ['rocket.launcher'],
-        punishment_type: 'kick',
+        punishment_type: 'permban',
         target_scope: 'both',
         inventory_cleanup_mode: 'full_wipe',
         strip_staff_roles: false,
         revoke_ingame_auth: false,
         corpse_cleanup: false,
         dm_owner: false,
-        log_channel_id: null,
+        log_channel_id: announcementChannelId,
         native_item_ban: false,
+        discord_ban_message: true,
+        ingame_ban_message: true,
       },
       { connection: null },
     );
@@ -280,11 +367,20 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
       roles: { cache: new Map([[staffRoleId, { id: staffRoleId, name: 'Staff' }]]) },
       permissions: { has: () => false },
     };
+    const announcementMessages = [];
+    const announcementChannel = {
+      id: announcementChannelId,
+      isTextBased: () => true,
+      send: async (payload) => {
+        announcementMessages.push(payload);
+        return { id: `announcement-${announcementMessages.length}` };
+      },
+    };
     const guild = {
       id: guildId,
       name: 'Admin Scope Active Staff Guild',
       ownerId: OWNER,
-      channels: { cache: new Map() },
+      channels: { cache: new Map([[announcementChannelId, announcementChannel]]) },
       members: {
         cache: new Map(),
         fetch: async (id) => (String(id) === staffId ? staffMember : null),
@@ -327,8 +423,37 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     if (result.violator.gamertag !== 'ActiveStaffGT' || result.recipient.gamertag !== 'ActiveRecipientGT') {
       throw new Error(`wrong identities: ${JSON.stringify({ violator: result.violator, recipient: result.recipient })}`);
     }
-    if (!enforcementCommands.some((command) => command.startsWith('kick "ActiveStaffGT"'))) {
-      throw new Error(`active staff was not punished: ${enforcementCommands.join('; ')}`);
+    if (!enforcementCommands.some((command) => command.startsWith('banid "ActiveStaffGT"'))) {
+      throw new Error(`active staff was not banned: ${enforcementCommands.join('; ')}`);
+    }
+    const publicMessages = announcementMessages.filter((payload) => typeof payload.content === 'string');
+    if (
+      !result.enforcement.announcement?.discord?.sent ||
+      !result.enforcement.announcement?.ingame?.sent ||
+      publicMessages.length !== 1
+    ) {
+      throw new Error(`ban announcements were not sent: ${JSON.stringify(result.enforcement.announcement)}`);
+    }
+    const publicDiscord = publicMessages[0].content ?? '';
+    if (
+      !publicDiscord.includes('ActiveStaffGT') ||
+      !publicDiscord.includes('permanently banned') ||
+      !publicDiscord.includes('2x **Rocket Launcher** (\`rocket.launcher\`)') ||
+      publicDiscord.includes('ActiveRecipientGT')
+    ) {
+      throw new Error(`Discord ban message is wrong: ${publicDiscord}`);
+    }
+    const ingameSay = enforcementCommands.find((command) => command.startsWith('global.say '));
+    if (
+      !ingameSay ||
+      !ingameSay.includes('ActiveStaffGT was permanently banned') ||
+      !ingameSay.includes('2x Rocket Launcher (rocket.launcher)') ||
+      ingameSay.includes('ActiveRecipientGT')
+    ) {
+      throw new Error(`in-game ban message is wrong: ${ingameSay ?? '(missing)'}`);
+    }
+    if (!result.enforcement.commands.some((entry) => entry.action === 'announcement' && entry.ok)) {
+      throw new Error('in-game ban announcement was not recorded in enforcement commands');
     }
     if (
       enforcementCommands.some((command) => command.includes('ActiveRecipientGT')) ||
@@ -338,6 +463,41 @@ export async function runAdminScopeSmoke({ ok, okAsync }) {
     }
     if (result.enforcement.recipientPunishable !== false) {
       throw new Error('missing-actor result marked the recipient as punishable');
+    }
+  });
+
+  await okAsync('expired temp-ban unbans an offline player and saves the config', async () => {
+    const guildId = '930000000000000161';
+    const now = Date.now();
+    ensureGuild({ id: guildId, name: 'Admin Scope Offline Unban Guild' });
+    const row = createAdminScopeTempban({
+      caseId: 'AS-OFFLINE-TEST',
+      guildId,
+      serverId: 'default',
+      playerId: 'OfflineStaffGT',
+      expiresAt: now - 1_000,
+      now: now - 7_200_000,
+    });
+    const sent = [];
+    const connection = {
+      guildId,
+      serverId: 'default',
+      connected: true,
+      request: async (command) => {
+        sent.push(command);
+        return 'OK';
+      },
+    };
+    const rconManager = { connections: new Map([['default', connection]]) };
+    const results = await processDueAdminScopeTempbans({ now, rconManager });
+    const updated = listAdminScopeTempbans(guildId).find((entry) => entry.id === row.id);
+    if (
+      results.length !== 1 ||
+      !results[0].unbanned ||
+      updated?.unbanned !== 1 ||
+      sent.join('|') !== 'unban "OfflineStaffGT"|server.writecfg'
+    ) {
+      throw new Error(`offline temp-ban unban failed: ${JSON.stringify({ results, updated, sent })}`);
     }
   });
 

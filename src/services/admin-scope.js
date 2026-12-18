@@ -884,6 +884,8 @@ async function executeAdminScopeEnforcement({
     commands: executed.map((step) => ({
       command: step.command,
       action: step.action,
+      targetRole: step.targetRole ?? null,
+      targetTag: step.targetTag ?? null,
       ok: step.ok,
       reply: step.reply ?? '',
       error: step.error ?? null,
@@ -906,6 +908,88 @@ function formatIdentity(identity = {}) {
     `Koba Username: ${identity.kobaUsername ?? 'Unknown'}`,
     `Koba ID: ${identity.kobaId ?? 'Unknown'}`,
   ].join('\n');
+}
+
+function adminScopeSpawnEntries(violation = {}) {
+  const raw = Array.isArray(violation.items) && violation.items.length > 0
+    ? violation.items
+    : violation.itemShortname
+      ? [{ shortname: violation.itemShortname, quantity: violation.quantity ?? 1 }]
+      : [];
+  const merged = new Map();
+  for (const entry of raw) {
+    const shortname = String(entry?.shortname ?? '').trim();
+    if (!shortname) continue;
+    const key = shortname.toLowerCase();
+    const quantity = Math.max(1, Math.trunc(Number(entry?.quantity) || 1));
+    const previous = merged.get(key);
+    if (previous) previous.quantity += quantity;
+    else merged.set(key, { shortname, quantity });
+  }
+  return [...merged.values()];
+}
+
+/** Item names and counts for a public Admin Scope ban message. */
+export function adminScopeSpawnText(violation = {}, { markdown = false } = {}) {
+  const entries = adminScopeSpawnEntries(violation);
+  const itemText = entries.length
+    ? entries
+        .map((entry) => {
+          const name = getRustItem(entry.shortname)?.name ?? entry.shortname;
+          const count = `${entry.quantity}x`;
+          if (markdown) return `${count} **${name}** (\`${entry.shortname}\`)`;
+          return `${count} ${name} (${entry.shortname})`;
+        })
+        .join(', ')
+    : 'an unknown item';
+  if (!violation.kitName) return itemText;
+  const kit = markdown ? `kit **${violation.kitName}**` : `kit ${violation.kitName}`;
+  return `${kit}: ${itemText}`;
+}
+
+/** Discord and in-game text for a staff ban caused by Admin Scope. */
+export function buildAdminScopeBanMessage({
+  violation = {},
+  violator = {},
+  punishment = 'permban',
+  tempbanDurationSeconds = 86400,
+  serverName = null,
+} = {}) {
+  const staff = String(violator.gamertag ?? violator.discordUsername ?? '').trim() || 'Unknown staff';
+  const duration = formatTempbanDuration(tempbanDurationSeconds);
+  const action = punishment === 'tempban' ? `temporarily banned (${duration})` : 'permanently banned';
+  const serverDiscord = serverName ? ` on **${serverName}**` : '';
+  const discord = truncate(
+    `**Admin Scope** — **${staff}** was ${action}${serverDiscord} for spawning ${adminScopeSpawnText(violation, { markdown: true })}.`,
+    2000,
+  );
+  const ingame = `[Admin Scope] ${staff} was ${action} for spawning ${adminScopeSpawnText(violation)}.`
+    .replaceAll('"', "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+  return { discord, ingame };
+}
+
+/** Example messages shown in the Admin Scope panel preview. */
+export function adminScopeBanMessagePreview(config = {}) {
+  const shortname = config.restricted_items?.[0] ?? 'rocket.launcher';
+  const violation = {
+    violationType: 'item',
+    itemShortname: shortname,
+    items: [{ shortname, quantity: 2 }],
+    cleanupShortnames: [shortname],
+    quantity: 2,
+  };
+  return {
+    ...buildAdminScopeBanMessage({
+      violation,
+      violator: { gamertag: 'ExampleAdmin' },
+      punishment: config.punishment_type === 'tempban' ? 'tempban' : 'permban',
+      tempbanDurationSeconds: config.tempban_duration_seconds ?? 86400,
+    }),
+    shortname,
+  };
 }
 
 function violationTriggerText({ violation, source, phase }) {
@@ -963,6 +1047,9 @@ export function buildAdminScopeAuditEmbed({
           `Inventory cleanup: ${enforcement.inventoryCleanup?.status ?? 'Unknown'}`,
           `Discord roles: ${enforcement.discordRoles?.status ?? 'Disabled'}`,
           `In-game auth: ${enforcement.ingameAuth?.status ?? 'Disabled'}`,
+          enforcement.announcement
+            ? `Ban message: Discord ${enforcement.announcement.discord?.sent ? 'sent' : enforcement.announcement.discord?.enabled ? 'failed' : 'OFF'}, in-game ${enforcement.announcement.ingame?.sent ? 'sent' : enforcement.announcement.ingame?.enabled ? 'failed' : 'OFF'}`
+            : null,
           enforcement.errors?.length ? `Errors: ${enforcement.errors.join('; ')}` : null,
         ]
           .filter(Boolean)
@@ -1117,6 +1204,86 @@ async function sendAdminScopeAudit({
   };
 }
 
+async function sendAdminScopeBanAnnouncements({
+  config,
+  guildId,
+  client,
+  connection,
+  serverName,
+  violation,
+  violator,
+  enforcement,
+}) {
+  const staffBan = enforcement.commands?.find(
+    (entry) =>
+      entry.targetRole === 'Staff Violator' &&
+      ['tempban', 'permban'].includes(entry.action) &&
+      entry.ok,
+  );
+  const discordEnabled = Boolean(config.discord_ban_message);
+  const ingameEnabled = Boolean(config.ingame_ban_message);
+  if (!staffBan || (!discordEnabled && !ingameEnabled)) return null;
+
+  const messages = buildAdminScopeBanMessage({
+    violation,
+    violator,
+    punishment: staffBan.action,
+    tempbanDurationSeconds: config.tempban_duration_seconds,
+    serverName,
+  });
+  const announcement = {
+    discord: { enabled: discordEnabled, attempted: false, sent: false, error: null },
+    ingame: {
+      enabled: ingameEnabled,
+      attempted: false,
+      sent: false,
+      command: null,
+      reply: '',
+      error: null,
+    },
+  };
+
+  if (discordEnabled) {
+    const { channel, error } = await resolveLogChannel(client, guildId, config.log_channel_id);
+    if (!channel) {
+      announcement.discord.error = error;
+    } else {
+      announcement.discord.attempted = true;
+      try {
+        await channel.send({
+          content: messages.discord,
+          allowedMentions: { parse: [] },
+        });
+        announcement.discord.sent = true;
+      } catch (sendError) {
+        announcement.discord.error = sendError?.message ?? String(sendError);
+      }
+    }
+  }
+
+  if (ingameEnabled) {
+    const command = messages.ingame ? `global.say ${messages.ingame.replaceAll('"', "'")}` : null;
+    announcement.ingame.command = command;
+    if (!command) {
+      announcement.ingame.error = 'In-game ban message is empty.';
+    } else {
+      announcement.ingame.attempted = true;
+      const sent = await sendRcon(connection, command);
+      announcement.ingame.sent = sent.ok;
+      announcement.ingame.reply = sent.reply ?? '';
+      announcement.ingame.error = sent.ok ? null : sent.error;
+    }
+  }
+
+  if (discordEnabled && !announcement.discord.sent) {
+    enforcement.errors.push(`Discord ban message: ${announcement.discord.error ?? 'not sent'}`);
+  }
+  if (ingameEnabled && !announcement.ingame.sent) {
+    enforcement.errors.push(`In-game ban message: ${announcement.ingame.error ?? 'not sent'}`);
+  }
+  return announcement;
+}
+
 /**
  * Records one violation, runs the configured enforcement and sends the audit
  * embed to the log channel and Server Owner.
@@ -1173,6 +1340,28 @@ export async function recordAdminScopeViolation({
     recipientPunishable,
     now,
   });
+  const announcement = await sendAdminScopeBanAnnouncements({
+    config,
+    guildId,
+    client: activeClient,
+    connection,
+    serverName: serverLabel,
+    violation,
+    violator,
+    enforcement,
+  });
+  if (announcement) {
+    enforcement.announcement = announcement;
+    if (announcement.ingame?.command) {
+      enforcement.commands.push({
+        command: announcement.ingame.command,
+        action: 'announcement',
+        ok: announcement.ingame.sent,
+        reply: announcement.ingame.reply ?? '',
+        error: announcement.ingame.error ?? null,
+      });
+    }
+  }
   const audit = await sendAdminScopeAudit({
     config,
     guildId,
@@ -1714,5 +1903,7 @@ export function adminScopeSummary(config) {
     revokeAuth: config.revoke_ingame_auth ? 'ON' : 'OFF',
     nativeBanSync: config.native_item_ban ? 'ON' : 'OFF',
     corpseCleanup: config.corpse_cleanup ? 'ON' : 'OFF',
+    discordBanMessage: config.discord_ban_message ? 'ON' : 'OFF',
+    ingameBanMessage: config.ingame_ban_message ? 'ON' : 'OFF',
   };
 }

@@ -11,6 +11,7 @@ import {
   ADMIN_SCOPE_ITEM_CATEGORIES,
   ADMIN_SCOPE_PUNISHMENT_LABELS,
   ADMIN_SCOPE_TARGET_LABELS,
+  adminScopeBanMessagePreview,
   adminScopeCategoryItems,
   adminScopeKitOptions,
   adminScopeSummary,
@@ -42,6 +43,7 @@ export default {
     const settings = getGuildSettings(ctx.guildId);
     const summary = adminScopeSummary(config);
     const view = params.view === 'enforcement' ? 'enforcement' : 'blacklist';
+    const banPreview = view === 'enforcement' && params.preview === 'ban' ? adminScopeBanMessagePreview(config) : null;
     const itemCategory = ADMIN_SCOPE_ITEM_CATEGORIES.includes(params.itemCategory)
       ? params.itemCategory
       : 'Explosives';
@@ -74,6 +76,22 @@ export default {
         { name: 'Strip Discord Staff Roles', value: summary.stripRoles, inline: true },
         { name: 'Revoke In-Game Staff Auth', value: summary.revokeAuth, inline: true },
         { name: 'Native Item Ban Sync', value: summary.nativeBanSync, inline: true },
+        { name: 'Discord Ban Message', value: summary.discordBanMessage, inline: true },
+        { name: 'In-Game Ban Message', value: summary.ingameBanMessage, inline: true },
+        ...(banPreview
+          ? [
+              {
+                name: 'Discord Ban Message Preview',
+                value: truncate(`Preview only — no message was sent.\n${banPreview.discord}`, 1024),
+                inline: false,
+              },
+              {
+                name: 'In-Game Ban Message Preview',
+                value: truncate(`Preview only — no message was sent.\n\`\`\`\n${banPreview.ingame}\n\`\`\``, 1024),
+                inline: false,
+              },
+            ]
+          : []),
       ],
       footer: 'AstroBot · Admin Scope · /admin-scope panel',
     });
@@ -206,19 +224,6 @@ export default {
       controls.push(
         row(
           stringSelect({
-            id: customId('admin-scope', 'target'),
-            placeholder: 'Enforcement target',
-            options: Object.entries(ADMIN_SCOPE_TARGET_LABELS).map(([value, label]) => ({
-              label,
-              value,
-              default: value === config.target_scope,
-            })),
-          }),
-        ),
-      );
-      controls.push(
-        row(
-          stringSelect({
             id: customId('admin-scope', 'cleanup'),
             placeholder: 'Inventory cleanup mode',
             options: Object.entries(ADMIN_SCOPE_CLEANUP_LABELS).map(([value, label]) => ({
@@ -241,6 +246,12 @@ export default {
       );
       controls.push(
         row(
+          button({
+            id: customId('admin-scope', 'targettoggle'),
+            label: config.target_scope === 'both' ? 'Target: Staff + Recipient' : 'Target: Staff Only',
+            emoji: icon('team'),
+            style: config.target_scope === 'both' ? ButtonStyle.Success : ButtonStyle.Secondary,
+          }),
           toggleButton({
             id: customId('admin-scope', 'toggle', 'dm'),
             label: 'Owner DM Alerts',
@@ -256,15 +267,34 @@ export default {
             label: 'Revoke Staff Auth',
             on: config.revoke_ingame_auth,
           }),
+          button({
+            id: customId('admin-scope', 'view', 'blacklist', String(categoryPosition)),
+            label: 'Back',
+            emoji: icon('back'),
+          }),
+        ),
+      );
+      controls.push(
+        row(
           toggleButton({
             id: customId('admin-scope', 'toggle', 'native'),
             label: 'Native Ban Sync',
             on: config.native_item_ban,
           }),
+          toggleButton({
+            id: customId('admin-scope', 'toggle', 'discordban'),
+            label: 'Discord Ban Message',
+            on: config.discord_ban_message,
+          }),
+          toggleButton({
+            id: customId('admin-scope', 'toggle', 'ingameban'),
+            label: 'In-Game Ban Message',
+            on: config.ingame_ban_message,
+          }),
           button({
-            id: customId('admin-scope', 'view', 'blacklist', String(categoryPosition)),
-            label: 'Back',
-            emoji: icon('back'),
+            id: customId('admin-scope', 'previewban'),
+            label: 'Preview Messages',
+            emoji: icon('preview'),
           }),
         ),
       );

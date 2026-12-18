@@ -7,7 +7,7 @@ import 'dotenv/config';
 import WebSocket from 'ws';
 
 /**
- * Renders the 11 preview images from the real panel payloads.
+ * Renders the 12 preview images from the real panel payloads.
  *
  * Uses a temporary copy of the database with sample shop, Zone HUD and
  * leaderboard data, so the live database is never changed. Output goes to
@@ -48,6 +48,8 @@ const { default: gameSetup } = await import('../src/panels/game-setup.js');
 const { default: adminHub } = await import('../src/panels/admin-hub.js');
 const { ownerHubPayload } = await import('../src/panels/owner-hub.js');
 const { default: zonehud } = await import('../src/panels/zonehud.js');
+const { default: adminScope } = await import('../src/panels/admin-scope.js');
+const { saveAdminScopeConfig } = await import('../src/db/repositories/admin-scope.js');
 
 initDatabase();
 const db = getDb();
@@ -59,6 +61,10 @@ const me = await (await fetch('https://discord.com/api/v10/users/@me', {
   headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` },
 })).json();
 if (!me?.id) throw new Error('Could not load the bot user. Check DISCORD_TOKEN.');
+const guildInfo = await (await fetch(`https://discord.com/api/v10/guilds/${gid}`, {
+  headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` },
+})).json();
+const previewOwnerId = guildInfo?.owner_id ?? '0';
 let avatarBuf;
 if (me.avatar) {
   const ext = me.avatar.startsWith('a_') ? 'gif' : 'png';
@@ -134,6 +140,22 @@ const insertPlayer = db.prepare(`INSERT INTO players (guild_id, user_id, kills, 
   VALUES (?, ?, ?, ?, ?, ?, ?)`);
 for (const [uid, name, kills, deaths] of sample) insertPlayer.run(gid, uid, kills, deaths, kills, deaths, Date.now());
 const sampleNames = new Map(sample.map(([uid, name]) => [uid, name]));
+saveAdminScopeConfig(gid, {
+  enabled: true,
+  restricted_items: ['rocket.launcher', 'c4', 'lmg.m249'],
+  restricted_kits: [],
+  smart_kit_guard: true,
+  punishment_type: 'permban',
+  target_scope: 'both',
+  inventory_cleanup_mode: 'item_only',
+  strip_staff_roles: true,
+  revoke_ingame_auth: true,
+  dm_owner: true,
+  native_item_ban: true,
+  corpse_cleanup: true,
+  discord_ban_message: true,
+  ingame_ban_message: true,
+});
 invalidateSettingsCache(gid);
 
 const ctx = { guildId: gid, userId: '0', guild: { id: gid, name: 'Rusthaven' } };
@@ -168,6 +190,16 @@ const jobs = {
   'staff-hub': async () => staffHubPayload(),
   'admin-hub': async () => adminHub.render({ ctx, params: {} }),
   'owner-hub': async () => ownerHubPayload(),
+  'admin-scope': async () =>
+    adminScope.render({
+      ctx: {
+        guildId: gid,
+        userId: previewOwnerId,
+        guild: { id: gid, name: 'Rusthaven', ownerId: previewOwnerId, channels: { cache: new Map() } },
+        client: null,
+      },
+      params: { view: 'enforcement', preview: 'ban' },
+    }),
   zonehud: async () => zonehud.render({ ctx, params: {} }),
 };
 
@@ -255,9 +287,11 @@ function fieldsHtml(fields = []) {
   let group = [];
   const flush = () => {
     if (group.length === 0) return;
-    html += `<div class="frow">${group.map((field) =>
-      `<div class="field inline"><div class="fname">${md(field.name)}</div><div class="fvalue">${md(field.value)}</div></div>`,
-    ).join('')}</div>`;
+    for (let index = 0; index < group.length; index += 3) {
+      html += `<div class="frow">${group.slice(index, index + 3).map((field) =>
+        `<div class="field inline"><div class="fname">${md(field.name)}</div><div class="fvalue">${md(field.value)}</div></div>`,
+      ).join('')}</div>`;
+    }
     group = [];
   };
   for (const field of fields) {

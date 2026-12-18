@@ -21,6 +21,8 @@ export const ADMIN_SCOPE_DEFAULTS = Object.freeze({
   dm_owner: true,
   native_item_ban: false,
   corpse_cleanup: false,
+  discord_ban_message: false,
+  ingame_ban_message: false,
 });
 
 const BOOLEAN_COLUMNS = Object.freeze([
@@ -31,6 +33,8 @@ const BOOLEAN_COLUMNS = Object.freeze([
   'dm_owner',
   'native_item_ban',
   'corpse_cleanup',
+  'discord_ban_message',
+  'ingame_ban_message',
 ]);
 
 const JSON_COLUMNS = Object.freeze(['restricted_items', 'restricted_kits']);
@@ -85,6 +89,8 @@ export function normalizeAdminScopeRow(row, { guildId = null, serverId = 'defaul
     dm_owner: parseBoolean(row.dm_owner),
     native_item_ban: parseBoolean(row.native_item_ban),
     corpse_cleanup: parseBoolean(row.corpse_cleanup),
+    discord_ban_message: parseBoolean(row.discord_ban_message),
+    ingame_ban_message: parseBoolean(row.ingame_ban_message),
     created_at: Number(row.created_at ?? 0),
     updated_at: Number(row.updated_at ?? 0),
   };
@@ -148,6 +154,8 @@ const ALLOWED_COLUMNS = new Set([
   'dm_owner',
   'native_item_ban',
   'corpse_cleanup',
+  'discord_ban_message',
+  'ingame_ban_message',
 ]);
 
 function normalizePatchValue(key, value) {
@@ -208,6 +216,8 @@ export function saveAdminScopeConfig(guildId, patch = {}, { serverId = null } = 
     'dm_owner',
     'native_item_ban',
     'corpse_cleanup',
+    'discord_ban_message',
+    'ingame_ban_message',
     'created_at',
     'updated_at',
   ];
@@ -228,6 +238,8 @@ export function saveAdminScopeConfig(guildId, patch = {}, { serverId = null } = 
     next.dm_owner ? 1 : 0,
     next.native_item_ban ? 1 : 0,
     next.corpse_cleanup ? 1 : 0,
+    next.discord_ban_message ? 1 : 0,
+    next.ingame_ban_message ? 1 : 0,
     Number(existing?.created_at ?? base.created_at ?? now),
     now,
   ];
@@ -250,6 +262,8 @@ export function saveAdminScopeConfig(guildId, patch = {}, { serverId = null } = 
          dm_owner = excluded.dm_owner,
          native_item_ban = excluded.native_item_ban,
          corpse_cleanup = excluded.corpse_cleanup,
+         discord_ban_message = excluded.discord_ban_message,
+         ingame_ban_message = excluded.ingame_ban_message,
          updated_at = excluded.updated_at`,
     ).run(...values);
   } catch (error) {

@@ -148,7 +148,7 @@ export const ICON_ART = Object.freeze({
   },
   refund: {
     fallback: '🔃',
-    body: '<path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4.5v4.5H15"/><circle cx="12" cy="12" r="3"/><path d="M12 10.2v3.6"/>',
+    body: '<path d="M7 5.5v7.5a4.5 4.5 0 009 0V8.5"/><path d="M12.5 12L16 8.5l3.5 3.5"/>',
   },
   wrench: {
     fallback: '🔧',
