@@ -24,10 +24,10 @@ export function hubPayload() {
         fields: [
           {
             name: '🎮 Player tools',
-            value: 'Teleports & Raid · Daily, Kits & Rides · Shop · Marketplace · Free roles · Events · Games · Wallet · Leaderboards · Battle pass · Challenges · Bounties · Teams · LFG · Referrals · Support',
+            value: 'My profile · History · Server timeline · Teleports & Raid · Daily, Kits & Rides · Shop · Marketplace · Free roles · Events · Games · Jackpot · Wallet · Leaderboards · Battle pass · Challenges · Bounties · Teams · LFG · Referrals · Support',
           },
         ],
-        footer: 'AstroBot panel · hub · v1',
+        footer: 'AstroBot panel · hub · v2',
       }),
     ],
     components: [

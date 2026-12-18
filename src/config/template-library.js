@@ -7,10 +7,10 @@ import { STAFF_PERMISSIONS, withCoreRoles } from './role-catalog.js';
  * Collection 1 — Server Owner templates, optimised for Rust Console Edition.
  * Collection 2 — Creator templates for streamers, creators and brands.
  *
- * Every layout is lean: one Information category, one Community category, one
- * private Staff category and one Support category. Panels live in the control
- * panel channel, so there are no channels for shop, kits, events, LFG, teams,
- * rewards or other panel-only features.
+ * Every layout is panel-first: one public Server category and one private
+ * Staff category. Panels live in the control-panel and staff-panel channels,
+ * so there are no channels for shop, kits, events, LFG, teams, rewards, feeds
+ * or other panel-only features.
  *
  * Payloads use the same shape as captured templates, so they apply through the
  * additive engine: matching roles/channels are reused, nothing is deleted.
@@ -80,21 +80,17 @@ const privateOverwrites = (roles) => [
 ];
 
 /**
- * Shared lean category set. addEssentials() fills the control-panel, staff-panel,
- * support and bot-updates channels, plus any missing roles.
+ * Shared two-category layout. addEssentials() fills the welcome, general-chat,
+ * support, control-panel, staff-panel and bot-updates channels, plus roles.
  */
 const leanCategories = (staff) => [
-  category('information', readOnlyCategory(staff)),
-  category('community', publicCategory()),
-  category('staff', privateOverwrites(staff)),
-  category('support'),
+  category('Server'),
+  category('Staff', privateOverwrites(staff)),
 ];
 
 const leanChannels = (extras = []) => [
-  text('welcome', 'information', 'Welcome to the server — start here.'),
-  text('rules', 'information', 'Community rules. Read before posting.'),
-  announcement('announcements', 'information', 'Server news, wipes and events.'),
-  text('general-chat', 'community', 'General chat.'),
+  text('welcome', 'server', 'Welcome to the server — start here.'),
+  text('general-chat', 'server', 'General chat.'),
   ...extras,
 ];
 
@@ -119,7 +115,7 @@ const STANDARD_STAFF = [
 const streamer = preset({
   id: 'gaming-streamer',
   name: 'Gaming Streamer',
-  description: 'Lean streamer community: information, chat, staff panel and support. Stream, clip and supporter features open from the Player Panel.',
+  description: 'Panel-first streamer community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Stream, clip and supporter features open from the Player Panel.',
   roles: [
     role('Streamer Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -142,7 +138,7 @@ const streamer = preset({
 const contentCreator = preset({
   id: 'content-creator',
   name: 'Gaming Content Creator',
-  description: 'Lean creator community: information, chat, staff panel and support. Video, premiere and collaborator features open from the Player Panel.',
+  description: 'Panel-first creator community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Video, premiere and collaborator features open from the Player Panel.',
   roles: [
     role('Creator Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Business Manager', 0x3498db, MANAGER, { hoist: true }),
@@ -166,7 +162,7 @@ const contentCreator = preset({
 const brandCommunity = preset({
   id: 'brand-community',
   name: 'Creator & Brand Community',
-  description: 'Lean brand community: information, chat, staff panel and support. Content, creator and partnership features open from the Player Panel.',
+  description: 'Panel-first brand community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels. Content, creator and partnership features open from the Player Panel.',
   roles: [
     role('Brand Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Executive Manager', 0xe67e22, MANAGER, { hoist: true }),
@@ -200,7 +196,7 @@ const brandCommunity = preset({
 const standard = preset({
   id: 'rust-standard',
   name: 'Rust Console — Standard Server',
-  description: 'Lean layout for a single Rust Console server: information, live feeds, chat, staff panel and support.',
+  description: 'Panel-first layout for a single Rust Console server: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -217,17 +213,13 @@ const standard = preset({
     role('AstroBot', 0x5865f2, BOT),
   ],
   categories: leanCategories(STANDARD_STAFF),
-  channels: leanChannels([
-    text('players-queue', 'community', 'Live player population and queue tracking.', viewOnlyChannelOverwrites(STANDARD_STAFF)),
-    text('raid-alerts', 'community', 'Structure damage alerts via RaidLink.'),
-    text('leaderboard', 'community', 'Server-specific player rankings.'),
-  ]),
+  channels: leanChannels(),
 });
 
 const professional = preset({
   id: 'rust-professional',
   name: 'Rust Console — Professional Server',
-  description: 'Lean layout for an established Rust Console community: information, live feeds, chat, staff panel and support.',
+  description: 'Panel-first layout for an established Rust Console community: one Server category, one Staff category and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Co-Owner', 0xe67e22, CO_OWNER, { hoist: true }),
@@ -246,16 +238,7 @@ const professional = preset({
     role('AstroBot', 0x5865f2, BOT),
   ],
   categories: leanCategories([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager']),
-  channels: leanChannels([
-    text(
-      'players-queue',
-      'community',
-      'Live player population and queue tracking.',
-      viewOnlyChannelOverwrites([...STANDARD_STAFF, 'Senior Moderator', 'Event Manager']),
-    ),
-    text('raid-alerts', 'community', 'Structure damage alerts via RaidLink.'),
-    text('leaderboard', 'community', 'Server-specific player rankings.'),
-  ]),
+  channels: leanChannels(),
 });
 
 const networkStaff = [
@@ -273,7 +256,7 @@ const networkStaff = [
 const network = preset({
   id: 'rust-network',
   name: 'Rust Console — Network Server',
-  description: 'Lean multi-server cluster hub: network information, global and local feeds, chat, staff panel and support.',
+  description: 'Panel-first multi-server cluster hub: one Server category, one Staff category, global and local player queue channels, and the Player, Staff, Admin and Owner panels.',
   roles: [
     role('Network Owner', 0xf1c40f, OWNER, { hoist: true, mentionable: true }),
     role('Network Manager', 0xe67e22, MANAGER, { hoist: true, mentionable: true }),
@@ -292,16 +275,10 @@ const network = preset({
   ],
   categories: leanCategories(networkStaff),
   channels: leanChannels([
-    text(
-      'network-players-queue',
-      'community',
-      'Total population and queue across the whole cluster.',
-      viewOnlyChannelOverwrites(networkStaff),
-    ),
-    text('global-killfeed', 'community', 'Combined killfeed from every connected server, updated every 5 seconds.'),
-    text('players-queue', 'community', 'Server-specific connections and queue.', viewOnlyChannelOverwrites(networkStaff)),
-    text('raid-alerts', 'community', 'Local structure damage warnings.'),
-    text('leaderboard', 'community', 'Server-specific player standings.'),
+    {
+      ...text('global-players-queue', 'server', 'Combined live player count and queue across all connected servers. Read only; the name updates automatically.'),
+      overwrites: viewOnlyChannelOverwrites(networkStaff),
+    },
   ]),
 });
 

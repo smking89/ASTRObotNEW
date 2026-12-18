@@ -59,6 +59,18 @@ export function getStatsRenameAt(channelId) {
   );
 }
 
+/** The last two rename times for a stats channel, oldest first. */
+export function getStatsRenameHistory(channelId) {
+  const row = getDb()
+    .prepare('SELECT renamed_at, previous_at FROM stats_channel_renames WHERE channel_id = ?')
+    .get(String(channelId));
+  if (!row) return [];
+  return [row.previous_at, row.renamed_at]
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((a, b) => a - b);
+}
+
 export function deleteStatsRenameAt(channelId) {
   getDb().prepare('DELETE FROM stats_channel_renames WHERE channel_id = ?').run(String(channelId));
 }
@@ -66,8 +78,10 @@ export function deleteStatsRenameAt(channelId) {
 export function saveStatsRenameAt(channelId, at = Date.now()) {
   getDb()
     .prepare(
-      `INSERT INTO stats_channel_renames (channel_id, renamed_at) VALUES (?, ?)
-       ON CONFLICT(channel_id) DO UPDATE SET renamed_at = excluded.renamed_at`,
+      `INSERT INTO stats_channel_renames (channel_id, renamed_at, previous_at) VALUES (?, ?, NULL)
+       ON CONFLICT(channel_id) DO UPDATE SET
+         previous_at = stats_channel_renames.renamed_at,
+         renamed_at = excluded.renamed_at`,
     )
     .run(String(channelId), at);
 }

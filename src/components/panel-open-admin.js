@@ -35,6 +35,7 @@ export const STAFF_PANELS = new Set([
   'zonehud',
   'signs',
   'admin-hub',
+  'owner-hub',
   'feature-switches',
   'astro-hub',
   'server',
@@ -57,7 +58,7 @@ export default {
     // open it without the wider admin grant.
     if (panelId === 'analytics') {
       if (!canViewAnalytics(ctx)) throw new ValidationError('That panel is for the server owner and co-owners only.');
-    } else if (panelId === 'kit-panel') {
+    } else if (panelId === 'kit-panel' || panelId === 'owner-hub') {
       if (!hasOwnerAdminAccess(ctx)) throw new ValidationError('That panel is for the server owner and admins only.');
     } else if (STAFF_TIER_PANELS.has(panelId)) {
       if (!hasAccess(ctx.grants, 'staff')) throw new ValidationError('That panel is for staff only.');

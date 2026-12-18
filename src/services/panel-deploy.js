@@ -165,7 +165,7 @@ export const PANEL_DEFINITIONS = Object.freeze({
   // nobody has to remember slash commands.
   hub: {
     marker: 'AstroBot panel · hub',
-    revision: 1,
+    revision: 2,
     payload: () => hubPayload(),
   },
   support: {
@@ -211,6 +211,56 @@ export const PANEL_DEFINITIONS = Object.freeze({
             id: customId('openpanel-admin', 'admin-hub'),
             label: 'Open Admin Panel',
             emoji: '🛡️',
+            style: ButtonStyle.Success,
+          }),
+        ),
+      ],
+    }),
+  },
+  'owner-hub': {
+    marker: 'AstroBot panel · owner hub',
+    revision: 1,
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '👑 Owner Panel',
+          color: COLORS.gold,
+          description:
+            'Server owner tools: templates, setup wizard, licenses, analytics, backups and every server setting. Press **Open Owner Panel** to choose a destination. Admins can use it too.',
+          footer: 'AstroBot panel · owner hub · v1',
+        }),
+      ],
+      components: [
+        row(
+          button({
+            id: customId('openpanel-admin', 'owner-hub'),
+            label: 'Open Owner Panel',
+            emoji: '👑',
+            style: ButtonStyle.Success,
+          }),
+        ),
+      ],
+    }),
+  },
+  'astro-dev': {
+    marker: 'AstroBot panel · astro dev',
+    revision: 1,
+    payload: () => ({
+      embeds: [
+        buildEmbed({
+          title: '🛠️ Astro Staff & Dev Panel',
+          color: COLORS.danger,
+          description:
+            'Astro staff and developer tools: developer administration, licenses, server fleet, templates, announcements, analytics, marketplace, QR broadcasts, Zone HUDs, signs, wipes and polls. Press **Open Astro Staff & Dev Panel**.',
+          footer: 'AstroBot panel · astro dev · v1',
+        }),
+      ],
+      components: [
+        row(
+          button({
+            id: customId('openpanel-astro', 'astro-dev'),
+            label: 'Open Astro Staff & Dev Panel',
+            emoji: '🛠️',
             style: ButtonStyle.Success,
           }),
         ),
@@ -477,9 +527,7 @@ const RULES = Object.freeze([
   { type: 'wiki', pattern: /\bwiki\b/i },
   { type: 'staff-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'admin-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
-  { type: 'qrbroadcast', pattern: /astrobot.staff|staff.panel|admin.panel/i },
-  { type: 'zonehud', pattern: /astrobot.staff|staff.panel|admin.panel/i },
-  { type: 'signs', pattern: /astrobot.staff|staff.panel|admin.panel/i },
+  { type: 'owner-hub', pattern: /astrobot.staff|staff.panel|admin.panel/i },
   { type: 'hub', pattern: /astrobot.panel|control.panel|bot.panel/i },
 ]);
 

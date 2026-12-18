@@ -7,6 +7,9 @@
  */
 
 export const HUB_PLAYER_DESTINATIONS = Object.freeze([
+  { id: 'player-profile', label: 'My profile', emoji: '👤', description: 'Your gamertag, playtime, level, coins, kills and deaths.' },
+  { id: 'history', label: 'History', emoji: '📜', description: 'Your personal trophy case and account history.' },
+  { id: 'timeline', label: 'Server timeline', emoji: '📅', description: 'The public server archive: wipes, events and milestones.' },
   { id: 'player-actions', label: 'Teleports & Raid', emoji: '📍', description: 'Gather POS, TP Home, team teleports, summons and raid alerts.' },
   { id: 'claim', label: 'Daily, Kits & Rides', emoji: '🎁', description: 'Daily rewards, kit claims, Dial-A-Ride and inventory.' },
   { id: 'shop', label: 'Shop', emoji: '🛒', description: 'Buy kits, items and coin packs.' },
@@ -14,6 +17,7 @@ export const HUB_PLAYER_DESTINATIONS = Object.freeze([
   { id: 'freeroles', label: 'Free roles', emoji: '🎭', description: 'Choose self-assignable roles.' },
   { id: 'events', label: 'Events', emoji: '🎪', description: 'Join custom events and The Booth.' },
   { id: 'play', label: 'Games', emoji: '🎮', description: 'Solo or 1v1 casino games.' },
+  { id: 'jackpot', label: 'Jackpot', emoji: '🎰', description: 'Progressive jackpot and raffle tickets.' },
   { id: 'coins', label: 'Wallet', emoji: '💰', description: 'Balance, bank and transfers.' },
   { id: 'leaderboards', label: 'Leaderboards', emoji: '🏆', description: 'Top players by metric.' },
   { id: 'battle-pass', label: 'Battle pass', emoji: '🎖️', description: 'Tiers, progress and rewards.' },
@@ -75,6 +79,28 @@ export const HUB_ASTRO_DESTINATIONS = Object.freeze([
   { id: 'templates', label: 'Templates', emoji: '🧱', description: 'Official layout templates.' },
 ]);
 
+/**
+ * Astro staff and developer panel: every platform and developer tool in one
+ * menu. The openpanel-astro handler gates `dev` and `superadmin-hub` to the
+ * developer allowlist and the rest to Astro staff or developers.
+ */
+export const HUB_DEV_DESTINATIONS = Object.freeze([
+  { id: 'dev', label: 'Developer tools', emoji: '🛠️', description: 'Guild approval, licenses and memberships.' },
+  { id: 'license', label: 'Licenses', emoji: '🔑', description: 'Every server license and plan.' },
+  { id: 'server', label: 'Server management', emoji: '🗄️', description: 'RCON fleet and global servers.' },
+  { id: 'config', label: 'Configuration', emoji: '⚙️', description: 'Every guild setting.' },
+  { id: 'templates', label: 'Templates', emoji: '🧱', description: 'Official layouts and repair tools.' },
+  { id: 'announcements', label: 'Announcements', emoji: '📣', description: 'Platform-wide scheduled messages.' },
+  { id: 'analytics', label: 'Platform analytics', emoji: '📊', description: 'Activity and economy metrics.' },
+  { id: 'market-admin', label: 'Marketplace admin', emoji: '🏪', description: 'Fees, treasury and seller analytics.' },
+  { id: 'status', label: 'Fleet status', emoji: '📡', description: 'Every connected RCON server.' },
+  { id: 'wipe', label: 'Wipes', emoji: '🧨', description: 'Wipe schedules and countdowns.' },
+  { id: 'polls', label: 'Polls', emoji: '📊', description: 'Polls and voter analytics.' },
+  { id: 'qrbroadcast', label: 'QR broadcasts', emoji: '📺', description: 'Repeating in-game QR broadcast presets.' },
+  { id: 'zonehud', label: 'Custom Zone HUDs', emoji: '🎨', description: 'Design and assign native zone-entry HUD messages.' },
+  { id: 'signs', label: 'Signs', description: 'Build, rebuild and remove entity and neon signs.' },
+]);
+
 export const HUB_SUPERADMIN_DESTINATIONS = Object.freeze([
   { id: 'dev', label: 'Developer tools', emoji: '🛠️', description: 'Guild approval, licenses and memberships.' },
   { id: 'license', label: 'Licenses', emoji: '🔑', description: 'Every server license and plan.' },
@@ -99,6 +125,8 @@ export const HUB_SETS = Object.freeze({
   hub: { tier: 'player', destinations: HUB_PLAYER_DESTINATIONS },
   'staff-hub': { tier: 'staff', destinations: HUB_MOD_DESTINATIONS },
   'admin-hub': { tier: 'admin', destinations: HUB_ADMIN_DESTINATIONS },
+  'owner-hub': { tier: 'admin', destinations: HUB_ADMIN_DESTINATIONS },
   'astro-hub': { tier: 'official', destinations: HUB_ASTRO_DESTINATIONS },
+  'astro-dev': { tier: 'official', destinations: HUB_DEV_DESTINATIONS },
   'superadmin-hub': { tier: 'developer', destinations: HUB_SUPERADMIN_DESTINATIONS },
 });

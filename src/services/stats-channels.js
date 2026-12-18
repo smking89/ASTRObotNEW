@@ -4,7 +4,7 @@ import { LIVE_STATS_STALE_MS, liveTotals, syncLiveStats } from './server-live-se
 import {
   clearStatsChannelState,
   getStatsChannelState,
-  getStatsRenameAt,
+  getStatsRenameHistory,
   listStatsChannelNames,
   saveStatsChannelName,
   saveStatsRenameAt,
@@ -34,12 +34,15 @@ const DENY_POST = Object.freeze({
 });
 
 /** The old posted line, kept so it can be found and removed. */
-const LINE = /^🌐\s*\d+\s*｜\s*⏰\s*\d+$/u;
+const COUNT_LINE = '🌐[\\s-]*\\d+[\\s-]*[｜|][\\s-]*⏰\\uFE0F?[\\s-]*\\d+';
+const LINE = new RegExp(`^${COUNT_LINE}$`, 'u');
 /**
- * Counter prefix: the plain "3-online-1-queue" form, plus the old emoji form
- * "🌐3｜⏰1" that a live channel may still carry until the next rename.
+ * Counter prefix: the plain "3-online-1-queue" form, the new
+ * "🌐 10 | ⏰️ 3" form, its Discord hyphen form "🌐-10-|-⏰️-3", and the old
+ * emoji forms that a live channel may still carry until the next rename.
  */
-const PREFIX = /^(?:\d+-online-\d+-queue|🌐[-\s]*\d*[-\s]*[｜|][-\s]*⏰[-\s]*\d*)/u;
+const COUNT_PREFIX = '🌐[\\s-]*\\d*[\\s-]*[｜|][\\s-]*⏰\\uFE0F?[\\s-]*\\d*';
+const PREFIX = new RegExp(`^(?:\\d+-online-\\d+-queue|${COUNT_PREFIX})`, 'u');
 /** Label used when the suffix was lost in an earlier rename. */
 export const DEFAULT_STATS_BASE = Object.freeze({
   global: 'global-players-queue',
@@ -47,22 +50,22 @@ export const DEFAULT_STATS_BASE = Object.freeze({
 });
 
 /** Discord allows two channel renames per ten minutes. */
-export const RENAME_MIN_MS = 10 * 60_000;
-const lastRename = new Map();
+export const RENAME_WINDOW_MS = 10 * 60_000;
+export const RENAME_MAX_PER_WINDOW = 2;
+// Kept for older callers; a single rename still waits inside the window.
+export const RENAME_MIN_MS = RENAME_WINDOW_MS;
+const renameHistory = new Map();
 /** Channels whose old posted line was already removed in this process. */
 const cleaned = new Set();
 
 /**
- * Counts-only channel name, for example "🌐10｜⏰3". The owner wants no words
- * in the live channel names, so the label is dropped after the first rename
- * and the counts alone update the name.
- *
- * No spaces: Discord turns every space in a channel name into a hyphen, so
- * "🌐 10｜⏰ 3" shows as "🌐-10｜⏰-3".
+ * Live channel name, for example "🌐 10 | ⏰️ 3". The numbers come from the
+ * latest RCON `serverinfo` snapshot; the label is dropped after the first
+ * rename so only the live counts stay in the title.
  */
 export function statsCounter(players, queue) {
   const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
-  return `🌐${count(players)}｜⏰${count(queue)}`.slice(0, 100);
+  return `🌐 ${count(players)} | ⏰️ ${count(queue)}`.slice(0, 100);
 }
 
 /** The name a claimed stats channel gets: the counts and nothing else. */
@@ -73,17 +76,17 @@ export function statsChannelName(players, queue) {
 /** Server icons and names often use styled letters ("𝐆𝐋𝐎𝐁𝐀𝐋"); NFKC maps them to ASCII. */
 const plain = (value) => String(value ?? '').normalize('NFKC');
 
-/** The channel label without the counts: "🌐3｜⏰1・players-queue" -> "players-queue". */
+/** The channel label without the counts: "🌐 3 | ⏰️ 1・players-queue" -> "players-queue". */
 export function statsChannelBase(name) {
   return String(name ?? '')
     .replace(PREFIX, '')
-    .replace(/^\s*・\s*/u, '')
+    .replace(/^[\s・-]+/u, '')
     .trim();
 }
 
 /**
- * Decides whether a stats channel is the global one. A bare "🌐0｜⏰0" keeps no
- * scope in its name, so the parent category decides instead.
+ * Decides whether a stats channel is the global one. A bare "🌐 0 | ⏰️ 0" keeps
+ * no scope in its name, so the parent category decides instead.
  */
 export function isGlobalStats(channel, name = channel?.name) {
   // The prefix keeps its full-width bar, so test it on the raw name. NFKC is
@@ -196,11 +199,18 @@ function statsChannels(guild, scope, known) {
 /** Saves the channel id and scope before the label leaves the name. */
 function rememberStatsChannel(channel, { guildId, scope }) {
   try {
+    let existing = null;
+    try {
+      existing = getStatsChannelName(channel.id)?.base ?? null;
+    } catch {
+      existing = null;
+    }
     saveStatsChannelName({
       channelId: channel.id,
       guildId,
       scope,
-      base: statsChannelBase(channel.name) || DEFAULT_STATS_BASE[scope] || DEFAULT_STATS_BASE.regional,
+      // Never overwrite a known label with a count-only or unrecognised name.
+      base: statsChannelBase(channel.name) || existing || DEFAULT_STATS_BASE[scope] || DEFAULT_STATS_BASE.regional,
     });
   } catch (error) {
     log.warn(`Could not save the stats channel ${channel.id}: ${error.message}`);
@@ -226,7 +236,21 @@ async function removeOldLine(channel) {
   clearStatsChannelState(channel.id);
 }
 
-async function writeName(channel, text, { guildId, scope }) {
+function recentRenames(channelId) {
+  const now = Date.now();
+  let stored = [];
+  try {
+    stored = getStatsRenameHistory(channelId);
+  } catch {
+    stored = [];
+  }
+  const memory = renameHistory.get(String(channelId)) ?? [];
+  return [...new Set([...stored, ...memory])]
+    .filter((time) => time > 0 && now - time < RENAME_WINDOW_MS)
+    .sort((a, b) => a - b);
+}
+
+async function writeName(channel, text, { guildId, scope, minIntervalMs = 0 }) {
   // Store the channel before the label leaves its name, so the next tick can
   // still find it by id.
   rememberStatsChannel(channel, { guildId, scope });
@@ -239,10 +263,13 @@ async function writeName(channel, text, { guildId, scope }) {
   await ensureStatsChannelReadOnly(channel).catch(() => null);
   if (!text || channel.name === text) return;
 
-  // The cap must survive a restart: without the stored time, a quick restart
-  // could rename twice inside the ten-minute window.
-  const last = Math.max(lastRename.get(channel.id) ?? 0, getStatsRenameAt(channel.id));
-  if (Date.now() - last < RENAME_MIN_MS) return;
+  // Honour the configured cadence, then Discord's rolling window of two
+  // channel renames per ten minutes. The stored history survives restarts.
+  const now = Date.now();
+  const history = recentRenames(channel.id);
+  const last = history.at(-1) ?? 0;
+  if (last && now - last < Math.max(0, Number(minIntervalMs) || 0)) return;
+  if (history.length >= RENAME_MAX_PER_WINDOW) return;
 
   try {
     await queueChannelRename(channel, text);
@@ -252,9 +279,13 @@ async function writeName(channel, text, { guildId, scope }) {
   } finally {
     // Record the attempt on failure too, so a rate limit or a missing
     // permission does not retry on every tick.
-    lastRename.set(channel.id, Date.now());
+    const attemptAt = Date.now();
+    renameHistory.set(
+      String(channel.id),
+      [...history, attemptAt].sort((a, b) => a - b).slice(-RENAME_MAX_PER_WINDOW),
+    );
     try {
-      saveStatsRenameAt(channel.id);
+      saveStatsRenameAt(channel.id, attemptAt);
     } catch {
       // The memory gate still protects this process.
     }
@@ -265,8 +296,9 @@ async function writeName(channel, text, { guildId, scope }) {
  * Live population in the global and server players/queue channel names.
  *
  * The counts come from RCON `serverinfo` snapshots in `server_live_stats`.
- * Discord rate-limits channel renames, so a name changes at most once every
- * ten minutes, and only when the counts differ. No message or embed is posted.
+ * The loop runs at the configured interval and renames at most twice per
+ * Discord's ten-minute window per channel, only when the counts differ. No
+ * message or embed is posted.
  */
 export function startStatsChannelsLoop(
   client,
@@ -283,6 +315,11 @@ export function startStatsChannelsLoop(
     try {
       if (rconManager) {
         try {
+          // Run `serverinfo` before reading the counts so the channel name
+          // uses a fresh answer, not a cached poll.
+          if (typeof rconManager.pollServerInfo === 'function') {
+            await rconManager.pollServerInfo().catch(() => null);
+          }
           syncLiveStats(rconManager);
         } catch (error) {
           log.warn('Live stats sync failed', error);
@@ -306,7 +343,7 @@ export function startStatsChannelsLoop(
           await writeName(
             channel,
             statsChannelName(regionalTotals.players, regionalTotals.queue),
-            { guildId: guild.id, scope: 'regional' },
+            { guildId: guild.id, scope: 'regional', minIntervalMs: intervalMs },
           );
         }
         // Every matching global channel is updated, not only the first.
@@ -314,7 +351,7 @@ export function startStatsChannelsLoop(
           await writeName(
             channel,
             statsChannelName(globalTotals.players, globalTotals.queue),
-            { guildId: guild.id, scope: 'global' },
+            { guildId: guild.id, scope: 'global', minIntervalMs: intervalMs },
           );
         }
       }
@@ -329,7 +366,7 @@ export function startStatsChannelsLoop(
   timer.unref?.();
   tick().catch(() => null);
   log.info(
-    `Live stats checked every ${Math.round(intervalMs / 1000)}s; names change at most once per ${RENAME_MIN_MS / 60_000} min per channel.`,
+    `Live stats checked every ${Math.round(intervalMs / 1000)}s; names change up to ${RENAME_MAX_PER_WINDOW} times per ${RENAME_WINDOW_MS / 60_000} min per channel.`,
   );
 
   return () => clearInterval(timer);

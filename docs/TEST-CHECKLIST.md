@@ -329,8 +329,8 @@ All games: wager debited once, payout credited once. Watch the wallet across two
 | [ ] | Status | `/server status` | Online players, uptime, connection state | `src/commands/server/status.js` |
 | [ ] | Manual command | `/server manage` console command | Raw frame sent, response matched by identifier | `RconConnection.request` |
 | [ ] | Repair | `/server repair` | Layout scan report, no writes | `src/services/repair-service.js` |
-| [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore. Built-in categories use emojis and bold letters; channels use emojis and thin letters. Lean layouts use Information, Community, Staff and Support only, with no shop, LFG, events, staff-chat or staff-log channels. No local `killfeed` channel is created; only `global-killfeed` stays | `src/services/template-service.js`, `src/config/server-templates.js` |
-| [ ] | Template staff cards | Preview any built-in layout, then apply it in a test server | The staff panel channel gets Staff Panel, Admin Panel and **Signs** cards; the Staff Panel lists moderation, staff, wipes and status; the Admin Panel opens for admins and owners; the Signs card opens its panel by name | `src/config/server-templates.js`, `src/services/panel-deploy.js` |
+| [ ] | Server template | `/server template` | Capture and apply structure, settings only on restore. Built-in categories use emojis and bold letters; channels use emojis and thin letters. Panel-first layouts use only Server and Staff categories, with welcome, general-chat, players-queue, player-support, control-panel, staff-panel and bot-updates channels; network and official layouts also get global-players-queue. players-queue is read only and its title shows `🌐 <players> | ⏰️ <queue>` from RCON `serverinfo`. No feature feed, shop, LFG, events, staff-chat or staff-log channels | `src/services/template-service.js`, `src/config/server-templates.js`, `src/services/stats-channels.js` |
+| [ ] | Template panels | Preview any built-in layout, then apply it in a test server | The public control-panel channel gets the Player Panel card with profile, history, timeline, games, jackpot and every player function. The private staff panel channel gets Staff Panel, Admin Panel and Owner Panel cards. The official layout also gets the Astro Staff & Dev Panel card; developers open developer tools only in the developer guild | `src/config/server-templates.js`, `src/services/panel-deploy.js`, `src/panels/owner-hub.js`, `src/panels/astro-dev.js` |
 
 ## 15. Live stats channels `[RCON]`
 
@@ -472,7 +472,7 @@ the parsed event. Use it before you trust any killfeed, ORP or chat behaviour.
 | Killfeed and death penalty | Needs real kill lines | `npm run smoke` parser checks, replay file from section 22 |
 | Kit and item delivery | Needs a connected Rust server | The purchase waits for the console reply and logs `[rcon:delivery]`; the item must also appear in game |
 | ORP, ZORP, SRP | Needs real structure damage with an owner | Unit-style checks in `npm run smoke`, plus a live damage test |
-| Live stats channels | Needs `serverinfo` polling | Watch the line change as players join |
+| Live stats channels | Needs `serverinfo` polling | Watch the read-only players-queue title change to `🌐 <players> | ⏰️ <queue>` as players join; set `STATS_CHANNELS_INTERVAL_SECONDS` to change the check interval (Discord still allows two renames per ten minutes per channel) |
 | In-game announcements | Needs `say` accepted by the server | Check the frame, then the in-game chat |
 | Wipe countdown and restart | Restarts the real server | Dry-run the profile and read the countdown messages |
 | Chat and quickchat commands | Chat frames differ per build | Section 22 raw capture |

@@ -76,6 +76,9 @@ export function syncLiveStats(rconManager) {
   for (const server of listEnabledServers()) {
     const info = rconManager?.serverInfo?.(server.id);
     if (!info) continue;
+    // A disconnected server keeps its last serverinfo reply in memory. Do
+    // not copy an old reply as if it were live.
+    if (info.at && Date.now() - Number(info.at) > LIVE_STATS_STALE_MS) continue;
 
     recordLiveStats({
       serverId: server.id,

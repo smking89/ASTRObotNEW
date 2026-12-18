@@ -72,6 +72,12 @@ export const env = Object.freeze({
     reconnectMs: int('RCON_RECONNECT_MS', 15000),
   }),
 
+  stats: Object.freeze({
+    // How often the player/queue loop runs. The loop still respects Discord's
+    // two-renames-per-ten-minutes limit per channel.
+    channelsIntervalMs: Math.max(5, int('STATS_CHANNELS_INTERVAL_SECONDS', 60)) * 1000,
+  }),
+
   branding: Object.freeze({
     // Public https image used as the embed footer icon. Empty falls back to the
     // bot avatar, so uploading the logo as the application icon is enough.

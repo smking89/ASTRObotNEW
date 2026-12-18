@@ -1202,7 +1202,7 @@ async function main() {
     if (!/gone/.test(missingMessage)) throw new Error(`missing copy: ${missingMessage || 'was accepted'}`);
   });
 
-  await okAsync('a fresh official template creates the support area and both panels', async () => {
+  await okAsync('a fresh official template creates the two support channels and both panels', async () => {
     const fresh = makeTemplateGuild('Fresh Official');
     const official = getPresetTemplate('astro-official');
     const result = await applyGuildTemplate(fresh.guild, official.payload);
@@ -1215,29 +1215,29 @@ async function main() {
     const owner = channels.find(
       (channel) => normalizeStructureName(channel.name) === 'bot-owner-support' && channel.type === ChannelType.GuildText,
     );
-    const category = channels.find((channel) => channel.id === player?.parentId);
-    if (!player || !owner || !category) throw new Error('support area is missing');
-    if (owner.parentId !== category.id) throw new Error('bot-owner-support is outside the support category');
+    const serverCategory = channels.find((channel) => channel.id === player?.parentId);
+    const staffCategory = channels.find((channel) => channel.id === owner?.parentId);
+    if (!player || !owner || !serverCategory || !staffCategory) throw new Error('support channels are missing');
+    if (normalizeStructureName(serverCategory.name) !== 'server') throw new Error('player-support is outside the Server category');
+    if (normalizeStructureName(staffCategory.name) !== 'staff') throw new Error('bot-owner-support is outside the Staff category');
 
     const serverOwner = fresh.roles.find((role) => /Server Owner/i.test(role.name));
     if (!serverOwner) throw new Error('Server Owner role is missing');
-    const categoryRole = category.permissionOverwrites.cache.get(serverOwner.id);
     const playerRole = player.permissionOverwrites.cache.get(serverOwner.id);
     const ownerRole = owner.permissionOverwrites.cache.get(serverOwner.id);
-    if (!categoryRole || !playerRole || !ownerRole) throw new Error('support role overwrites are missing');
+    if (!playerRole || !ownerRole) throw new Error('support role overwrites are missing');
     const hasBit = (value, bit) => (BigInt(value ?? 0) & bit) === bit;
-    if (!hasBit(categoryRole.allow, PermissionFlagsBits.ViewChannel)) throw new Error('support category lacks staff view');
     if (!hasBit(playerRole.allow, PermissionFlagsBits.SendMessages)) throw new Error('player-support lacks staff write');
     if (!hasBit(ownerRole.allow, PermissionFlagsBits.ViewChannel)) throw new Error('bot-owner-support lacks owner view');
-    const categoryEveryone = category.permissionOverwrites.cache.get(fresh.guild.id);
+    const playerEveryone = player.permissionOverwrites.cache.get(fresh.guild.id);
     const ownerEveryone = owner.permissionOverwrites.cache.get(fresh.guild.id);
-    if (!categoryEveryone || !hasBit(categoryEveryone.deny, PermissionFlagsBits.SendMessages)) {
-      throw new Error('support category is not read-only');
+    if (!playerEveryone || !hasBit(playerEveryone.deny, PermissionFlagsBits.SendMessages)) {
+      throw new Error('player-support is not read-only');
     }
     if (!ownerEveryone || !hasBit(ownerEveryone.deny, PermissionFlagsBits.ViewChannel)) {
       throw new Error('bot-owner-support is not private');
     }
-    for (const channel of [category, player, owner]) {
+    for (const channel of [player, owner]) {
       if (!channel.permissionOverwrites.cache.get('template-bot')) throw new Error(`bot access is missing on ${channel.name}`);
     }
 
@@ -2880,14 +2880,16 @@ async function main() {
     JSON.stringify(totals),
   );
   ok(
-    'live stats line uses player and queue counts with no spaces',
-    statsCounter(totals.players, totals.queue) === '🌐10｜⏰3' && !/\s/.test(statsCounter(10, 3)),
+    'live stats line uses the player count and queue title format',
+    statsCounter(totals.players, totals.queue) === '🌐 10 | ⏰️ 3' &&
+      statsCounter(7, 2) === '🌐 7 | ⏰️ 2' &&
+      statsCounter(-1, 0) === '🌐 0 | ⏰️ 0',
     statsCounter(totals.players, totals.queue),
   );
   ok(
     'stats channel name carries the counts and no words',
-    statsChannelName(10, 3) === '🌐10｜⏰3' &&
-      statsChannelName(0, 0) === '🌐0｜⏰0' &&
+    statsChannelName(10, 3) === '🌐 10 | ⏰️ 3' &&
+      statsChannelName(0, 0) === '🌐 0 | ⏰️ 0' &&
       !/[A-Za-z]/.test(statsChannelName(10, 3)),
   );
   ok(
@@ -2915,10 +2917,85 @@ async function main() {
       claimsStatsChannel({ name: '0-online-0-queue', parent: { name: 'COMMUNITY' } }, 'regional') === false,
   );
   ok(
-    'a stats channel label is stripped from an old name',
+    'a stats channel label is stripped from old and new names',
     statsChannelBase('10-online-3-queue・players-queue') === 'players-queue' &&
       statsChannelBase('🌐10｜⏰3') === '' &&
+      statsChannelBase('🌐 10 | ⏰️ 3') === '' &&
+      statsChannelBase('🌐-12-|-⏰️-3') === '' &&
+      statsChannelBase('🌐-12｜⏰-3') === '' &&
+      statsChannelBase('🌐 2 | ⏰️ 1・global-players-queue') === 'global-players-queue' &&
       statsChannelBase('🌐2｜⏰1・global-players-queue') === 'global-players-queue',
+  );
+  await okAsync('the live stats loop runs serverinfo, locks the queue channel and updates its title', async () => {
+    const { startStatsChannelsLoop } = await import('../src/services/stats-channels.js');
+    const { getStatsChannelName } = await import('../src/db/repositories/player-stats.js');
+    const guildId = '920000000000000201';
+    const channelId = '920000000000000202';
+    recordLiveStats({ serverId: 'smoke-queue-loop', guildId, players: 12, queue: 3, updatedAt: Date.now() });
+    const overwrites = new Map();
+    const bit = (name, current, value) => {
+      const mask = PermissionFlagsBits[name];
+      if (!mask) return current;
+      return value ? current | mask : current & ~mask;
+    };
+    const channel = {
+      id: channelId,
+      name: 'players-queue',
+      guildId,
+      guild: { id: guildId, roles: { everyone: { id: guildId } } },
+      parent: { name: 'Server', permissionOverwrites: { cache: new Map() } },
+      client: { user: { id: 'bot' } },
+      isTextBased: () => true,
+      messages: { fetch: async () => new Collection() },
+      setName: async (name) => {
+        channel.name = name;
+      },
+      permissionOverwrites: {
+        cache: overwrites,
+        edit: async (id, permissions) => {
+          const current = overwrites.get(String(id)) ?? { allow: 0n, deny: 0n };
+          let allow = BigInt(current.allow ?? 0);
+          let deny = BigInt(current.deny ?? 0);
+          for (const [name, value] of Object.entries(permissions ?? {})) {
+            allow = bit(name, allow, value);
+            deny = bit(name, deny, !value);
+          }
+          overwrites.set(String(id), { allow, deny });
+        },
+      },
+    };
+    const guild = { id: guildId, channels: { cache: new Map([[channelId, channel]]) } };
+    const client = { guilds: { cache: new Map([[guildId, guild]]) } };
+    let polls = 0;
+    const rconManager = {
+      pollServerInfo: async () => {
+        polls += 1;
+      },
+      serverInfo: () => ({ players: 12, queue: 3, at: Date.now() }),
+    };
+    const stop = startStatsChannelsLoop(client, { rconManager, intervalMs: 60_000 });
+    try {
+      for (let i = 0; i < 60 && channel.name !== '🌐 12 | ⏰️ 3'; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    } finally {
+      stop();
+    }
+    const everyone = overwrites.get(guildId);
+    const saved = getStatsChannelName(channelId);
+    const readOnly = Boolean(everyone) && (BigInt(everyone.deny) & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages;
+    if (polls < 1) throw new Error('stats loop did not run serverinfo');
+    if (channel.name !== '🌐 12 | ⏰️ 3') throw new Error(`stats title stayed ${channel.name}`);
+    if (!saved || saved.base !== 'players-queue') throw new Error(`saved base is ${saved?.base}`);
+    if (!readOnly) throw new Error('stats channel was not locked to view only');
+  });
+  ok(
+    'a live queue channel in the Server category is claimed by the regional loop',
+    claimsStatsChannel({ name: '🌐 4 | ⏰️ 1', parent: { name: 'Server' } }, 'regional') === true &&
+      claimsStatsChannel({ name: '🌐 4 | ⏰️ 1', parent: { name: 'Server' } }, 'global') === false &&
+      isGlobalStats({ name: '🌐 0 | ⏰️ 0', parent: { name: 'GLOBAL-STATUS' } }) === true &&
+      claimsStatsChannel({ name: 'players-queue', parent: { name: 'Server' } }, 'regional') === true &&
+      claimsStatsChannel({ name: 'global-players-queue', parent: { name: 'Server' } }, 'global') === true,
   );
 
   // --- panels ------------------------------------------------------------
@@ -3164,18 +3241,12 @@ async function main() {
       const supportChannel = (payload.channels ?? []).find(
         (channel) => channel.type === 0 && /^(?!.*bot.owner).*\b(support|tickets?)\b/i.test(String(channel.name ?? '')),
       );
-      const supportCategoryEntry = (payload.categories ?? []).find(
-        (category) => String(category.name) === supportCategory,
-      );
       const overwriteNames = (entry) =>
         (entry?.overwrites ?? []).map((overwrite) => String(overwrite.name ?? ''));
       const supportRoleNames = (payload.roles ?? [])
         .map((role) => String(role.name ?? ''))
         .filter((name) => /\b(owner|admin|moderator|mod|staff|support team|support|manager|producer)\b/i.test(name));
-      const supportOverwrites = new Set([
-        ...overwriteNames(supportCategoryEntry),
-        ...overwriteNames(supportChannel),
-      ]);
+      const supportOverwrites = new Set(overwriteNames(supportChannel));
       const hasStaffOverwrite = supportRoleNames.some((name) => supportOverwrites.has(name));
       const botOwnerChannel = (payload.channels ?? []).find((channel) =>
         /bot.owner.support/i.test(String(channel.name ?? '')),
@@ -3186,6 +3257,9 @@ async function main() {
       const ownerOverwrites = new Set(overwriteNames(botOwnerChannel));
       const hasOwnerOverwrite =
         !botOwnerChannel || ownerRoleNames.some((name) => ownerOverwrites.has(name));
+      const supportParent = (payload.categories ?? []).find(
+        (category) => String(category.name) === supportChannel?.parentName,
+      );
 
       return (
         roleNames.length >= 4 &&
@@ -3193,23 +3267,20 @@ async function main() {
         hasRole(/\b(moderator|mod)s?\b/i) &&
         hasRole(/\b(staff|support team|support|manager|producer)\b/i) &&
         hasRole(/\bmember\b/i) &&
-        categoryNames.length >= 3 &&
-        categoryNames.length <= 4 &&
-        hasCategory(/info|information|start|welcome|rules|announcement|official/i) &&
-        hasCategory(/community|general|chat|lobby|talk/i) &&
-        hasCategory(/staff|moderation|management|team|operations/i) &&
-        hasCategory(/\bsupport\b/i) &&
+        categoryNames.length === 2 &&
+        hasCategory(/\bserver\b/i) &&
+        hasCategory(/\bstaff\b|moderation|management|team|operations/i) &&
         channelNames.length >= 6 &&
+        channelNames.length <= 9 &&
         hasChannel(/welcome|start.here|introductions?/i) &&
-        hasChannel(/rules|guidelines/i) &&
-        hasChannel(/announcement|news|updates/i) &&
-        hasChannel(/\b(general|talk)\b|main.chat|community.chat/i) &&
+        hasChannel(/players?[- .]?queue|live.?queue/i) &&
+        hasChannel(/bot.?updates?|changelog|release.?notes/i) &&
+        hasChannel(/\b(general|talk)\b|general.chat|main.chat|community.chat/i) &&
         hasChannel(/\b(support|tickets?)\b/i) &&
         hasChannel(/astrobot.panel|control.panel/i) &&
         hasChannel(/astrobot.staff|staff.panel/i) &&
-        Boolean(supportCategory) &&
         Boolean(supportChannel) &&
-        supportChannel?.parentName === supportCategory &&
+        /\bserver\b/i.test(String(supportParent?.name ?? '')) &&
         hasStaffOverwrite &&
         hasOwnerOverwrite &&
         !hasChannel(/\bshop\b/i) &&
@@ -3217,28 +3288,30 @@ async function main() {
         !hasChannel(/\bevents?\b|event.?hub/i) &&
         !hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
         !hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
-        ['support', 'hub', 'staff-hub', 'admin-hub', 'qrbroadcast', 'signs'].every((type) => panelTypes.has(type)) &&
+        ['support', 'hub', 'staff-hub', 'admin-hub', 'owner-hub'].every((type) => panelTypes.has(type)) &&
         !['lfg', 'events', 'rewards', 'teams'].some((type) => panelTypes.has(type))
       );
     }),
   );
 
   ok(
-    'every template posts Staff Panel, Admin Panel, QR Broadcasts and signs cards in the staff panel channel',
+    'every template posts Staff, Admin and Owner cards in the staff panel channel',
     (() => {
       const preset = getPresetTemplate('minimal');
       const find = (type) => preset.payload.panels.find((entry) => entry.type === type);
+      const official = getPresetTemplate('astro-official').payload.panels.find((entry) => entry.type === 'astro-dev');
       return (
-        normalizeStructureName(find('signs')?.channelName) === 'astrobot-staff' &&
-        normalizeStructureName(find('qrbroadcast')?.channelName) === 'astrobot-staff' &&
         normalizeStructureName(find('staff-hub')?.channelName) === 'astrobot-staff' &&
-        normalizeStructureName(find('admin-hub')?.channelName) === 'astrobot-staff'
+        normalizeStructureName(find('admin-hub')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('owner-hub')?.channelName) === 'astrobot-staff' &&
+        normalizeStructureName(find('hub')?.channelName) === 'astrobot-panel' &&
+        normalizeStructureName(official?.channelName) === 'astrobot-staff'
       );
     })(),
   );
 
   ok(
-    'Admin Panel, QR Broadcasts and signs template cards open their panels',
+    'admin, owner and Astro dev template cards open their panels',
     (() => {
       const cardId = (type) => {
         const payload = PANEL_DEFINITIONS[type].payload();
@@ -3247,25 +3320,25 @@ async function main() {
         return String(json?.custom_id ?? '');
       };
       return (
-        cardId('signs') === 'ab:signs:open' &&
-        cardId('qrbroadcast') === 'ab:qrbroadcast:open' &&
-        cardId('admin-hub') === 'ab:openpanel-admin:admin-hub'
+        cardId('admin-hub') === 'ab:openpanel-admin:admin-hub' &&
+        cardId('owner-hub') === 'ab:openpanel-admin:owner-hub' &&
+        cardId('astro-dev') === 'ab:openpanel-astro:astro-dev'
       );
     })(),
   );
 
-  ok('read-only template categories block threads', () => {
+  ok('read-only template channels block posts and threads', () => {
     const official = getPresetTemplate('astro-official').payload;
-    const info = official.categories.find((category) => /info/i.test(category.name));
-    const everyone = info?.overwrites?.find((entry) => entry.name === '@everyone');
-    if (!everyone) return false;
-    const deny = BigInt(everyone.deny ?? 0);
-    return [
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.CreatePublicThreads,
-      PermissionFlagsBits.CreatePrivateThreads,
-      PermissionFlagsBits.SendMessagesInThreads,
-    ].every((bit) => (deny & bit) === bit);
+    const panel = official.channels.find((channel) => /astrobot.panel|control.panel/i.test(channel.name));
+    const queue = official.channels.find((channel) => /^(?!.*global).*players?[- .]?queue/i.test(channel.name));
+    const globalQueue = official.channels.find((channel) => /global-players-queue/i.test(channel.name));
+    const isReadOnly = (channel) => {
+      const everyone = channel?.overwrites?.find((entry) => entry.name === '@everyone');
+      if (!everyone) return false;
+      const deny = BigInt(everyone.deny ?? 0);
+      return (deny & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages;
+    };
+    return isReadOnly(panel) && isReadOnly(queue) && isReadOnly(globalQueue);
   });
 
   ok(
@@ -3339,25 +3412,26 @@ async function main() {
   );
 
   ok(
-    'network lite keeps the written channels and drops the empty ones',
+    'network lite uses the panel-first layout and drops feed channels',
     (() => {
       const preset = getPresetTemplate('astrobot-network');
       if (!preset) return false;
       const channels = preset.payload.channels;
       const byName = (name) => channels.find((channel) => normalizeStructureName(channel.name) === name);
-      const kept = ['global-players-queue', 'global-killfeed', 'players-queue', 'raid-alerts', 'pve-feed', 'leaderboard', 'wipe-schedule', 'link-account', 'bot-owner-support'];
-      const dropped = ['killfeed', 'account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
+      const kept = ['welcome', 'general-chat', 'player-support', 'players-queue', 'global-players-queue', 'astrobot-panel', 'astrobot-staff', 'bot-updates', 'bot-owner-support'];
+      const dropped = ['global-killfeed', 'raid-alerts', 'pve-feed', 'leaderboard', 'killfeed', 'account-activity', 'challenges', 'referrals', 'wars', 'rivals', 'vip-chat', 'admin-feed', 'staff-commands', 'talk'];
       return (
         preset.name === 'Network Lite' &&
+        preset.payload.categories.length === 2 &&
         kept.every((name) => Boolean(byName(name))) &&
         dropped.every((name) => !byName(name)) &&
-        channels.length <= 30
+        channels.length <= 9
       );
     })(),
   );
 
   ok(
-    'the lean and community layouts ship only channels with a writer',
+    'the lean and community layouts ship only the panel-first channels',
     (() => {
       const lean = getPresetTemplate('rust-server-lean');
       const hub = getPresetTemplate('community-hub');
@@ -3365,15 +3439,16 @@ async function main() {
       const names = (preset) => preset.payload.channels.map((channel) => normalizeStructureName(channel.name));
       const leanNames = names(lean);
       const hubNames = names(hub);
+      const required = ['welcome', 'general-chat', 'players-queue', 'astrobot-panel', 'astrobot-staff', 'player-support', 'bot-updates'];
       return (
         lean.name === 'Rust Server Lean' &&
         hub.name === 'Community Hub' &&
-        ['server-info', 'wipe-schedule', 'raid-alerts', 'leaderboard'].every((name) => leanNames.includes(name)) &&
-        !leanNames.includes('killfeed') &&
-        ['astrobot-panel', 'astrobot-staff', 'player-support', 'general'].every((name) => hubNames.includes(name)) &&
+        required.every((name) => leanNames.includes(name)) &&
+        required.every((name) => hubNames.includes(name)) &&
+        !hubNames.includes('killfeed') &&
         ['clips', 'suggestions', 'rewards', 'clan-recruitment', 'shop', 'events', 'lfg'].every((name) => !hubNames.includes(name)) &&
-        lean.payload.categories.length <= 4 &&
-        hub.payload.categories.length <= 4
+        lean.payload.categories.length === 2 &&
+        hub.payload.categories.length === 2
       );
     })(),
   );
@@ -3564,11 +3639,10 @@ async function main() {
         bold.test(boldCategoryName('Server Status')) &&
         thin.test(thinChannelName('🎮・General Chat')) &&
         thinChannelName('🎮・General Chat').includes('🎮・') &&
-        normalizeStructureName(boldCategoryName('📢・Information')) === 'information' &&
+        normalizeStructureName(boldCategoryName('🎮・Server')) === 'server' &&
         normalizeStructureName(thinChannelName('👋・welcome')) === 'welcome' &&
-        TEMPLATE_PRESETS.some((preset) =>
-          (preset.payload?.channels ?? []).some((entry) => normalizeStructureName(entry.name) === 'global-killfeed'),
-        )
+        TEMPLATE_PRESETS.every((preset) => (preset.payload?.categories ?? []).length === 2) &&
+        TEMPLATE_PRESETS.every((preset) => (preset.payload?.channels ?? []).length <= 9)
       );
     })(),
   );
@@ -3578,12 +3652,12 @@ async function main() {
     const result = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
     if (result.errors.length > 0) throw new Error(result.errors.join('; '));
     const category = [...fresh.channels.values()].find(
-      (channel) => channel.type === ChannelType.GuildCategory && normalizeStructureName(channel.name) === 'information',
+      (channel) => channel.type === ChannelType.GuildCategory && normalizeStructureName(channel.name) === 'server',
     );
     const welcome = [...fresh.channels.values()].find(
       (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'welcome',
     );
-    if (!category?.name.startsWith('📢・') || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
+    if (!category?.name.startsWith('🎮・') || !/[\u{1D400}-\u{1D433}]/u.test(category.name)) {
       throw new Error(`category is not bold with an emoji: ${category?.name}`);
     }
     if (!welcome?.name.startsWith('👋・') || !/[\u{1D5A0}-\u{1D607}]/u.test(welcome.name)) {
@@ -3592,6 +3666,28 @@ async function main() {
     if ([...fresh.channels.values()].some((channel) => normalizeStructureName(channel.name) === 'killfeed')) {
       throw new Error('a local killfeed channel was created');
     }
+  });
+
+  await okAsync('template reapply finds a renamed players-queue channel', async () => {
+    const { saveStatsChannelName } = await import('../src/db/repositories/player-stats.js');
+    const fresh = makeTemplateGuild('Queue Reapply');
+    const first = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
+    if (first.errors.length > 0) throw new Error(first.errors.join('; '));
+    const before = [...fresh.channels.values()].length;
+    const queue = [...fresh.channels.values()].find(
+      (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'players-queue',
+    );
+    if (!queue) throw new Error('players-queue channel was not created');
+    saveStatsChannelName({ channelId: queue.id, guildId: fresh.guild.id, scope: 'regional', base: 'players-queue' });
+    queue.name = '🌐 12 | ⏰️ 3';
+    const second = await applyGuildTemplate(fresh.guild, getPresetTemplate('minimal').payload);
+    if (second.errors.length > 0) throw new Error(second.errors.join('; '));
+    const queues = [...fresh.channels.values()].filter(
+      (channel) => channel.type === ChannelType.GuildText && normalizeStructureName(channel.name) === 'players-queue',
+    );
+    if (queues.length !== 0) throw new Error('reapply created a duplicate players-queue channel');
+    if ([...fresh.channels.values()].length !== before) throw new Error('reapply changed the channel count');
+    if (queue.name !== '🌐 12 | ⏰️ 3') throw new Error('reapply changed the live title');
   });
 
   await okAsync('every preset ships a read-only bot-updates channel', async () => {

@@ -265,7 +265,7 @@ export function startJobs(client) {
   const stopGlobalKillfeed = startGlobalKillfeedLoop({ client, intervalMs: 5_000 });
   const stopCrashLoop = startCrashLoop();
   const stopPlaytime = startPlaytimeLoop(client);
-  const stopStats = startStatsChannelsLoop(client, { rconManager });
+  const stopStats = startStatsChannelsLoop(client, { rconManager, intervalMs: env.stats.channelsIntervalMs });
   const stopPositions = startPositionTracker({ rconManager });
   const stopQueueWatchdog = startQueueWatchdog(client, { rconManager });
   const stopCustomEvents = startEventSchedulerLoop({ client, rconManager, intervalMs: 60_000 });
