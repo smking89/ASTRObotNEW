@@ -1,7 +1,7 @@
 import { AttachmentBuilder, ButtonStyle } from 'discord.js';
 import { ValidationError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
-import { getDb } from '../db/index.js';
+import { getDb, transaction } from '../db/index.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, row } from '../ui/components.js';
 import { gridRef } from '../utils/format.js';
@@ -12,27 +12,35 @@ export const LIVE_MAP_INTERVAL_MS = 10_000;
 export const LIVE_MAP_CHANNEL_LIMIT = 1;
 export const LIVE_MAP_GUILD_LIMIT = 3;
 const LIVE_MAP_FILE = 'live-map.png';
-const MISSING_CODES = new Set([10003, 10008, 50001, 50013]);
+const MISSING_CODES = new Set([10003, 10008]);
+
+/** True when Discord says the message or channel no longer exists. */
+export function isLiveMapMissingError(error) {
+  return MISSING_CODES.has(Number(error?.code));
+}
+
+function liveMapCount(db, column, value, ignoreMessageId) {
+  if (ignoreMessageId == null) {
+    return Number(db.prepare(`SELECT COUNT(*) AS count FROM live_maps WHERE ${column} = ?`).get(String(value))?.count ?? 0);
+  }
+  return Number(
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM live_maps WHERE ${column} = ? AND message_id != ?`)
+      .get(String(value), String(ignoreMessageId))?.count ?? 0,
+  );
+}
 
 /** True when a new live map message would pass the channel and guild caps. */
 export function liveMapCapacityIssue({ guildId, channelId, ignoreMessageId = null } = {}) {
-  const ignore = ignoreMessageId == null ? '' : String(ignoreMessageId);
+  const db = getDb();
   if (channelId) {
-    const count = Number(
-      getDb()
-        .prepare('SELECT COUNT(*) AS count FROM live_maps WHERE channel_id = ? AND message_id != ?')
-        .get(String(channelId), ignore)?.count ?? 0,
-    );
+    const count = liveMapCount(db, 'channel_id', channelId, ignoreMessageId);
     if (count >= LIVE_MAP_CHANNEL_LIMIT) {
       return `This channel already has the maximum of ${LIVE_MAP_CHANNEL_LIMIT} live map.`;
     }
   }
   if (guildId) {
-    const count = Number(
-      getDb()
-        .prepare('SELECT COUNT(*) AS count FROM live_maps WHERE guild_id = ? AND message_id != ?')
-        .get(String(guildId), ignore)?.count ?? 0,
-    );
+    const count = liveMapCount(db, 'guild_id', guildId, ignoreMessageId);
     if (count >= LIVE_MAP_GUILD_LIMIT) {
       return `This server already has the maximum of ${LIVE_MAP_GUILD_LIMIT} live maps. Stop one first.`;
     }
@@ -43,21 +51,23 @@ export function liveMapCapacityIssue({ guildId, channelId, ignoreMessageId = nul
 /** Registers a posted map message for automatic edits. */
 export function registerLiveMap({ guildId, channelId, messageId, mode = 'heatmap', createdBy = null, now = Date.now() } = {}) {
   if (!guildId || !channelId || !messageId) return null;
-  const existing = getLiveMap(messageId);
-  if (!existing) {
-    const issue = liveMapCapacityIssue({ guildId, channelId });
-    if (issue) throw new ValidationError(issue);
-  }
   const cleanMode = mode === 'warmap' ? 'warmap' : 'heatmap';
-  getDb()
-    .prepare(
+  return transaction((db) => {
+    const existing = db.prepare('SELECT * FROM live_maps WHERE message_id = ?').get(String(messageId)) ?? null;
+    if (existing && (String(existing.guild_id) !== String(guildId) || String(existing.channel_id) !== String(channelId))) {
+      throw new ValidationError('That live map message is already registered in another channel.');
+    }
+    if (!existing) {
+      const issue = liveMapCapacityIssue({ guildId, channelId, ignoreMessageId: messageId });
+      if (issue) throw new ValidationError(issue);
+    }
+    db.prepare(
       `INSERT INTO live_maps (guild_id, channel_id, message_id, mode, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(channel_id, message_id) DO UPDATE SET
          guild_id = excluded.guild_id, mode = excluded.mode,
-         created_by = excluded.created_by, updated_at = excluded.updated_at`,
-    )
-    .run(
+         created_by = COALESCE(excluded.created_by, live_maps.created_by), updated_at = excluded.updated_at`,
+    ).run(
       String(guildId),
       String(channelId),
       String(messageId),
@@ -66,7 +76,8 @@ export function registerLiveMap({ guildId, channelId, messageId, mode = 'heatmap
       Number(now),
       Number(now),
     );
-  return getLiveMap(messageId);
+    return getLiveMap(messageId);
+  });
 }
 
 export function getLiveMap(messageId) {
@@ -190,7 +201,7 @@ export async function refreshLiveMaps({ client = null, now = Date.now(), renderM
         try {
           channel = await client.channels.fetch(row.channel_id);
         } catch (error) {
-          if (MISSING_CODES.has(Number(error?.code))) {
+          if (isLiveMapMissingError(error)) {
             removeLiveMap(row.message_id);
             removed += 1;
           } else {
@@ -208,7 +219,7 @@ export async function refreshLiveMaps({ client = null, now = Date.now(), renderM
       try {
         message = await channel.messages.fetch(row.message_id);
       } catch (error) {
-        if (MISSING_CODES.has(Number(error?.code))) {
+        if (isLiveMapMissingError(error)) {
           removeLiveMap(row.message_id);
           removed += 1;
         } else {
@@ -227,7 +238,7 @@ export async function refreshLiveMaps({ client = null, now = Date.now(), renderM
         getDb().prepare('UPDATE live_maps SET updated_at = ? WHERE message_id = ?').run(Number(now), row.message_id);
         updated += 1;
       } catch (error) {
-        if (MISSING_CODES.has(Number(error?.code))) {
+        if (isLiveMapMissingError(error)) {
           removeLiveMap(row.message_id);
           removed += 1;
         } else {

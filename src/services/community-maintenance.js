@@ -3,6 +3,7 @@ import { expireContracts } from './contract-service.js';
 import { expireEventRequests } from './event-queue-service.js';
 import { tickWarMap } from './war-map-service.js';
 import { tickAdaptiveDirector } from './adaptive-director-service.js';
+import { deliverJourneyRewards, tickJourneySeasons } from './journey-service.js';
 
 const log = createLogger('community');
 
@@ -32,7 +33,15 @@ export async function tickCommunityFeatures({ client = null, rconManager = null,
   } catch (error) {
     log.warn(`Adaptive director tick failed: ${error.message}`);
   }
-  return { contractsExpired, requestsExpired, warMap, director };
+  let journey = { started: [], ended: [], rewards: null };
+  try {
+    const seasons = tickJourneySeasons({ now });
+    const rewards = await deliverJourneyRewards({ client, now, limit: 25 });
+    journey = { ...seasons, rewards };
+  } catch (error) {
+    log.warn(`Astro Journey tick failed: ${error.message}`);
+  }
+  return { contractsExpired, requestsExpired, warMap, director, journey };
 }
 
 /** Background loop for the 60-second community maintenance tick. */

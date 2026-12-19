@@ -76,6 +76,7 @@ import {
 } from '../src/services/map-maker-service.js';
 import communityPanel from '../src/panels/community.js';
 import communityComponent from '../src/components/community.js';
+import navComponent from '../src/components/navigation.js';
 
 const GUILD = '920000000000000201';
 const ALICE = '220000000000000201';
@@ -669,6 +670,15 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
       throw new Error(`live map watcher did not edit the message: ${JSON.stringify(refreshed)}`);
     }
     if (!getLiveMap('live-map-1')) throw new Error('live map registration was lost');
+    let moveBlocked = false;
+    try {
+      registerLiveMap({ guildId: GUILD, channelId: 'chan-other', messageId: 'live-map-1', now: NOW });
+    } catch (error) {
+      moveBlocked = /another channel/i.test(error.message);
+    }
+    if (!moveBlocked || getLiveMap('live-map-1')?.channel_id !== 'chan-1' || listChannelLiveMaps('chan-other').length !== 0) {
+      throw new Error('live map registration allowed moving a message to another channel');
+    }
 
     const capGuild = '920000000000000299';
     registerLiveMap({ guildId: capGuild, channelId: 'cap-1', messageId: 'cap-msg-1', mode: 'heatmap', now: NOW });
@@ -819,7 +829,7 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
       id: 'live-posted-1',
       channelId: 'chan-live',
       edit: async () => {
-        throw new Error('message is gone');
+        throw Object.assign(new Error('message is gone'), { code: 10008 });
       },
       delete: async () => {
         replaceDeleted += 1;
@@ -848,6 +858,45 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
     ) {
       throw new Error('Post Live Map did not replace a live map when reuse failed');
     }
+    let transientSends = 0;
+    let transientError = null;
+    const transientOld = {
+      id: 'live-posted-2',
+      channelId: 'chan-live',
+      edit: async () => {
+        throw Object.assign(new Error('Discord service unavailable'), { code: 0 });
+      },
+      delete: async () => {
+        throw new Error('transient failure must not delete the old message');
+      },
+    };
+    try {
+      await communityComponent.execute({
+        ...ctx,
+        args: ['postlive', 'heatmap'],
+        deferUpdate: async () => null,
+        channel: {
+          id: 'chan-live',
+          send: async () => {
+            transientSends += 1;
+            return { id: 'live-posted-3', channelId: 'chan-live' };
+          },
+          messages: { fetch: async () => transientOld },
+        },
+        panel: (id, params) => ({ id, params }),
+      });
+    } catch (error) {
+      transientError = error;
+    }
+    if (
+      !transientError ||
+      !/try again later/i.test(transientError.message) ||
+      transientSends !== 0 ||
+      !getLiveMap('live-posted-2') ||
+      listChannelLiveMaps('chan-live').length !== 1
+    ) {
+      throw new Error('Post Live Map removed the row or replaced the message on a transient edit failure');
+    }
     let switched = null;
     await communityComponent.execute({
       ...ctx,
@@ -860,6 +909,18 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
     });
     if (switched?.id !== 'community' || switched.params.section !== 'warmap') {
       throw new Error('community section switch did not open the war map');
+    }
+    let refreshedPanel = null;
+    await navComponent.execute({
+      ...ctx,
+      args: ['refresh', 'community', 'warmap'],
+      panel: (id, params) => {
+        refreshedPanel = { id, params };
+        return refreshedPanel;
+      },
+    });
+    if (refreshedPanel?.id !== 'community' || refreshedPanel.params.section !== 'warmap') {
+      throw new Error('panel refresh did not keep the active community section');
     }
   });
 
@@ -951,6 +1012,9 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
     ) {
       throw new Error('map boot command file is missing data');
     }
+    if (!/WARNING: Rust world-generation commands can break a map/i.test(file) || !/test server first/i.test(file) || !/full backup/i.test(file)) {
+      throw new Error('map boot command file is missing the map break warning');
+    }
 
     const updated = updateMapPlan(
       MAP_GUILD,
@@ -991,6 +1055,9 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
       overview.components.length > 5
     ) {
       throw new Error('map maker panel attachments or rows are wrong');
+    }
+    if (!/can break a map/i.test(JSON.stringify(overview.embeds)) || !/test server first/i.test(JSON.stringify(overview.embeds))) {
+      throw new Error('map maker panel is missing the map break warning');
     }
     const monumentsView = await communityPanel.render({
       ctx,
@@ -1045,6 +1112,25 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
       built.settings.roads !== false
     ) {
       throw new Error(`Build Map did not save the plan: ${JSON.stringify(built)}`);
+    }
+    const countBeforeEdit = listMapPlans(MAP_GUILD).length;
+    await communityComponent.execute({
+      ...adminCtx,
+      args: ['mapbuild', built.id],
+      isModal: true,
+      option: (name) =>
+        ({ description: 'Small green island with lakes', worldsize: '3000', seed: '999', host: 'gportal' })[name] ?? null,
+    });
+    const editedBuilt = getMapPlan(MAP_GUILD, built.id);
+    if (
+      listMapPlans(MAP_GUILD).length !== countBeforeEdit ||
+      !editedBuilt ||
+      editedBuilt.description !== 'Small green island with lakes' ||
+      editedBuilt.worldSize !== 3000 ||
+      editedBuilt.seed !== '999' ||
+      editedBuilt.monuments.length !== built.monuments.length
+    ) {
+      throw new Error('Build Map on an existing plan did not update it in place');
     }
 
     await communityComponent.execute({ ...adminCtx, args: ['mapmoncat', built.id], values: ['bunkers'] });

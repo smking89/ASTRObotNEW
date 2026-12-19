@@ -1,4 +1,5 @@
 import { ButtonStyle } from 'discord.js';
+import { createHash } from 'node:crypto';
 import { COLORS } from '../config/constants.js';
 import { buildEntitySpawnCommand } from '../config/entities.js';
 import {
@@ -34,6 +35,7 @@ import {
 } from './chat-trigger-service.js';
 import { positionForUser } from './player-pose.js';
 import { recordPassportEvent } from './passport-service.js';
+import { recordJourneyEvent } from './journey-service.js';
 import { recordDangerPoint } from './danger-heatmap-service.js';
 import { trackedPosition } from './position-tracker.js';
 import { chatTriggerKey, parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
@@ -1974,6 +1976,33 @@ export async function joinEventPlayer({
   } catch (error) {
     log.warn(`Passport join hook failed: ${error.message}`);
   }
+  try {
+    const journeyKey = result.event?.id ?? activeBefore?.id ?? `${type}:${Math.floor(now / 86_400_000)}`;
+    recordJourneyEvent({
+      eventId: `custom:join:${journeyKey}:${userId}`,
+      guildId,
+      eventType: 'event_join',
+      playerId: userId,
+      eventStartAt: now,
+      eventCompletedAt: now,
+      source: 'custom_event',
+      metadata: { eventType: type },
+    });
+    if (type === 'vehicle_rally') {
+      recordJourneyEvent({
+        eventId: `custom:rally:${journeyKey}:${userId}`,
+        guildId,
+        eventType: 'rally_join',
+        playerId: userId,
+        eventStartAt: now,
+        eventCompletedAt: now,
+        source: 'custom_event',
+        metadata: { eventType: type },
+      });
+    }
+  } catch (error) {
+    log.warn(`Astro Journey join hook failed: ${error.message}`);
+  }
   const config = getCustomEventConfig(guildId, type);
   const link = getLink(guildId, userId);
   const name = sanitizeGamertag(gamertag ?? link?.gamertag ?? '');
@@ -2260,6 +2289,27 @@ export async function finishCustomEvent({
       }
     } catch (error) {
       log.warn(`Passport win hook failed: ${error.message}`);
+    }
+    try {
+      const common = {
+        guildId,
+        playerId: winnerId,
+        eventStartAt: Number(active.started_at) || now,
+        eventCompletedAt: now,
+        placement: 1,
+        outcome: 'winner',
+        source: 'custom_event',
+        metadata: { customEventId: active.id, eventType: active.event_type },
+      };
+      recordJourneyEvent({ ...common, eventId: `custom:win:${active.id}`, eventType: 'event_win' });
+      if (active.event_type === 'treasure_hunt') {
+        recordJourneyEvent({ ...common, eventId: `custom:treasure:${active.id}`, eventType: 'treasure_claim' });
+      }
+      if (active.event_type === 'vehicle_rally') {
+        recordJourneyEvent({ ...common, eventId: `custom:rallywin:${active.id}`, eventType: 'rally_win' });
+      }
+    } catch (error) {
+      log.warn(`Astro Journey win hook failed: ${error.message}`);
     }
   }
 
@@ -2552,6 +2602,24 @@ async function handleEventKillForActive({
     } catch (error) {
       log.warn(`Passport hot zone hook failed: ${error.message}`);
     }
+    try {
+      const hash = createHash('sha1')
+        .update(`${active.id}:${killer.userId}:${now}:${event.raw ?? ''}`)
+        .digest('hex')
+        .slice(0, 16);
+      recordJourneyEvent({
+        eventId: `custom:hotzone:${hash}`,
+        guildId,
+        eventType: 'hot_zone_kill',
+        playerId: killer.userId,
+        eventStartAt: now,
+        eventCompletedAt: now,
+        source: 'custom_event',
+        metadata: { customEventId: active.id, eventType: active.event_type },
+      });
+    } catch (error) {
+      log.warn(`Astro Journey hot zone hook failed: ${error.message}`);
+    }
     const gamertag = killer.gamertag ?? getLink(guildId, killer.userId)?.gamertag ?? 'A player';
     if (conn) {
       sendGameSay(
@@ -2589,6 +2657,24 @@ async function handleEventKillForActive({
         recordPassportEvent({ guildId, userId: killer.userId, mission: 'boss_kill', now });
       } catch (error) {
         log.warn(`Passport boss hook failed: ${error.message}`);
+      }
+      try {
+        const hash = createHash('sha1')
+          .update(`${active.id}:${killer.userId}:${now}:${event.raw ?? ''}`)
+          .digest('hex')
+          .slice(0, 16);
+        recordJourneyEvent({
+          eventId: `custom:boss:${hash}`,
+          guildId,
+          eventType: 'boss_kill',
+          playerId: killer.userId,
+          eventStartAt: now,
+          eventCompletedAt: now,
+          source: 'custom_event',
+          metadata: { customEventId: active.id, eventType: active.event_type },
+        });
+      } catch (error) {
+        log.warn(`Astro Journey boss hook failed: ${error.message}`);
       }
       const gamertag = killer.gamertag ?? getLink(guildId, killer.userId)?.gamertag ?? 'A player';
       if (conn) {

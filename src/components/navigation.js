@@ -20,7 +20,10 @@ export default {
           components: [],
         });
       }
-      return ctx.panel(panelId);
+      // navRow refresh buttons can carry a section id after the panel id.
+      // Keep that section on refresh instead of jumping back to the panel default.
+      const section = rest[1];
+      return ctx.panel(panelId, section ? { section } : {});
     }
 
     return null;

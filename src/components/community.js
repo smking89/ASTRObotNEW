@@ -39,6 +39,7 @@ import {
 import {
   buildLiveMapPayload,
   listChannelLiveMaps,
+  isLiveMapMissingError,
   liveMapCapacityIssue,
   registerLiveMap,
   removeLiveMap,
@@ -309,16 +310,26 @@ export default {
       let message = null;
       let reused = false;
       if (existing) {
-        const oldMessage =
-          typeof channel.messages?.fetch === 'function'
-            ? await channel.messages.fetch(existing.message_id).catch(() => null)
-            : null;
+        let oldMessage = null;
+        if (typeof channel.messages?.fetch === 'function') {
+          try {
+            oldMessage = await channel.messages.fetch(existing.message_id);
+          } catch (error) {
+            if (!isLiveMapMissingError(error)) {
+              throw new ValidationError('I could not load the existing live map message. Try again later.');
+            }
+            oldMessage = null;
+          }
+        }
         if (oldMessage?.edit) {
           try {
             await oldMessage.edit(payload);
             message = oldMessage;
             reused = true;
-          } catch {
+          } catch (error) {
+            if (!isLiveMapMissingError(error)) {
+              throw new ValidationError('I could not update the existing live map message. Try again later.');
+            }
             message = null;
           }
         }
@@ -603,19 +614,19 @@ export default {
           }),
         );
       }
-      const plan = createMapPlan({
-        guildId: ctx.guildId,
+      const fields = {
         description: String(ctx.option('description') ?? '').trim(),
         worldSize: Number(ctx.option('worldsize')),
         seed: String(ctx.option('seed') ?? '').trim(),
         host: String(ctx.option('host') ?? 'gportal'),
-        monuments: source?.monuments,
-        createdBy: ctx.userId,
-      });
+      };
+      const plan = source
+        ? updateMapPlan(ctx.guildId, source.id, fields)
+        : createMapPlan({ guildId: ctx.guildId, ...fields, monuments: source?.monuments, createdBy: ctx.userId });
       return ctx.panel('community', {
         section: 'mapmaker',
         plan: plan.id,
-        notice: `Built a **${formatWorldSize(plan.worldSize)}** map plan with seed **${plan.seed}**. Preview and boot commands are ready.`,
+        notice: `${source ? 'Updated' : 'Built'} a **${formatWorldSize(plan.worldSize)}** map plan with seed **${plan.seed}**. Preview and boot commands are ready.`,
       });
     }
 

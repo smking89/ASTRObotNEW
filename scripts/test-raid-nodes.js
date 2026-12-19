@@ -83,8 +83,12 @@ export async function testRaidAndNodes({ ok, okAsync, makeCtx, registry }) {
       !registry.commands.get('nodezone') &&
       !registry.commands.get('nodespawner') &&
       Boolean(registry.commands.get('admin-scope')) &&
-      Boolean(registry.commands.get('owner')) &&
-      registry.commands.size === 97,
+      Boolean(registry.commands.get('journey')) &&
+      Boolean(registry.commands.get('passport')) &&
+      Boolean(registry.commands.get('missions')) &&
+      Boolean(registry.commands.get('season')) &&
+      Boolean(registry.commands.get('seasonleaderboard')) &&
+      registry.commands.size === 100,
   );
 
   const zoneJson = registry.commands.get('zone').data;

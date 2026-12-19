@@ -546,6 +546,10 @@ export function buildBootCommandsFile(plan, view = buildMapPlanView(plan)) {
   const lines = [
     'AstroBot Map Maker',
     '==================',
+    '',
+    'WARNING: Rust world-generation commands can break a map if a value is wrong or an old command stays in place.',
+    'Test on a test server first. If you use a live server, make a full backup before you restart.',
+    '',
     `Host: ${view.hostLabel}`,
     `World size: ${view.worldSize} (${view.worldSizeLabel}) · grid ${view.gridMin}-${view.gridMax}`,
     `Seed: ${view.seed}`,
@@ -556,7 +560,7 @@ export function buildBootCommandsFile(plan, view = buildMapPlanView(plan)) {
     '2. Select the monuments below under Land Monuments and Offshore Monuments.',
     '3. Open Boot Commands (G-Portal) or startup commands (Nitrado). Remove old generation commands first; G-Portal remembers old values.',
     '4. Paste the boot commands below.',
-    '5. Full restart to generate the map. This changes the map; do it at wipe time.',
+    '5. Test on a test server first, or make a full backup. Then do a full restart to generate the map at wipe time. This changes the map.',
     '',
     'Boot commands',
     ...view.commands,
@@ -566,7 +570,7 @@ export function buildBootCommandsFile(plan, view = buildMapPlanView(plan)) {
     '',
     'Notes',
     '- Monument spawning is a chance, not a guarantee. Fewer selected monuments improve the chance of the ones you want.',
-    '- Junkyard and Raidable Base will not spawn even if selected (Rust Console limit).',
+    '- Junkyard will not spawn even if selected (Rust Console limit).',
     '- The preview image is approximate. The real map comes from the seed, world size and boot commands.',
     `- G-Portal 4.5k seed presets: ${MAP_SEED_PRESETS.join(', ')}.`,
   ];
@@ -710,7 +714,7 @@ function terrainColor(biome, height, settings, speck) {
   return [clampByte(color[0] + grain), clampByte(color[1] + grain), clampByte(color[2] + grain)];
 }
 
-function drawLegend(ctx, size, settings) {
+function drawLegend(ctx, size) {
   const pad = Math.round(size * 0.02);
   const font = Math.max(10, Math.round(size * 0.0155));
   const entries = [
@@ -740,9 +744,6 @@ function drawLegend(ctx, size, settings) {
     ctx.fillStyle = '#e2e8f0';
     ctx.fillText(label, pad + font * 2.1, ly);
   });
-  // Small line for the beach and coast note under the legend is not needed:
-  // the approximate note is in the bottom badge.
-  return { pad, boxWidth, boxHeight };
 }
 
 /**
@@ -751,7 +752,7 @@ function drawLegend(ctx, size, settings) {
  * are illustrative; the real map comes from Rust generation.
  */
 export function buildMapMakerPng(plan, { size = 768 } = {}) {
-  const view = buildMapPlanView(plan);
+  const view = plan?.commands && plan?.gridCells ? plan : buildMapPlanView(plan);
   const settings = view.settings;
   const px = Math.max(420, Math.min(1024, Math.round(Number(size) || 768)));
   const canvas = createCanvas(px, px);
@@ -914,7 +915,7 @@ export function buildMapMakerPng(plan, { size = 768 } = {}) {
     }
   }
 
-  drawLegend(ctx, px, settings);
+  drawLegend(ctx, px);
 
   // Compass.
   ctx.font = `800 ${Math.max(12, Math.round(px * 0.022))}px sans-serif`;

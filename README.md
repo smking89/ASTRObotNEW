@@ -4,6 +4,8 @@ A Discord.js v14 server-management and gaming bot for Rust Console communities: 
 mini-games, WebRCON telemetry, killfeeds, zone/raid protection alerts, teams, LFG, tickets,
 licensing and a developer console — all driven by slash commands, panels and message components.
 
+Main repository: https://github.com/smking89/ASTRObotNEW
+
 > Server configuration lives in one panel layer; every parent command opens its panel, and every
 > subcommand jumps straight into the matching control screen.
 
@@ -217,7 +219,7 @@ attaches it to the parent's payload.
 | `/badge` | staff | `give`, `list`, `remove` |
 | `/coins` | player | `balance`, `send` |
 | `/config` | restricted | `battle-pass`, `shop`, `economy`, `events`, `misc`, `staff`, `killfeed`, `rules`, `features`, `messages`, `frank`, `clan` |
-| `/dev` | developer · dev guild only | `guild approve`, `guild revoke`, `guild list`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `plan assign`, `plan grant` |
+| `/dev` | developer · dev guild only | `superadmin`, `guild approve`, `guild revoke`, `guild list`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `plan assign`, `plan grant` |
 | `/leaderboards` | player (official sub: `official`) | `referrals`, `official` |
 | `/lfg` | player | `create`, `browse`, `manage`, `close` |
 | `/license` | player | `activate`, `manage`, `transfer` |
@@ -238,8 +240,8 @@ Every parent also accepts the generated `panel` subcommand (or its own `panel` s
 ### Standalone commands
 
 Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/claim`, `/commands`,
-`/features`, `/freeroles`, `/invites`, `/link`, `/unlink`, `/market`, `/placeholders`, `/player-panel`, `/play`,
-`/progression`, `/shop`, `/sign`, `/support`.
+`/features`, `/freeroles`, `/invites`, `/journey`, `/link`, `/missions`, `/passport`, `/placeholders`,
+`/player-panel`, `/play`, `/progression`, `/season`, `/seasonleaderboard`, `/shop`, `/sign`, `/support`, `/unlink`.
 
 Template builder: `/builder` opens the private five-row killfeed/message builder for
 In-Game (`global.say`, `<#HEX>` colors, no Unicode emojis) and Discord (emoji/Markdown)
@@ -259,8 +261,8 @@ private channel. Players get Player Help and Ban Appeal in the public channel. E
 private channel for its creator and Staff, and the pre-ticket modal asks for the server name or ID,
 the gamertag and the issue.
 
-Developer and official: `/superadmin-panel` and `/white-label` (developer only; both back up the
-database before writing), `/astro-panel` (official guild only).
+Developer and official: `/dev superadmin` and `/white-label` (developer only; the white-label
+panel backs up the database before writing), `/astro-panel` (official guild only).
 
 `/link` and `/unlink` are intentionally not subcommands. `/link` checks the live `playerlist` over
 WebRCON: the bot sends `playerlist` with a unique request id, reads the JSON reply and matches the
@@ -556,7 +558,7 @@ jackpot are unchanged; the pool prize is a separate `game_prize_pool` transactio
 
 ### Admin Scope
 
-- Server Owners configure Admin Scope from the Owner Panel (`/owner` → **Admin Scope**) or
+- Server Owners configure Admin Scope from the Owner Panel in `/admin-panel` or
   `/admin-scope panel`. `/admin-scope toggle` enables or disables enforcement without clearing saved
   lists and settings. `/admin-scope test` sends a simulated alert to the log channel and Owner DM.
 - Blacklist exact Rust item shortnames, configured kits, and turn on Smart Kit Guard to block kits
@@ -757,13 +759,42 @@ logo, but the AstroBot wordmark stays on the card.
   Discord server name.
 - Put the bot role above these five roles, or it cannot give them.
 
+## Astro Journey
+
+Astro Journey adds an Event Passport, seasonal progression and mission cards on top of the
+existing event, link and reward systems. It uses its own `journey_*` tables from migration
+`107_astro_journey.sql`. Journey points are separate from coins. The legacy `/community`
+Passport section and `passport_progress` table stay as they are.
+
+- `/passport` opens the player Event Passport. It has a season card and seven stamp pages, and it
+  can switch to a past season archive.
+- `/journey` shows season level, journey points, milestones, rewards and the reward retry button.
+- `/missions` shows mission cards by category, with progress and completion state.
+- `/season` shows the season window, progress and community goals. The **Manage Season** button
+  opens the admin builder for seasons, missions, rewards, community goals, corrections and settings.
+- `/seasonleaderboard` shows the seasonal ranking from verified mission records.
+- `/dev superadmin` opens the developer superadmin hub in a dev guild.
+
+Progress comes only from verified Astro Journey events. Custom events call the journey hooks on
+join, finish, hot-zone kill and boss kill. Duplicate event ids are refused. An event that is not
+verified, has no linked player or comes from an unverified provider gives no progress.
+
+Supported event types: `event_join`, `event_win`, `rally_join`, `rally_win`, `treasure_claim`,
+`hot_zone_kill` and `boss_kill`. Hot-zone enter, hold and defend missions are not supported,
+and placements below 1st are not supported. The GPORTAL and Nitrado adapters stay unverified
+and reject progression until a verified feed is connected.
+
+Rewards are delivered with idempotent claims. A failed role delivery is kept and retried by the
+maintenance loop or the **Retry rewards** button. Manual admin corrections need a reason and are
+written to the audit log. See `docs/ASTRO-JOURNEY.md` for the full rules and limits.
+
 ## Community features
 
 - `/community` opens eight sections: **Contracts**, **War Map**, **Passport**, **Event Queue**, **Director**, **Wipe Recap**, **Danger Heatmap** and **Map Maker**. See `docs/EVENT-ENGINE.md` section 11 for the rules and state tables.
 - The heatmap shows a red overlay for the top PvP areas and a yellow overlay for lower active PvP areas. Claimed clan areas use each clan's own colour with its tag in the centre.
 - Maps use the server's Rust world size and grid, for example **3.5k** with grid **A0–W22**. The size and seed come from saved map info, the wipe map rotation, or live `serverinfo` data. See `src/services/map-info-service.js`.
 - Staff can press **Post Live Map** in the War Map or Heatmap section. The posted map edits itself every 10 seconds. Press **Stop Live Map** to stop it. A server can have at most 3 live maps and each channel at most 1. Pressing **Post Live Map** again in the same channel edits the existing live map. If that message cannot be edited, the bot replaces it with a new one. Each refresh renders the map once per server, then reuses that image for all of the server's live maps.
-- **Map Maker** builds a Rust Console map plan from a short description (biomes, terrain, rivers, lakes, roads, island shape and coast), a world size from 1k to 4.5k, a seed and a monument list. It writes world-generation boot commands for G-Portal or Nitrado and draws an approximate preview with the Rust grid. Staff can save up to 10 plans, copy a description preset, choose monuments by category and sync the seed and world size from saved server map info. Monument positions and the exact terrain layout still come from Rust; the preview is approximate. Plans live in migration `106_map_maker.sql`.
+- **Map Maker** builds a Rust Console map plan from a short description (biomes, terrain, rivers, lakes, roads, island shape and coast), a world size from 1k to 4.5k, a seed and a monument list. It writes world-generation boot commands for G-Portal or Nitrado and draws an approximate preview with the Rust grid. **Warning:** Rust world-generation commands can break a map. Test on a test server first, or make a full backup before you restart. Staff can save up to 10 plans, copy a description preset, choose monuments by category and sync the seed and world size from saved server map info. Monument positions and the exact terrain layout still come from Rust; the preview is approximate. Plans live in migration `106_map_maker.sql`.
 - Event types now include **Shrinking Radiation Ring** (with kill-count fallback), **Timed Modifier Event**, **Rotating Hot Zone**, **Treasure Hunt**, **Vehicle Rally** and **Wipe Eve Director**.
 - Temporary modifiers and event zones restore after a finish, restart or crash. A failed restore stays marked and retries on the next recovery tick.
 - A successful wipe posts a **Wipe Story Recap** and resets war map zones, danger points and visit contracts.

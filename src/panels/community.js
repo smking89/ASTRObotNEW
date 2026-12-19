@@ -605,6 +605,11 @@ function mapMakerIntro(params) {
     fields: [
       ...noticeField(params.notice),
       {
+        name: '⚠️ Warning: test first',
+        value: 'Rust world-generation commands can break a map. Test on a test server first. If you use a live server, make a full backup before you restart.',
+        inline: false,
+      },
+      {
         name: 'How it works',
         value: 'Name biomes (snowy, desert, green, tundra), terrain (flat, hilly, mountains), rivers, lakes, roads, island size and coast (rocky or flooded). Pick the monuments you want too. Then paste the commands in G-Portal or Nitrado at wipe time.',
         inline: false,
@@ -650,7 +655,7 @@ function mapMakerIntro(params) {
   };
 }
 
-function mapMakerMonumentsView(ctx, selected, params) {
+function mapMakerMonumentsView(selected, params) {
   const view = buildMapPlanView(selected);
   const category = getMonumentCategory(params.cat) ?? MONUMENT_CATEGORIES[0];
   const chosenAll = new Set(view.monuments);
@@ -673,7 +678,7 @@ function mapMakerMonumentsView(ctx, selected, params) {
       },
       {
         name: 'How monuments work',
-        value: 'Keep only your selected monuments in G-Portal or Nitrado under Map Settings > Land Monuments / Offshore Monuments. Higher chance, not guaranteed. Fewer selections improve the chance of the ones you want. Junkyard and Raidable Base will not spawn even if selected.',
+        value: 'Keep only your selected monuments in G-Portal or Nitrado under Map Settings > Land Monuments / Offshore Monuments. Higher chance, not guaranteed. Fewer selections improve the chance of the ones you want. Junkyard will not spawn even if selected.',
         inline: false,
       },
     ],
@@ -746,13 +751,18 @@ function mapMakerView(ctx, params = {}) {
     plans[0] ??
     null;
   if (!selected) return mapMakerIntro(params);
-  if (params.cat) return mapMakerMonumentsView(ctx, selected, params);
+  if (params.cat) return mapMakerMonumentsView(selected, params);
 
   const view = buildMapPlanView(selected);
   const settings = view.settings;
   const onOff = (value) => (value ? 'on' : 'off');
   const pct = (value) => `${Math.round(Number(value) * 100)}%`;
   const fields = [
+    {
+      name: '⚠️ Warning: test first',
+      value: 'Rust world-generation commands can break a map if a value is wrong or an old command stays in place. Test on a test server first. If you use a live server, make a full backup before you restart.',
+      inline: false,
+    },
     {
       name: 'Map plan',
       value: `**${view.name}** · ${view.hostLabel}\n${view.description}\nWorld size **${view.worldSizeLabel}** (${view.worldSize} m) · grid **${view.gridMin}–${view.gridMax}** · seed **${view.seed}**`,
@@ -767,14 +777,14 @@ function mapMakerView(ctx, params = {}) {
     {
       name: `Monuments (${view.monuments.length}/${ALL_MONUMENTS.length} selected)`,
       value: truncate(
-        `${monumentSummaryLines(view.monuments)}\nSet these in ${view.hostLabel} under Land Monuments / Offshore Monuments. Higher chance, not guaranteed. Junkyard and Raidable Base will not spawn even if selected.`,
+        `${monumentSummaryLines(view.monuments)}\nSet these in ${view.hostLabel} under Land Monuments / Offshore Monuments. Higher chance, not guaranteed. Junkyard will not spawn even if selected.`,
         1024,
       ),
       inline: false,
     },
     {
       name: 'How to apply',
-      value: `1. Set seed **${view.seed}** and world size **${view.worldSize}** in ${view.hostLabel} map settings.\n2. Tick your monuments under Land Monuments / Offshore Monuments.\n3. Open Boot Commands (G-Portal) or startup commands (Nitrado). Remove old generation commands first; G-Portal remembers old values. Paste the **${view.commands.length}** commands from the code block or **${MAP_BOOT_FILE}**.\n4. Full restart to generate the map. This changes the map, so do it at wipe time.\nG-Portal 4.5k seed presets: ${MAP_SEED_PRESETS.join(', ')}.`,
+      value: `1. Set seed **${view.seed}** and world size **${view.worldSize}** in ${view.hostLabel} map settings.\n2. Tick your monuments under Land Monuments / Offshore Monuments.\n3. Open Boot Commands (G-Portal) or startup commands (Nitrado). Remove old generation commands first; G-Portal remembers old values. Paste the **${view.commands.length}** commands from the code block or **${MAP_BOOT_FILE}**.\n4. Test on a test server first, or make a full backup. Then do a full restart to generate the map at wipe time. This changes the map.\nG-Portal 4.5k seed presets: ${MAP_SEED_PRESETS.join(', ')}.`,
       inline: false,
     },
   ];

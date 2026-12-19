@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "description": "AstroBot - gaming economy, casino, RCON telemetry and server management bot for Discord.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/smking89/ASTRObotNEW.git"
+  },
   "type": "module",
   "main": "src/index.js",
   "engines": {
@@ -15,6 +19,7 @@
     "check": "node --experimental-sqlite scripts/check.js",
     "check:ucord-live": "node --experimental-sqlite scripts/check-ucord-live.js",
     "restore-db": "node --experimental-sqlite scripts/restore-db.js",
+    "reset:journey": "node --experimental-sqlite scripts/reset-journey.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",
     "test:intelligence": "node --experimental-sqlite scripts/test-game-intelligence.js",
     "test:deploy": "node --experimental-sqlite scripts/test-command-deploy.js",
