@@ -10,6 +10,7 @@ import {
   JOURNEY_RARITIES,
   JOURNEY_REWARD_TYPES,
   JOURNEY_UNSUPPORTED_FEATURES,
+  getJourneyMission,
   getJourneySettings,
   journeyProviderStatus,
   journeySummary,
@@ -36,6 +37,13 @@ function isAdmin(ctx) {
 
 function seasonLabel(season) {
   return `Season ${season.seasonNumber} · ${season.name}`;
+}
+
+/** Refresh button args for one Journey admin view. */
+function refreshArgsFor(view, season, selected = null, user = null) {
+  if (view === 'corrections') return ['journey-admin', 'corrections', selected ?? 'none', user ?? 'none'];
+  if (['missions', 'rewards', 'community'].includes(view)) return ['journey-admin', view, season ?? 'none', selected ?? 'none'];
+  return ['journey-admin', view, season ?? 'none'];
 }
 
 function seasonSelect(seasons, season) {
@@ -90,8 +98,10 @@ export default {
 
     const view = VIEWS.has(params.view) ? params.view : 'seasons';
     const seasons = listJourneySeasons(ctx.guildId);
+    const selectedMission = params.mission ? getJourneyMission(ctx.guildId, params.mission) : null;
     const season =
       (params.season ? seasons.find((entry) => entry.id === params.season) : null) ??
+      (selectedMission ? seasons.find((entry) => entry.id === selectedMission.seasonId) : null) ??
       resolveJourneySeason(ctx.guildId, null) ??
       seasons[0] ??
       null;
@@ -172,7 +182,7 @@ export default {
           button({ id: customId('journey', 'open', 'season'), label: 'Preview Season', emoji: icon('preview') }),
         ),
         navRow({
-          refreshArgs: ['journey-admin'],
+          refreshArgs: refreshArgsFor('seasons', season?.id),
           showClose: true,
           extra: [
             button({
@@ -301,7 +311,7 @@ export default {
           button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back', emoji: icon('back') }),
         ),
       );
-      components.push(navRow({ refreshArgs: ['journey-admin'], showClose: true }));
+      components.push(navRow({ refreshArgs: refreshArgsFor('missions', season?.id, selected?.id), showClose: true }));
       if (components.length > 5) components.length = 5;
       return { embeds: [embed], files, components };
     }
@@ -381,7 +391,7 @@ export default {
           button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back', emoji: icon('back') }),
         ),
       );
-      components.push(navRow({ refreshArgs: ['journey-admin'], showClose: true }));
+      components.push(navRow({ refreshArgs: refreshArgsFor('rewards', season?.id, selected?.id), showClose: true }));
       if (components.length > 5) components.length = 5;
       return { embeds: [embed], components };
     }
@@ -452,7 +462,7 @@ export default {
       );
       components.push(
         navRow({
-          refreshArgs: ['journey-admin'],
+          refreshArgs: refreshArgsFor('community', season?.id, selected?.id),
           showClose: true,
           extra: [
             button({
@@ -489,7 +499,7 @@ export default {
       });
       components.push(
         row(button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back to Seasons', emoji: icon('back') })),
-        navRow({ refreshArgs: ['journey-admin'], showClose: true }),
+        navRow({ refreshArgs: refreshArgsFor('audit', season?.id), showClose: true }),
       );
       return { embeds: [embed], components };
     }
@@ -560,7 +570,7 @@ export default {
         }),
         button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back to Seasons', emoji: icon('back') }),
       ),
-      navRow({ refreshArgs: ['journey-admin'], showClose: true }),
+      navRow({ refreshArgs: refreshArgsFor('corrections', season?.id, selected?.id, targetUser), showClose: true }),
     );
     if (components.length > 5) components.length = 5;
     return { embeds: [embed], components };

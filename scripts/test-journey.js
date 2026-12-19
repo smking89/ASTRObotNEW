@@ -54,8 +54,10 @@ import seasonPanel from '../src/panels/season.js';
 import seasonLeaderboardPanel from '../src/panels/seasonleaderboard.js';
 import journeyAdminPanel from '../src/panels/journey-admin.js';
 import journeyComponent from '../src/components/journey.js';
+import navComponent from '../src/components/navigation.js';
 import { ValidationError } from '../src/core/errors.js';
 import { payloadLimitIssues } from '../src/ui/limits.js';
+import { parseCustomId } from '../src/ui/components.js';
 
 const GUILD = '930000000000000301';
 const ADMIN = '330000000000000301';
@@ -102,6 +104,16 @@ function makeCtx({ userId = PLAYER, grants = new Set(['player']), client = null 
 
 function png(buffer) {
   return Buffer.isBuffer(buffer) && buffer.length > 100 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+}
+
+function refreshButtonId(payload) {
+  for (const rowItem of payload.components ?? []) {
+    const json = typeof rowItem.toJSON === 'function' ? rowItem.toJSON() : rowItem;
+    for (const component of json.components ?? []) {
+      if (String(component.custom_id ?? '').startsWith('ab:nav:refresh:')) return component.custom_id;
+    }
+  }
+  return null;
 }
 
 export async function testJourney() {
@@ -264,6 +276,39 @@ export async function testJourney() {
   ok(copy.enabled === false && copy.title.includes('copy'), 'mission duplicate did not create a disabled copy');
   const removedCopy = deleteJourneyMission({ guildId: GUILD, missionId: copy.id, actorId: ADMIN, now: NOW });
   ok(removedCopy.id === copy.id && !getJourneyMission(GUILD, copy.id), 'safe mission delete failed');
+  const childMission = createJourneyMission({
+    guildId: GUILD,
+    seasonId: draft.id,
+    title: 'Linked Child',
+    category: 'event',
+    missionType: 'event_complete',
+    target: 1,
+    points: 10,
+    actorId: ADMIN,
+    now: NOW,
+  });
+  const parentMission = createJourneyMission({
+    guildId: GUILD,
+    seasonId: draft.id,
+    title: 'Linked Sequence',
+    category: 'special_event',
+    missionType: 'mission_sequence',
+    sequence: [childMission.id],
+    target: 1,
+    points: 20,
+    actorId: ADMIN,
+    now: NOW,
+  });
+  let linkedDeleteBlocked = false;
+  try {
+    deleteJourneyMission({ guildId: GUILD, missionId: childMission.id, actorId: ADMIN, now: NOW });
+  } catch (error) {
+    linkedDeleteBlocked = error instanceof ValidationError && /sequence/i.test(error.message);
+  }
+  ok(linkedDeleteBlocked && Boolean(getJourneyMission(GUILD, childMission.id)), 'mission used by a sequence was deleted');
+  const removedParent = deleteJourneyMission({ guildId: GUILD, missionId: parentMission.id, actorId: ADMIN, now: NOW });
+  const removedChild = deleteJourneyMission({ guildId: GUILD, missionId: childMission.id, actorId: ADMIN, now: NOW });
+  ok(removedParent.id === parentMission.id && removedChild.id === childMission.id, 'linked sequence cleanup failed');
 
   const team = createTeam({ guildId: GUILD, name: 'Journey Team', tag: 'JRN', ownerId: PLAYER });
   addMember(team.id, GUILD, PLAYER2, 'member');
@@ -645,6 +690,55 @@ export async function testJourney() {
   }
   const blockedPanel = await journeyAdminPanel.render({ ctx: rivalCtx, params: { view: 'seasons' } });
   ok(JSON.stringify(blockedPanel.embeds).includes('administrators'), 'admin panel did not block non-admins');
+  const firstReward = listJourneyRewards(GUILD, draft.id)[0];
+  const refreshCases = [
+    { view: 'seasons', params: { view: 'seasons', season: draft.id }, expected: { view: 'seasons', season: draft.id } },
+    {
+      view: 'missions',
+      params: { view: 'missions', season: draft.id, mission: sequenceMission.id },
+      expected: { view: 'missions', season: draft.id, mission: sequenceMission.id },
+    },
+    {
+      view: 'rewards',
+      params: { view: 'rewards', season: draft.id, reward: firstReward.id },
+      expected: { view: 'rewards', season: draft.id, reward: firstReward.id },
+    },
+    {
+      view: 'community',
+      params: { view: 'community', season: draft.id, milestone: community.id },
+      expected: { view: 'community', season: draft.id, milestone: community.id },
+    },
+    { view: 'audit', params: { view: 'audit' }, expected: { view: 'audit', season: draft.id } },
+    {
+      view: 'corrections',
+      params: { view: 'corrections', season: draft.id, mission: sequenceMission.id, user: PLAYER },
+      expected: { view: 'corrections', mission: sequenceMission.id, user: PLAYER },
+    },
+  ];
+  for (const testCase of refreshCases) {
+    const rendered = await journeyAdminPanel.render({ ctx: adminCtx, params: testCase.params });
+    const rawId = refreshButtonId(rendered);
+    const parsed = parseCustomId(rawId);
+    ok(parsed?.handler === 'nav' && parsed.args[0] === 'refresh' && parsed.args[1] === 'journey-admin', `${testCase.view} refresh button id is not valid`);
+    let result = null;
+    await navComponent.execute({
+      ...adminCtx,
+      args: parsed.args,
+      panel: (id, params) => {
+        result = { id, params };
+        return result;
+      },
+    });
+    ok(
+      result?.id === 'journey-admin' && JSON.stringify(result.params) === JSON.stringify(testCase.expected),
+      `${testCase.view} refresh lost state: ${JSON.stringify(result?.params)}`,
+    );
+    if (testCase.view === 'corrections') {
+      const resolved = await journeyAdminPanel.render({ ctx: adminCtx, params: result.params });
+      const text = JSON.stringify(resolved.embeds);
+      ok(text.includes(sequenceMission.title) && text.includes(PLAYER) && text.includes('Astro Dawn'), 'corrections refresh lost the selected mission or player');
+    }
+  }
 
   await journeyComponent.execute({ ...adminCtx, args: ['newmission', draft.id], isModal: false });
   ok(adminCtx.modalCalls.length === 1, 'New Mission did not open the builder modal');

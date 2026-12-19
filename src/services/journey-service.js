@@ -974,6 +974,16 @@ export function deleteJourneyMission({ guildId, missionId, actorId = null, now =
     Number(getDb().prepare('SELECT COUNT(*) AS count FROM journey_mission_progress WHERE guild_id = ? AND mission_id = ?').get(String(guildId), String(missionId))?.count ?? 0) +
     Number(getDb().prepare('SELECT COUNT(*) AS count FROM journey_stamps WHERE guild_id = ? AND mission_id = ?').get(String(guildId), String(missionId))?.count ?? 0);
   if (used > 0) throw new ValidationError('That mission has player progress or stamps. Disable it instead to keep the history.');
+  const usedBySequence = getDb()
+    .prepare("SELECT id, title, sequence_json FROM journey_missions WHERE guild_id = ? AND season_id = ? AND mission_type = 'mission_sequence' AND id <> ?")
+    .all(String(guildId), String(mission.seasonId), String(missionId))
+    .find((row) => {
+      const sequence = parseJson(row.sequence_json, []);
+      return Array.isArray(sequence) && sequence.includes(String(missionId));
+    });
+  if (usedBySequence) {
+    throw new ValidationError(`That mission is part of sequence **${usedBySequence.title}**. Remove it from the sequence first.`);
+  }
   getDb().prepare('DELETE FROM journey_missions WHERE guild_id = ? AND id = ?').run(String(guildId), String(missionId));
   auditJourney({ guildId, actorId, action: 'mission_deleted', targetType: 'mission', targetId: missionId, before: mission, now });
   return mission;

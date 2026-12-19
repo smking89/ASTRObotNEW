@@ -879,7 +879,7 @@ export default {
       return ctx.panel('journey-admin', {
         view: 'rewards',
         season: seasonId,
-        notice: `Deleted reward **${removed.name}**. Existing delivered claims stay in player passports.`,
+        notice: `Deleted reward **${removed.name}**. Pending and failed claims stay on record and can still deliver. Delivered claims stay in player passports.`,
       });
     }
 
