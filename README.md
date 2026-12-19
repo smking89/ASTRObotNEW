@@ -328,10 +328,15 @@ through the same component permission pass.
   Discord ID and staff confirm the purchase. Premium costs no coins by default — the legacy coin
   path only appears when **Allow coin purchase** is explicitly enabled with a coin price. Until a
   checkout URL is set, `/battle-pass` marks premium as unavailable and hides the buy button.
-- **Server Events** (`/events`) is the single panel for custom events (Node Pyramid, Bridge
-  Building, Gun Game, Docked Cargo) and The Booth game. Players join events there; admins configure
-  rewards, duration and use **Gather POS** to save event points. Bridge Building has separate Start
-  and Finish points. The old `/the-booth` command is removed; Booth settings open from `/events`.
+- **Server Events** (`/events`) is the single panel for custom events (Node Pyramid, Node Houses,
+  Bridge Building, Gun Game, Docked Cargo, Alpha Pack, Shark Infestation, Boss Madness, Most Wanted,
+  Fallout Nuke, Shrinking Radiation Ring, Timed Modifier Event, Rotating Hot Zone, Treasure Hunt,
+  Vehicle Rally, Wipe Eve Director) and The Booth game. Players join events there; admins configure
+  rewards, duration, game settings and use **Gather POS** to save event points. Treasure Hunt and
+  Vehicle Rally add player actions in `/events` (**Claim Treasure**, **Rally Checkpoint**). Temporary
+  modifiers and event zones restore automatically on finish, stop or bot restart. Bridge Building
+  has separate Start and Finish points. The old `/the-booth` command is removed; Booth settings open
+  from `/events`.
 - Minted currency is earned-only and cannot be given with `/give`. Only the server owner can
   configure or create it. The owner cannot remove it directly: they start a vote in `/shop-mint`,
   players vote with `/currency-vote` (or the posted buttons), and at least 60% of cast votes must be
@@ -751,6 +756,17 @@ logo, but the AstroBot wordmark stays on the card.
   messages use it, so an owner with several servers can tell them apart. A blank name uses the
   Discord server name.
 - Put the bot role above these five roles, or it cannot give them.
+
+## Community features
+
+- `/community` opens eight sections: **Contracts**, **War Map**, **Passport**, **Event Queue**, **Director**, **Wipe Recap**, **Danger Heatmap** and **Map Maker**. See `docs/EVENT-ENGINE.md` section 11 for the rules and state tables.
+- The heatmap shows a red overlay for the top PvP areas and a yellow overlay for lower active PvP areas. Claimed clan areas use each clan's own colour with its tag in the centre.
+- Maps use the server's Rust world size and grid, for example **3.5k** with grid **A0–W22**. The size and seed come from saved map info, the wipe map rotation, or live `serverinfo` data. See `src/services/map-info-service.js`.
+- Staff can press **Post Live Map** in the War Map or Heatmap section. The posted map edits itself every 10 seconds. Press **Stop Live Map** to stop it. A server can have at most 3 live maps and each channel at most 1. Pressing **Post Live Map** again in the same channel edits the existing live map. If that message cannot be edited, the bot replaces it with a new one. Each refresh renders the map once per server, then reuses that image for all of the server's live maps.
+- **Map Maker** builds a Rust Console map plan from a short description (biomes, terrain, rivers, lakes, roads, island shape and coast), a world size from 1k to 4.5k, a seed and a monument list. It writes world-generation boot commands for G-Portal or Nitrado and draws an approximate preview with the Rust grid. Staff can save up to 10 plans, copy a description preset, choose monuments by category and sync the seed and world size from saved server map info. Monument positions and the exact terrain layout still come from Rust; the preview is approximate. Plans live in migration `106_map_maker.sql`.
+- Event types now include **Shrinking Radiation Ring** (with kill-count fallback), **Timed Modifier Event**, **Rotating Hot Zone**, **Treasure Hunt**, **Vehicle Rally** and **Wipe Eve Director**.
+- Temporary modifiers and event zones restore after a finish, restart or crash. A failed restore stays marked and retries on the next recovery tick.
+- A successful wipe posts a **Wipe Story Recap** and resets war map zones, danger points and visit contracts.
 
 ## Feature switches
 

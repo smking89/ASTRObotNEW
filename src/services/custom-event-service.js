@@ -3,6 +3,8 @@ import { COLORS } from '../config/constants.js';
 import { buildEntitySpawnCommand } from '../config/entities.js';
 import {
   ALLOWED_EVENT_ENTITIES,
+  ALLOWED_MODIFIER_TYPES,
+  DEFAULT_MODIFIER_PRESETS,
   DEFAULT_ORE_RATIO,
   EVENT_OPTION_DEFAULTS,
   EVENT_TYPE_DEFAULTS,
@@ -31,6 +33,8 @@ import {
   reservedEventChatSystems,
 } from './chat-trigger-service.js';
 import { positionForUser } from './player-pose.js';
+import { recordPassportEvent } from './passport-service.js';
+import { recordDangerPoint } from './danger-heatmap-service.js';
 import { trackedPosition } from './position-tracker.js';
 import { chatTriggerKey, parseQuickChatTrigger, weaponMatchesTier } from './rcon/parser.js';
 import { buildItemCommand } from './rust-items.js';
@@ -132,6 +136,57 @@ export const CUSTOM_EVENT_DEFS = Object.freeze({
     description: 'The colour booth game. Step into a booth for a loot kit or death.',
     points: Object.freeze([]),
     booth: true,
+  }),
+  shrinking_ring: Object.freeze({
+    id: 'shrinking_ring',
+    label: 'Shrinking Radiation Ring',
+    emoji: '☢️',
+    description: 'A radiation zone shrinks on a timer. Stay inside or take radiation damage.',
+    points: Object.freeze([{ key: 'center', label: 'Ring center' }]),
+    defaultDuration: 15,
+  }),
+  timed_modifiers: Object.freeze({
+    id: 'timed_modifiers',
+    label: 'Timed Modifier Event',
+    emoji: '⏱️',
+    description: 'Apply temporary server modifiers, then restore the previous modifiers when the event ends.',
+    points: Object.freeze([]),
+    defaultDuration: 15,
+  }),
+  hot_zone: Object.freeze({
+    id: 'hot_zone',
+    label: 'Rotating Hot Zone',
+    emoji: '🔥',
+    description: 'A hot zone rotates between saved points. Kills inside the zone score and pay coins.',
+    points: Object.freeze([{ key: 'center', label: 'Fallback zone' }]),
+    defaultDuration: 30,
+  }),
+  treasure_hunt: Object.freeze({
+    id: 'treasure_hunt',
+    label: 'Treasure Hunt',
+    emoji: '🗺️',
+    description: 'A hidden crate spawns and clues point to its grid. The first player to claim it near the crate wins.',
+    points: Object.freeze([{ key: 'center', label: 'Search center' }]),
+    defaultDuration: 20,
+  }),
+  vehicle_rally: Object.freeze({
+    id: 'vehicle_rally',
+    label: 'Vehicle Rally',
+    emoji: '🏎️',
+    description: 'Spawn vehicles at the start. Reach each checkpoint in order and post the fastest time.',
+    points: Object.freeze([
+      { key: 'start', label: 'Start' },
+      { key: 'finish', label: 'Finish' },
+    ]),
+    defaultDuration: 20,
+  }),
+  wipe_eve: Object.freeze({
+    id: 'wipe_eve',
+    label: 'Wipe Eve Director',
+    emoji: '🧨',
+    description: 'Run a wipe-eve timetable of server events and temporary modifiers, then restore modifiers.',
+    points: Object.freeze([]),
+    defaultDuration: 60,
   }),
 });
 
@@ -343,6 +398,168 @@ export function eventHouses(config) {
   return config?.center ? [{ ...config.center, label: 'Fallback center' }] : [];
 }
 
+/** Rotation points for the Rotating Hot Zone event. */
+export function eventHotZonePoints(config) {
+  const saved = Array.isArray(config?.options?.hotZones) ? config.options.hotZones.filter(Boolean) : [];
+  if (saved.length > 0) return saved;
+  return config?.center ? [{ ...config.center }] : [];
+}
+
+/** Ordered checkpoints for the Vehicle Rally event (saved checkpoints then finish). */
+export function eventRallyCheckpoints(config) {
+  const middle = Array.isArray(config?.options?.checkpoints) ? config.options.checkpoints.filter(Boolean) : [];
+  const points = [...middle];
+  if (config?.finish) points.push(config.finish);
+  return points;
+}
+
+const WIPE_TIMETABLE_EVENTS = new Set(['event_airdrop', 'event_cargoheli', 'event_cargoship', 'event_helicopter']);
+
+/** Parses ``10:event_airdrop,5:event_cargoheli,1:event_cargoship`` into sorted steps. */
+export function parseWipeTimetable(raw) {
+  const steps = [];
+  const seen = new Set();
+  for (const token of String(raw ?? '').split(/[;,\n]+/)) {
+    const [minuteText, eventText] = token.split(':').map((part) => part.trim());
+    const minutes = Number(minuteText);
+    const eventName = String(eventText ?? '').toLowerCase();
+    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 720 || !WIPE_TIMETABLE_EVENTS.has(eventName)) continue;
+    const key = `${minutes}:${eventName}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    steps.push({ minutes: Math.trunc(minutes), event: eventName });
+  }
+  return steps.sort((a, b) => b.minutes - a.minutes);
+}
+
+/** Parses a modifiers.listallmodifiers reply into safe restore entries. */
+export function parseModifierList(reply) {
+  const text = String(reply ?? '').trim();
+  if (!text) return { ok: true, modifiers: [] };
+  if (/^(?:no|none|empty|0)\b/i.test(text) || /no modifiers|no active modifiers/i.test(text)) {
+    return { ok: true, modifiers: [] };
+  }
+  const modifiers = [];
+  const pushModifier = (item, modifier, scale) => {
+    const key = String(modifier).toLowerCase();
+    if (!ALLOWED_MODIFIER_TYPES.includes(key)) return;
+    modifiers.push({
+      item: String(item).slice(0, 80),
+      modifier: key,
+      scale: Math.max(0.1, Math.min(10, Number(scale) || 1)),
+    });
+  };
+  for (const rawLine of text.split(/[\r\n;]+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    // Live RCON format: `wood|gather = 3|collection = 3|`.
+    if (line.includes('|')) {
+      const parts = line.split('|').map((part) => part.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        const item = parts[0];
+        let parsedGroup = false;
+        for (const part of parts.slice(1)) {
+          const grouped = /^([A-Za-z]+)\s*=\s*([0-9]+(?:\.[0-9]+)?)$/.exec(part);
+          if (!grouped) continue;
+          const before = modifiers.length;
+          pushModifier(item, grouped[1], grouped[2]);
+          if (modifiers.length > before) parsedGroup = true;
+        }
+        if (parsedGroup) continue;
+      }
+    }
+    const match = /["']?([A-Za-z0-9_.\-]+)["']?\s*(?:[:=,\-]|->|\s)\s*(collection|cookamount|cookspeed|craftspeed|crafttime|gather|loot|tool|workbenchlevel)\s*(?:[:=,\-]|->|\s)\s*["']?([0-9]+(?:\.[0-9]+)?)/i.exec(line);
+    if (!match) continue;
+    pushModifier(match[1], match[2], match[3]);
+  }
+  if (modifiers.length === 0) return { ok: false, modifiers: [] };
+  return { ok: true, modifiers };
+}
+
+function safeQuoted(value) {
+  return String(value ?? '').replaceAll('"', "'").replaceAll(/[\r\n]/g, ' ').trim();
+}
+
+export function buildSetModifierCommands(modifiers = []) {
+  return (Array.isArray(modifiers) ? modifiers : [])
+    .filter((entry) => entry && entry.item && ALLOWED_MODIFIER_TYPES.includes(entry.modifier))
+    .map(
+      (entry) =>
+        `modifiers.setmodifier "${safeQuoted(entry.item)}" ${entry.modifier} "${Math.max(0.1, Math.min(10, Number(entry.scale) || 1))}"`,
+    );
+}
+
+export function buildRestoreModifierCommands(snapshot = []) {
+  return ['modifiers.clearmodifiers', ...buildSetModifierCommands(snapshot)];
+}
+
+/** Builds native Rust custom-zone commands for the shrinking ring and hot zone. */
+export function buildEventZoneCommands({ type, eventId, point, radius, radiationDamage = 0 }) {
+  if (!point || !['shrinking_ring', 'hot_zone'].includes(type)) return { zoneName: null, commands: [] };
+  const suffix = String(eventId ?? 'event').replace(/[^A-Za-z0-9]/g, '').slice(-10);
+  const zoneName = safeQuoted(`${type === 'shrinking_ring' ? 'Astro Ring' : 'Astro Hot Zone'} ${suffix}`).slice(0, 60);
+  const r = Math.max(2, Number(radius) || 10);
+  const damage = Math.max(0, Math.min(100, Number(radiationDamage) || 0));
+  const commands = [
+    `zones.createcustomzone "${zoneName}" (${round(point.x)},${round(point.y)},${round(point.z)}) 0 Sphere ${round(r)} 0 0 ${damage} 0 0`,
+    `zones.editcustomzone "${zoneName}" showarea 1`,
+    `zones.editcustomzone "${zoneName}" color (${type === 'shrinking_ring' ? '255,80,0' : '255,196,0'})`,
+    `zones.editcustomzone "${zoneName}" showchatmessage 1`,
+    `zones.editcustomzone "${zoneName}" entermessage "${type === 'shrinking_ring' ? 'Radiation Ring: stay inside!' : 'Hot Zone: kills here score double!'}"`,
+    `zones.editcustomzone "${zoneName}" leavemessage "${type === 'shrinking_ring' ? 'You left the safe ring!' : 'You left the Hot Zone.'}"`,
+  ];
+  return { zoneName, commands };
+}
+
+function pickTreasurePoint(config) {
+  const saved = Array.isArray(config?.options?.treasurePoints) ? config.options.treasurePoints.filter(Boolean) : [];
+  if (saved.length > 0) return { ...saved[Math.floor(Math.random() * saved.length)] };
+  const center = config?.center;
+  if (!center) return null;
+  const radius = Math.max(5, Number(config.radius) || 20);
+  const angle = Math.random() * Math.PI * 2;
+  const distance = radius * (0.35 + Math.random() * 0.6);
+  return {
+    x: Number(center.x) + Math.cos(angle) * distance,
+    y: Number(center.y),
+    z: Number(center.z) + Math.sin(angle) * distance,
+  };
+}
+
+function eventModifierList(config) {
+  return Array.isArray(config?.options?.modifiers) ? config.options.modifiers : [];
+}
+
+/** Winner chosen by event progress when an event expires without a manual pick. */
+function eventProgressWinner(active, config) {
+  const participants = active.participants ?? customEventParticipants(active.id);
+  if (active.event_type === 'hot_zone') {
+    const top = [...participants].sort((a, b) => (Number(b.kills) || 0) - (Number(a.kills) || 0))[0];
+    return top && (Number(top.kills) || 0) > 0 ? top.user_id : null;
+  }
+  if (active.event_type === 'shrinking_ring') {
+    const eliminated = new Set(active.state?.eliminated ?? []);
+    const alive = participants.filter((entry) => !eliminated.has(String(entry.user_id)));
+    if (alive.length === 1) return alive[0].user_id;
+    // Position-based elimination could not decide a last survivor. Fall back
+    // to tracked ring kills, but only when one player has the sole top count.
+    const ranked = [...participants].sort((a, b) => (Number(b.kills) || 0) - (Number(a.kills) || 0));
+    if (ranked.length > 0 && (Number(ranked[0].kills) || 0) > 0) {
+      const topKills = Number(ranked[0].kills) || 0;
+      const secondKills = Number(ranked[1]?.kills) || 0;
+      if (topKills > secondKills) return ranked[0].user_id;
+    }
+    return null;
+  }
+  if (active.event_type === 'vehicle_rally') {
+    const finishers = participants
+      .filter((entry) => Number(entry.state?.elapsedMs) > 0)
+      .sort((a, b) => Number(a.state.elapsedMs) - Number(b.state.elapsedMs));
+    return finishers[0]?.user_id ?? null;
+  }
+  return null;
+}
+
 export { eventChatTriggerProblems, reservedEventChatSystems };
 
 /** Why a custom event cannot start. Empty means ready. */
@@ -359,6 +576,12 @@ export function customEventProblems(type, config) {
     for (const point of def.points) {
       if (!config?.[point.key]) problems.push(`Set the ${point.label} point with the Gather POS button.`);
     }
+  }
+  if (type === 'timed_modifiers' && (config?.options?.modifiers ?? []).length === 0) {
+    problems.push('Add at least one custom modifier for Timed Modifier Event.');
+  }
+  if (type === 'wipe_eve' && parseWipeTimetable(config?.options?.timetable).length === 0) {
+    problems.push('Add at least one timetable step, for example 10:event_airdrop.');
   }
   problems.push(...eventChatTriggerProblems(type, { ...config, guildId: config?.guildId ?? '' }));
   return problems;
@@ -403,6 +626,26 @@ export function eventConfigSummary(config, type) {
   }
   if (type === 'most_wanted') {
     lines.push(`Grid broadcast every **${options.broadcastMinutes} min**`);
+  }
+  if (type === 'shrinking_ring') {
+    lines.push(`Ring shrink: **${options.shrinkStep} m** every **${options.shrinkIntervalMinutes} min** to **${options.minRadius} m** · radiation **${options.radiationDamage}**`);
+  }
+  if (type === 'timed_modifiers' || type === 'wipe_eve') {
+    const mods = (options.modifiers ?? []).map((entry) => `${entry.item}:${entry.modifier}x${entry.scale}`);
+    lines.push(`Modifiers: **${mods.length ? mods.join(', ') : 'none'}** · restored after event`);
+  }
+  if (type === 'hot_zone') {
+    lines.push(`Hot zone points: **${eventHotZonePoints(config).length}** · rotates every **${options.rotateMinutes} min** · **${options.rewardPerKill}** coins per kill`);
+  }
+  if (type === 'treasure_hunt') {
+    lines.push(`Treasure crate: **${options.crateShortname}** · hints every **${options.hintMinutes} min**`);
+  }
+  if (type === 'vehicle_rally') {
+    lines.push(`Vehicle: **${options.vehicleShortname}** · checkpoints: **${eventRallyCheckpoints(config).length}**`);
+  }
+  if (type === 'wipe_eve') {
+    lines.push(`Timetable: **${parseWipeTimetable(options.timetable).map((step) => `${step.minutes}m ${step.event}`).join(', ')}**`);
+    lines.push(`Wipe schedule: **${options.followWipeSchedule ? 'follow next saved wipe time' : 'manual length'}**`);
   }
   for (const point of def.points) {
     const value = config[point.key];
@@ -466,7 +709,17 @@ export function getParticipant(eventId, userId) {
   );
 }
 
-const MAJOR_EVENT_TYPES = new Set(['gun_game', 'bridge_building', 'node_pyramid', 'boss_madness', 'fallout_nuke']);
+const MAJOR_EVENT_TYPES = new Set([
+  'gun_game',
+  'bridge_building',
+  'node_pyramid',
+  'boss_madness',
+  'fallout_nuke',
+  'shrinking_ring',
+  'timed_modifiers',
+  'vehicle_rally',
+  'wipe_eve',
+]);
 
 /** True for arena/major events that must not overlap another event. */
 export function isMajorEvent(type, config = null) {
@@ -747,7 +1000,7 @@ export function buildNodeHouseCommands({
   return commands;
 }
 
-export function buildEventSpawnCommands(type, config) {
+export function buildEventSpawnCommands(type, config, meta = {}) {
   const options = config?.options ?? {};
   const center = config?.center;
   if (type === 'node_pyramid') {
@@ -821,6 +1074,24 @@ export function buildEventSpawnCommands(type, config) {
     }
     return commands;
   }
+  if (type === 'treasure_hunt') {
+    const point = meta.treasurePoint ?? center;
+    if (!point) return [];
+    const commands = [];
+    spawnCommand(commands, options.crateShortname ?? 'codelockedhackablecrate', point.x, point.y + 1, point.z);
+    return commands;
+  }
+  if (type === 'vehicle_rally' && config?.start) {
+    const commands = [];
+    const count = Math.max(1, Math.min(20, Math.trunc(Number(meta.participantCount) || 1)));
+    const radius = Math.max(2, Math.min(20, Number(meta.spawnRadius) || 5));
+    const vehicle = options.vehicleShortname ?? 'minicopter.entity';
+    for (let i = 0; i < count; i += 1) {
+      const p = ringPosition(config.start, i, count, radius);
+      spawnCommand(commands, vehicle, p.x, p.y + 1, p.z);
+    }
+    return commands;
+  }
   return [];
 }
 
@@ -890,8 +1161,8 @@ export function buildGunGameLoadoutCommands({ gamertag, tier, options = {} }) {
 }
 
 export function eventStartPoint(type, config) {
-  if (type === 'bridge_building') return config.start;
-  if (type === 'most_wanted') return null;
+  if (type === 'bridge_building' || type === 'vehicle_rally') return config.start;
+  if (type === 'most_wanted' || type === 'timed_modifiers' || type === 'wipe_eve' || type === 'treasure_hunt') return null;
   if (type === 'node_houses') return config.center ?? eventHouses(config)[0] ?? null;
   return config.center;
 }
@@ -952,7 +1223,8 @@ function teleportPoint(point) {
 async function runCommands(connection, commands, { countSpawns = false } = {}) {
   let executed = 0;
   let spawned = 0;
-  if (!connection?.request) return { executed, spawned };
+  let failed = 0;
+  if (!connection?.request) return { executed, spawned, failed: commands?.length ? commands.length : 0 };
   for (const command of commands) {
     try {
       // RCE does not answer some commands (RF broadcasts, chat, inventory clear).
@@ -963,16 +1235,25 @@ async function runCommands(connection, commands, { countSpawns = false } = {}) {
         continue;
       }
       const reply = await connection.request(command, 5000);
-      const refused = /not found|unknown|invalid|error|could not|couldn't|refused/i.test(String(reply ?? ''));
+      const replyText = String(reply ?? '');
+      // A delete that reports the zone is already gone is a successful restore.
+      if (/^zones\.deletecustomzone\b/i.test(String(command)) && /could not find|not found/i.test(replyText)) {
+        executed += 1;
+        continue;
+      }
+      const refused = /not found|unknown|invalid|error|could not|couldn't|refused/i.test(replyText);
       if (!refused) {
         executed += 1;
         if (countSpawns) spawned += 1;
+      } else {
+        failed += 1;
       }
     } catch (error) {
+      failed += 1;
       log.warn(`Event command failed (${command}): ${error.message}`);
     }
   }
-  return { executed, spawned };
+  return { executed, spawned, failed };
 }
 
 async function teleportParticipants({ guildId, connection, participants, point }) {
@@ -1262,6 +1543,23 @@ async function guardEventDeliveryCommands({
   });
 }
 
+async function snapshotModifiersForStart({ connection, type, def }) {
+  if (!connection?.request) throw new ValidationError('The Rust server is not connected right now.');
+  let reply;
+  try {
+    reply = await connection.request('modifiers.listallmodifiers', 5000);
+  } catch (error) {
+    throw new ValidationError(`Could not snapshot existing modifiers: ${error.message}`);
+  }
+  const parsed = parseModifierList(reply);
+  if (!parsed.ok) {
+    throw new ValidationError(
+      `Could not read existing server modifiers for ${def.label}. Clear or fix modifiers before you start so the event can restore them safely.`,
+    );
+  }
+  return parsed.modifiers;
+}
+
 async function sendEventDeliveryCommands({
   guildId,
   connection,
@@ -1410,9 +1708,41 @@ export async function startCustomEvent({
     if (scope?.blocked) throw eventAdminScopeError(scope, def.label);
   }
 
+  const eventModifiers = eventModifierList(config);
+  let modifierSnapshot = null;
+  if ((type === 'timed_modifiers' || type === 'wipe_eve') && eventModifiers.length > 0) {
+    modifierSnapshot = await snapshotModifiersForStart({ connection: conn, type, def });
+  }
+  const initialRadius = type === 'shrinking_ring'
+    ? Math.max(Number(config.options.minRadius) || 5, Number(config.radius) || 10)
+    : Number(config.radius) || 10;
+  const hotZonePoint = type === 'hot_zone' ? eventHotZonePoints(config)[0] ?? config.center : null;
   const id = uniqueId('cevent');
+  const zoneSetup = ['shrinking_ring', 'hot_zone'].includes(type)
+    ? buildEventZoneCommands({
+        type,
+        eventId: id,
+        point: type === 'shrinking_ring' ? config.center : hotZonePoint,
+        radius: initialRadius,
+        radiationDamage: type === 'shrinking_ring' ? config.options.radiationDamage : 0,
+      })
+    : { zoneName: null, commands: [] };
+  let effectiveDurationMinutes = config.durationMinutes;
+  let nextWipeAt = null;
+  if (type === 'wipe_eve' && config.options.followWipeSchedule) {
+    const wipe = getDb()
+      .prepare(
+        'SELECT next_wipe_at FROM wipe_profiles WHERE guild_id = ? AND is_test = 0 AND next_wipe_at > ? ORDER BY next_wipe_at ASC LIMIT 1',
+      )
+      .get(String(guildId), Number(now));
+    if (!wipe?.next_wipe_at) {
+      throw new ValidationError('No upcoming wipe schedule is saved. Add a wipe profile or turn off Follow wipe schedule.');
+    }
+    nextWipeAt = Number(wipe.next_wipe_at);
+    effectiveDurationMinutes = Math.max(1, Math.min(720, Math.ceil((nextWipeAt - Number(now)) / 60_000)));
+  }
   const channelId = preferredChannelId(guildId, config);
-  const endsAt = now + config.durationMinutes * 60_000;
+  const endsAt = now + effectiveDurationMinutes * 60_000;
   const initialState = {
     startedAt: now,
     source,
@@ -1422,6 +1752,22 @@ export async function startCustomEvent({
     targetGamertag: mostWantedTarget?.gamertag ?? null,
     lastWarningMinute: null,
     nodeWarningSent: false,
+    modifierSnapshot,
+    modifierApplied: false,
+    zoneName: zoneSetup.zoneName,
+    zoneActive: false,
+    radius: initialRadius,
+    shrinkStage: 0,
+    ringWarningSent: false,
+    eliminated: [],
+    hotZoneIndex: 0,
+    currentPoint: hotZonePoint,
+    lastRotateAt: now,
+    treasurePoint: type === 'treasure_hunt' ? pickTreasurePoint(config) : null,
+    lastHintAt: type === 'treasure_hunt' ? now : 0,
+    timetableTriggered: [],
+    wipeWarningSent: false,
+    wipeAt: nextWipeAt,
   };
   getDb()
     .prepare(
@@ -1435,7 +1781,7 @@ export async function startCustomEvent({
       String(type),
       channelId,
       config.prize,
-      config.durationMinutes,
+      effectiveDurationMinutes,
       now,
       actorId,
       endsAt,
@@ -1455,11 +1801,46 @@ export async function startCustomEvent({
   }
   getDb().prepare('DELETE FROM custom_event_signups WHERE guild_id = ? AND event_type = ?').run(String(guildId), String(type));
 
-  const spawnCommands = buildEventSpawnCommands(type, config);
+  const participants = customEventParticipants(id);
+  if (type === 'vehicle_rally') {
+    for (const participant of participants) {
+      updateParticipantProgress(id, participant.user_id, {
+        level: 0,
+        kills: 0,
+        state: { nextCheckpoint: 0, startedAt: now, elapsedMs: 0 },
+      });
+    }
+  }
+  const dangerPoint = eventStartPoint(type, config) ?? initialState.treasurePoint ?? hotZonePoint;
+  if (dangerPoint) {
+    try {
+      recordDangerPoint({
+        guildId,
+        kind: 'event',
+        x: dangerPoint.x,
+        y: dangerPoint.y,
+        z: dangerPoint.z,
+        now,
+      });
+    } catch (error) {
+      log.warn(`Danger point event hook failed: ${error.message}`);
+    }
+  }
+  const spawnCommands = buildEventSpawnCommands(type, config, {
+    participantCount: participants.length,
+    treasurePoint: initialState.treasurePoint,
+  });
   const spawnResult = await runCommands(conn, spawnCommands, { countSpawns: true });
   const setupResult = await runCommands(conn, buildEventSetupCommands(type, config));
+  if (zoneSetup.commands.length > 0) {
+    await runCommands(conn, zoneSetup.commands);
+    if (zoneSetup.zoneName) saveEventState(id, { zoneName: zoneSetup.zoneName, zoneActive: true });
+  }
+  if (modifierSnapshot !== null && eventModifiers.length > 0) {
+    const applied = await runCommands(conn, buildSetModifierCommands(eventModifiers));
+    if (applied.executed > 0) saveEventState(id, { modifierApplied: true });
+  }
 
-  let participants = customEventParticipants(id);
   // Gun Game loads the starter tier for every joined player before teleporting.
   if (type === 'gun_game') {
     const ladder = config.options.gunLadder ?? [];
@@ -1513,7 +1894,42 @@ export async function startCustomEvent({
 
   const messageValues = eventMessageValues({ def, config, event, count: participants.length });
   sendGameSay(conn, renderEventText(config.options.startMessage, messageValues));
-  if (type === 'most_wanted' && mostWantedTarget) {
+  if (type === 'shrinking_ring' && config.center) {
+    sendGameSay(
+      conn,
+      `${def.label} started at grid ${gridRef(config.center.x, config.center.z)}. Radius ${Math.round(initialRadius)} m and shrinking!`,
+    );
+  } else if (type === 'hot_zone' && hotZonePoint) {
+    sendGameSay(
+      conn,
+      `${def.label} started at grid ${gridRef(hotZonePoint.x, hotZonePoint.z)}. First kill inside the zone earns coins!`,
+    );
+  } else if (type === 'treasure_hunt' && initialState.treasurePoint) {
+    sendGameSay(
+      conn,
+      renderEventText(config.options.riddleMessage, {
+        riddle: config.options.riddle ?? EVENT_TYPE_DEFAULTS.treasure_hunt.riddle,
+        grid: gridRef(initialState.treasurePoint.x, initialState.treasurePoint.z),
+        radius: Math.round(Number(config.radius) || 10),
+        event: def.label,
+      }),
+    );
+  } else if (type === 'vehicle_rally') {
+    sendGameSay(
+      conn,
+      `${def.label} started! Reach ${eventRallyCheckpoints(config).length} checkpoint(s) in order and press Rally Checkpoint in /events.`,
+    );
+  } else if (type === 'timed_modifiers') {
+    sendGameSay(
+      conn,
+      `${def.label}: ${eventModifiers.map((entry) => `${entry.item} ${entry.modifier} x${entry.scale}`).join(', ')} for ${config.durationMinutes} min.`,
+    );
+  } else if (type === 'wipe_eve') {
+    sendGameSay(
+      conn,
+      `${def.label} started! ${parseWipeTimetable(config.options.timetable).length} scheduled event(s) before the wipe.`,
+    );
+  } else if (type === 'most_wanted' && mostWantedTarget) {
     await broadcastMostWanted({ guildId, active: withParticipants(getCustomEvent(id)), config, client, connection: conn, now });
   } else if (type === 'fallout_nuke') {
     sendGameSay(conn, renderEventText(config.options.impactMessage ?? EVENT_TYPE_DEFAULTS.fallout_nuke.impactMessage, messageValues));
@@ -1553,6 +1969,11 @@ export async function joinEventPlayer({
   }
 
   const result = joinCustomEvent({ guildId, type, userId, now });
+  try {
+    recordPassportEvent({ guildId, userId, mission: 'event_join', now });
+  } catch (error) {
+    log.warn(`Passport join hook failed: ${error.message}`);
+  }
   const config = getCustomEventConfig(guildId, type);
   const link = getLink(guildId, userId);
   const name = sanitizeGamertag(gamertag ?? link?.gamertag ?? '');
@@ -1780,6 +2201,9 @@ export async function finishCustomEvent({
   if (active.status === 'lobby_open') {
     throw new ValidationError('A lobby is open. Cancel the lobby before you end the event.');
   }
+  const def = eventDef(active.event_type);
+  const config = getCustomEventConfig(guildId, active.event_type);
+  if (!winnerId) winnerId = eventProgressWinner(active, config);
   if (winnerId && active.event_type !== 'most_wanted' && !isParticipant(active.id, winnerId)) {
     throw new ValidationError('Pick a player who joined this event.');
   }
@@ -1789,8 +2213,6 @@ export async function finishCustomEvent({
     .run(now, winnerId, active.id);
   if (Number(claimed.changes ?? 0) === 0) throw new ValidationError('That event already ended.');
 
-  const def = eventDef(active.event_type);
-  const config = getCustomEventConfig(guildId, active.event_type);
   const options = config.options ?? {};
   let paid = 0;
   let payoutError = null;
@@ -1828,9 +2250,34 @@ export async function finishCustomEvent({
     } catch (error) {
       log.warn(`Event history failed: ${error.message}`);
     }
+    try {
+      recordPassportEvent({ guildId, userId: winnerId, mission: 'event_win', now });
+      if (active.event_type === 'treasure_hunt') {
+        recordPassportEvent({ guildId, userId: winnerId, mission: 'treasure_claim', now });
+      }
+      if (active.event_type === 'vehicle_rally') {
+        recordPassportEvent({ guildId, userId: winnerId, mission: 'rally_win', now });
+      }
+    } catch (error) {
+      log.warn(`Passport win hook failed: ${error.message}`);
+    }
   }
 
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
+  if (conn?.connected && ['shrinking_ring', 'hot_zone'].includes(active.event_type)) {
+    const zoneName = active.state?.zoneName;
+    if (zoneName) {
+      const restored = await runCommands(conn, [`zones.deletecustomzone "${safeQuoted(zoneName)}"`]);
+      if (restored.failed === 0) saveEventState(active.id, { zoneActive: false });
+      else log.warn(`Event zone restore will retry for ${active.id}: ${restored.failed} command(s) failed.`);
+    }
+  }
+  if (conn?.connected && active.state?.modifierApplied) {
+    const snapshot = Array.isArray(active.state.modifierSnapshot) ? active.state.modifierSnapshot : [];
+    const restored = await runCommands(conn, buildRestoreModifierCommands(snapshot));
+    if (restored.failed === 0) saveEventState(active.id, { modifierApplied: false });
+    else log.warn(`Event modifier restore will retry for ${active.id}: ${restored.failed} command(s) failed.`);
+  }
   const cleanup = buildEventCleanupCommands(active.event_type, config);
   if (cleanup.length > 0 && conn?.connected) await runCommands(conn, cleanup);
 
@@ -1945,6 +2392,37 @@ async function handleEventKillForActive({
   const config = getCustomEventConfig(guildId, active.event_type);
   const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
 
+  if (active.event_type === 'shrinking_ring') {
+    if (event.npc || !killer?.userId) return null;
+    const killerParticipant = getParticipant(active.id, killer.userId);
+    if (!killerParticipant) return null;
+    const victimParticipant = victim?.userId ? getParticipant(active.id, victim.userId) : null;
+    const updated = updateParticipantProgress(active.id, killer.userId, {
+      kills: (killerParticipant.kills ?? 0) + 1,
+      state: { lastRingKillAt: now },
+    });
+    if (victimParticipant) {
+      const eliminated = new Set((active.state?.eliminated ?? []).map(String));
+      eliminated.add(String(victim.userId));
+      saveEventState(active.id, { eliminated: [...eliminated] });
+      const fresh = activeCustomEvent(guildId, 'shrinking_ring') ?? active;
+      const alive = fresh.participants.filter((entry) => !eliminated.has(String(entry.user_id)));
+      if (fresh.participants.length > 1 && alive.length === 1) {
+        await finishCustomEvent({
+          guildId,
+          winnerId: alive[0].user_id,
+          actorId: killer.userId,
+          now,
+          client,
+          connection: conn,
+          type: 'shrinking_ring',
+        });
+        return { action: 'ring_kill_win', userId: killer.userId, victimId: victim.userId, kills: updated.kills };
+      }
+    }
+    return { action: 'ring_kill', userId: killer.userId, victimId: victim?.userId ?? null, kills: updated.kills };
+  }
+
   if (active.event_type === 'gun_game') {
     if (event.npc || !killer?.userId || !victim?.userId) return null;
     const killerParticipant = getParticipant(active.id, killer.userId);
@@ -2031,6 +2509,64 @@ async function handleEventKillForActive({
     }
   }
 
+  if (active.event_type === 'hot_zone') {
+    if (event.npc || !killer?.userId) return null;
+    const participant = getParticipant(active.id, killer.userId);
+    if (!participant) return null;
+    const zone = active.state?.currentPoint ?? eventHotZonePoints(config)[0] ?? config.center;
+    const coords = event.coordinates;
+    if (
+      !zone ||
+      !Number.isFinite(Number(zone.x)) ||
+      !Number.isFinite(Number(zone.z)) ||
+      !coords ||
+      !Number.isFinite(Number(coords.x)) ||
+      !Number.isFinite(Number(coords.z))
+    ) {
+      return null;
+    }
+    const radius = Math.max(1, Number(config.radius) || 10);
+    const distance = Math.hypot(Number(coords.x) - Number(zone.x), Number(coords.z) - Number(zone.z));
+    if (distance > radius) return null;
+    const reward = Math.max(0, Number(config.options?.rewardPerKill) || 0);
+    if (reward > 0) {
+      try {
+        credit({
+          guildId,
+          userId: killer.userId,
+          amount: reward,
+          kind: 'event_prize',
+          respectCap: false,
+          metadata: { eventId: active.id, eventType: active.event_type },
+        });
+      } catch (error) {
+        log.warn(`Hot Zone reward failed for ${killer.userId}: ${error.message}`);
+      }
+    }
+    const updated = updateParticipantProgress(active.id, killer.userId, {
+      kills: (participant.kills ?? 0) + 1,
+      state: { lastHotZoneKillAt: now },
+    });
+    try {
+      recordPassportEvent({ guildId, userId: killer.userId, mission: 'hot_zone_kill', now });
+    } catch (error) {
+      log.warn(`Passport hot zone hook failed: ${error.message}`);
+    }
+    const gamertag = killer.gamertag ?? getLink(guildId, killer.userId)?.gamertag ?? 'A player';
+    if (conn) {
+      sendGameSay(
+        conn,
+        renderEventText(config.options.alertMessage ?? '{player} scored a Hot Zone kill for {prize}!', {
+          player: gamertag,
+          prize: formatCoins(reward),
+          score: updated.kills,
+          event: eventDef(active.event_type)?.label ?? 'Hot Zone',
+        }),
+      );
+    }
+    return { action: 'hot_zone_kill', userId: killer.userId, reward, kills: updated.kills };
+  }
+
   if (active.event_type === 'boss_madness' && event.npc && killer?.userId) {
     const victimName = String(event.victim?.name ?? '');
     if (/bradley|apc|patrol|helicopter/i.test(victimName)) {
@@ -2048,6 +2584,11 @@ async function handleEventKillForActive({
         } catch (error) {
           log.warn(`Boss Madness reward failed for ${killer.userId}: ${error.message}`);
         }
+      }
+      try {
+        recordPassportEvent({ guildId, userId: killer.userId, mission: 'boss_kill', now });
+      } catch (error) {
+        log.warn(`Passport boss hook failed: ${error.message}`);
       }
       const gamertag = killer.gamertag ?? getLink(guildId, killer.userId)?.gamertag ?? 'A player';
       if (conn) {
@@ -2070,6 +2611,26 @@ export async function handleEventChat({ guildId, gamertag, message, client = nul
   if (!guildId || !gamertag || !message) return null;
   const actives = activeCustomEvents(guildId);
   if (actives.length === 0) return null;
+  if (/^treasure\s+claim$/i.test(String(message).trim())) {
+    const treasure = actives.find((entry) => entry.event_type === 'treasure_hunt' && entry.status === 'running');
+    if (treasure) {
+      const link = getLinkByGamertag(guildId, gamertag);
+      const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
+      if (!link?.user_id) return { action: 'treasure_claim', ignored: 'no-link', eventType: 'treasure_hunt' };
+      try {
+        const result = await claimTreasureEvent({
+          guildId,
+          userId: link.user_id,
+          connection: conn,
+          client,
+        });
+        return { action: 'treasure_claim', eventType: 'treasure_hunt', ...result };
+      } catch (error) {
+        if (conn) sendGameSay(conn, error.message || 'Could not claim the treasure.');
+        return { action: 'treasure_claim', eventType: 'treasure_hunt', error: error.message };
+      }
+    }
+  }
   const matches = [];
   for (const active of actives) {
     const def = eventDef(active.event_type);
@@ -2213,6 +2774,115 @@ export async function finishBridgeEvent({ guildId, userId, connection = null, cl
   return { ...result, distance };
 }
 
+/** Treasure Hunt claim: verifies the player is within the reach radius before paying. */
+export async function claimTreasureEvent({ guildId, userId, connection = null, client = null, now = Date.now() }) {
+  const active = activeCustomEvent(guildId, 'treasure_hunt');
+  if (!active) throw new ValidationError('No Treasure Hunt event is running.');
+  if (!isParticipant(active.id, userId)) throw new ValidationError('Join the Treasure Hunt event first.');
+  const config = getCustomEventConfig(guildId, 'treasure_hunt');
+  const point = active.state?.treasurePoint;
+  if (!point) throw new ValidationError('The treasure point is not set for this event.');
+  const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
+  if (!conn?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const pose = await positionForUser({ guildId, userId, connection: conn });
+  const position = pose.position;
+  const distance = Math.hypot(
+    Number(position.x) - Number(point.x),
+    Number(position.y) - Number(point.y),
+    Number(position.z) - Number(point.z),
+  );
+  if (distance > config.radius) {
+    throw new ValidationError(`You are **${Math.round(distance)} m** from the treasure. Get within **${Math.round(config.radius)} m** and claim again.`);
+  }
+  updateParticipantProgress(active.id, userId, { kills: 0, state: { claimedAt: now, claimDistance: distance } });
+  const result = await finishCustomEvent({
+    guildId,
+    winnerId: userId,
+    actorId: userId,
+    now,
+    client,
+    connection: conn,
+    type: 'treasure_hunt',
+  });
+  return { ...result, distance, claimed: true };
+}
+
+/** Vehicle Rally checkpoint check; the final checkpoint records the finish time. */
+export async function advanceRallyCheckpoint({ guildId, userId, connection = null, client = null, now = Date.now() }) {
+  const active = activeCustomEvent(guildId, 'vehicle_rally');
+  if (!active) throw new ValidationError('No Vehicle Rally event is running.');
+  const participant = getParticipant(active.id, userId);
+  if (!participant) throw new ValidationError('Join the Vehicle Rally event first.');
+  if (Number(participant.state?.elapsedMs) > 0) throw new ValidationError('You already finished the rally.');
+  const config = getCustomEventConfig(guildId, 'vehicle_rally');
+  const checkpoints = eventRallyCheckpoints(config);
+  if (checkpoints.length === 0) throw new ValidationError('The finish point is not set.');
+  const conn = connection ?? runtime.rconManager?.connectionFor?.(guildId) ?? null;
+  if (!conn?.connected) throw new ValidationError('The Rust server is not connected right now.');
+  const index = Math.min(checkpoints.length - 1, Math.max(0, Number(participant.state?.nextCheckpoint) || 0));
+  const target = checkpoints[index];
+  const pose = await positionForUser({ guildId, userId, connection: conn });
+  const position = pose.position;
+  const distance = Math.hypot(
+    Number(position.x) - Number(target.x),
+    Number(position.y) - Number(target.y),
+    Number(position.z) - Number(target.z),
+  );
+  if (distance > config.radius) {
+    throw new ValidationError(
+      `You are **${Math.round(distance)} m** from checkpoint **${index + 1}/${checkpoints.length}**. Get within **${Math.round(config.radius)} m** and try again.`,
+    );
+  }
+  const next = index + 1;
+  if (next >= checkpoints.length) {
+    const startedAt = Number(participant.state?.startedAt) || Number(active.state?.startedAt) || now;
+    const elapsedMs = Math.max(1, now - startedAt);
+    updateParticipantProgress(active.id, userId, {
+      kills: 0,
+      state: { nextCheckpoint: next, finishedAt: now, elapsedMs, checkpointDistance: distance },
+    });
+    const fresh = activeCustomEvent(guildId, 'vehicle_rally') ?? active;
+    const allFinished = fresh.participants.every((entry) => Number(entry.state?.elapsedMs) > 0);
+    if (allFinished) {
+      const winner = await finishVehicleRally({ guildId, active: fresh, config, connection: conn, client, now });
+      return { checkpoint: next, total: checkpoints.length, distance, finished: true, eventEnded: true, winnerId: winner.winnerId, paid: winner.paid };
+    }
+    return { checkpoint: next, total: checkpoints.length, distance, finished: true, eventEnded: false, elapsedMs };
+  }
+  updateParticipantProgress(active.id, userId, {
+    kills: 0,
+    state: { nextCheckpoint: next, lastCheckpointAt: now, checkpointDistance: distance },
+  });
+  return { checkpoint: next, total: checkpoints.length, distance, finished: false, eventEnded: false };
+}
+
+async function finishVehicleRally({ guildId, active, config, connection = null, client = null, now = Date.now() }) {
+  const finishers = [...(active.participants ?? [])]
+    .filter((entry) => Number(entry.state?.elapsedMs) > 0)
+    .sort((a, b) => Number(a.state.elapsedMs) - Number(b.state.elapsedMs));
+  const winner = finishers[0] ?? null;
+  if (!winner) throw new ValidationError('No rally player has finished yet.');
+  const result = await finishCustomEvent({
+    guildId,
+    winnerId: winner.user_id,
+    now,
+    client,
+    connection,
+    type: 'vehicle_rally',
+  });
+  if (connection) {
+    sendGameSay(
+      connection,
+      renderEventText(config.options.winnerMessage ?? '{player} won {event} in {time}!', {
+        player: getLink(guildId, winner.user_id)?.gamertag ?? 'A player',
+        event: eventDef('vehicle_rally')?.label ?? 'Vehicle Rally',
+        time: `${(Number(winner.state.elapsedMs) / 1000).toFixed(1)}s`,
+      }),
+    );
+  }
+  return { ...result, winnerId: result.winner_id ?? winner.user_id };
+}
+
 export function stopBoothEvent(guildId, now = Date.now()) {
   const round = endTheBoothRound(guildId, now);
   if (!round) throw new ValidationError('No Booth round is running.');
@@ -2310,7 +2980,37 @@ function guildOnlineCount(guildId, rconManager, override) {
   return new Set(names).size;
 }
 
-/** Ends expired events, sends countdowns, broadcasts Most Wanted and auto-starts due events. */
+/** Cleans up modifier/zone effects left behind when a bot crash skipped finish cleanup. */
+export async function recoverEventEffects({ rconManager = null } = {}) {
+  const manager = rconManager ?? runtime.rconManager;
+  const rows = getDb()
+    .prepare("SELECT * FROM custom_events WHERE status NOT IN ('running', 'lobby_open')")
+    .all();
+  let recovered = 0;
+  for (const row of rows) {
+    const state = parseJson(row.state_json, {});
+    if (!state.modifierApplied && !state.zoneActive) continue;
+    const conn = manager?.connectionFor?.(row.guild_id) ?? null;
+    if (!conn?.connected) continue;
+    const patch = {};
+    if (state.zoneActive && state.zoneName) {
+      const result = await runCommands(conn, [`zones.deletecustomzone "${safeQuoted(state.zoneName)}"`]);
+      if (result.failed === 0) patch.zoneActive = false;
+    } else if (state.zoneActive) {
+      patch.zoneActive = false;
+    }
+    if (state.modifierApplied) {
+      const result = await runCommands(conn, buildRestoreModifierCommands(state.modifierSnapshot ?? []));
+      if (result.failed === 0) patch.modifierApplied = false;
+    }
+    if (Object.keys(patch).length === 0) continue;
+    saveEventState(row.id, patch);
+    recovered += 1;
+  }
+  return recovered;
+}
+
+/** Ends expired events, sends countdowns, advances timed events and recovers stale effects. */
 export async function tickCustomEvents({
   client = null,
   now = Date.now(),
@@ -2319,6 +3019,9 @@ export async function tickCustomEvents({
 } = {}) {
   const manager = rconManager ?? runtime.rconManager;
   let closed = 0;
+  await recoverEventEffects({ rconManager: manager }).catch((error) => {
+    log.warn(`Event effect recovery failed: ${error.message}`);
+  });
   const rows = getDb().prepare("SELECT * FROM custom_events WHERE status = 'running'").all();
 
   for (const row of rows) {
@@ -2350,6 +3053,182 @@ export async function tickCustomEvents({
     }
 
     const remainingMinutes = Math.max(1, Math.ceil(remaining / 60_000));
+    if (active.event_type === 'shrinking_ring') {
+      const intervalMs = Math.max(1, Number(options.shrinkIntervalMinutes) || 2) * 60_000;
+      const minRadius = Math.max(2, Number(options.minRadius) || 5);
+      const step = Math.max(0.5, Number(options.shrinkStep) || 1);
+      let radius = Math.max(minRadius, Number(active.state?.radius) || Number(config.radius) || 10);
+      let stage = Number(active.state?.shrinkStage) || 0;
+      const targetStage = Math.floor(Math.max(0, now - (Number(active.state?.startedAt) || Number(active.started_at) || now)) / intervalMs);
+      let changed = false;
+      let steps = 0;
+      while (stage < targetStage && radius > minRadius && steps < 20) {
+        radius = Math.max(minRadius, radius - step);
+        stage += 1;
+        steps += 1;
+        changed = true;
+      }
+      if (stage < targetStage) stage = targetStage;
+      if (changed) {
+        if (conn && active.state?.zoneName) {
+          await runCommands(conn, [
+            `zones.editcustomzone "${safeQuoted(active.state.zoneName)}" size ${round(radius)}`,
+            `zones.editcustomzone "${safeQuoted(active.state.zoneName)}" radiationdamage ${Number(options.radiationDamage) || 0}`,
+          ]);
+        }
+        if (conn) sendGameSay(conn, `Radiation Ring shrinks to ${Math.round(radius)} m! Stay inside the ring.`);
+      }
+      const eliminated = new Set((active.state?.eliminated ?? []).map(String));
+      let eliminatedChanged = false;
+      const center = config.center;
+      if (center && radius > 0) {
+        for (const participant of active.participants) {
+          if (eliminated.has(String(participant.user_id))) continue;
+          const gamertag = getLink(row.guild_id, participant.user_id)?.gamertag;
+          if (!gamertag) continue;
+          const pos = trackedPosition(row.guild_id, gamertag, 60_000);
+          if (!pos) continue;
+          const distance = Math.hypot(Number(pos.x) - Number(center.x), Number(pos.z) - Number(center.z));
+          if (distance > radius) {
+            eliminated.add(String(participant.user_id));
+            eliminatedChanged = true;
+            if (conn) sendGameSay(conn, `${gamertag} was caught outside the Radiation Ring!`);
+          }
+        }
+      }
+      if (changed || eliminatedChanged) {
+        saveEventState(active.id, { radius, shrinkStage: stage, eliminated: [...eliminated] });
+      }
+      const alive = active.participants.filter((entry) => !eliminated.has(String(entry.user_id)));
+      if (active.participants.length > 1 && alive.length === 1) {
+        try {
+          await finishCustomEvent({
+            guildId: row.guild_id,
+            winnerId: alive[0].user_id,
+            now,
+            client,
+            connection: conn,
+            type: 'shrinking_ring',
+          });
+          closed += 1;
+        } catch (error) {
+          log.warn(`Shrinking ring winner finish failed for ${row.id}: ${error.message}`);
+        }
+        continue;
+      }
+      const warnMinutes = Number(options.warningMinutes) || 0;
+      if (warnMinutes > 0 && !active.state?.ringWarningSent && remaining <= warnMinutes * 60_000) {
+        if (conn) {
+          sendGameSay(conn, `Radiation Ring: ${remainingMinutes} minute(s) left. Final radius ${minRadius} m.`);
+        }
+        saveEventState(active.id, { ringWarningSent: true });
+      }
+    }
+
+    if (active.event_type === 'hot_zone') {
+      const intervalMs = Math.max(1, Number(options.rotateMinutes) || 5) * 60_000;
+      const lastRotateAt = Number(active.state?.lastRotateAt) || Number(active.state?.startedAt) || Number(active.started_at) || now;
+      if (now - lastRotateAt >= intervalMs) {
+        const points = eventHotZonePoints(config);
+        if (points.length > 1) {
+          const nextIndex = (Math.max(0, Number(active.state?.hotZoneIndex) || 0) + 1) % points.length;
+          const point = points[nextIndex];
+          if (conn && active.state?.zoneName) {
+            await runCommands(conn, [
+              `zones.editcustomzone "${safeQuoted(active.state.zoneName)}" position (${round(point.x)},${round(point.y)},${round(point.z)})`,
+            ]);
+          }
+          if (conn) {
+            sendGameSay(
+              conn,
+              `Hot Zone moved to grid ${gridRef(point.x, point.z)}. Kill inside the zone for coins!`,
+            );
+          }
+          saveEventState(active.id, { hotZoneIndex: nextIndex, currentPoint: point, lastRotateAt: now });
+        } else {
+          saveEventState(active.id, { lastRotateAt: now });
+        }
+      }
+    }
+
+    if (active.event_type === 'treasure_hunt') {
+      const hintMs = Math.max(0, Number(options.hintMinutes) || 0) * 60_000;
+      const point = active.state?.treasurePoint;
+      if (hintMs > 0 && point && now - (Number(active.state?.lastHintAt) || 0) >= hintMs) {
+        if (conn) {
+          sendGameSay(
+            conn,
+            renderEventText(options.riddleMessage, {
+              riddle: options.riddle ?? EVENT_TYPE_DEFAULTS.treasure_hunt.riddle,
+              grid: gridRef(point.x, point.z),
+              radius: Math.round(Number(config.radius) || 10),
+              event: def?.label ?? 'Treasure Hunt',
+            }),
+          );
+        }
+        saveEventState(active.id, { lastHintAt: now });
+      }
+    }
+
+    if (active.event_type === 'vehicle_rally' && active.participants.length > 0) {
+      const allFinished = active.participants.every((entry) => Number(entry.state?.elapsedMs) > 0);
+      if (allFinished) {
+        try {
+          await finishVehicleRally({
+            guildId: row.guild_id,
+            active,
+            config,
+            connection: conn,
+            client,
+            now,
+          });
+          closed += 1;
+        } catch (error) {
+          log.warn(`Vehicle rally finish failed for ${row.id}: ${error.message}`);
+        }
+        continue;
+      }
+    }
+
+    if (active.event_type === 'timed_modifiers' || active.event_type === 'wipe_eve') {
+      const warnMinutes = Number(options.warningMinutes) || 0;
+      if (warnMinutes > 0 && !active.state?.effectWarningSent && remaining <= warnMinutes * 60_000) {
+        if (conn) {
+          sendGameSay(
+            conn,
+            active.event_type === 'wipe_eve'
+              ? `Wipe Eve: ${remainingMinutes} minute(s) until wipe.`
+              : `${def?.label ?? 'Timed Modifier Event'} ends in ${remainingMinutes} minute(s).`,
+          );
+        }
+        saveEventState(active.id, { effectWarningSent: true });
+      }
+    }
+
+    if (active.event_type === 'wipe_eve') {
+      const steps = parseWipeTimetable(options.timetable);
+      const triggered = new Set(active.state?.timetableTriggered ?? []);
+      let changed = false;
+      for (const step of steps) {
+        const key = `${step.minutes}:${step.event}`;
+        if (triggered.has(key)) continue;
+        if (remaining > step.minutes * 60_000) continue;
+        if (conn) {
+          await runCommands(conn, [`events.triggerevent "${step.event}"`]);
+          sendGameSay(
+            conn,
+            renderEventText(options.alertMessage ?? EVENT_TYPE_DEFAULTS.wipe_eve.alertMessage, {
+              event: step.event.replace(/^event_/, '').replace(/_/g, ' ').toUpperCase(),
+              minutes: remainingMinutes,
+            }),
+          );
+        }
+        triggered.add(key);
+        changed = true;
+      }
+      if (changed) saveEventState(active.id, { timetableTriggered: [...triggered] });
+    }
+
     if (active.event_type === 'node_houses') {
       const warnMinutes = Number(options.warningMinutes) || 0;
       if (warnMinutes > 0 && !active.state.nodeWarningSent && remaining <= warnMinutes * 60_000) {

@@ -388,6 +388,7 @@ import { getPref } from '../src/db/repositories/prefs.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../src/db/repositories/players.js';
 import { deliverPurchase } from '../src/services/purchase-delivery-service.js';
 import { testEventsTools } from './test-events-tools.js';
+import { testCommunityFeatures } from './test-community-features.js';
 import { testRaidAndNodes } from './test-raid-nodes.js';
 import { testZoneHud } from './test-zone-hud.js';
 import { testZoneHudApply } from './test-zone-hud-apply.js';
@@ -8331,6 +8332,7 @@ async function main() {
   await runAdminScopeSmoke({ ok, okAsync });
   await testUnifiedActions({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
   await testEventsTools({ ok, okAsync, makeCtx, payloadLimitIssues, registry });
+  await testCommunityFeatures({ ok, okAsync, payloadLimitIssues, registry });
   await testRaidAndNodes({ ok, okAsync, makeCtx, registry });
   await testZoneHud({ ok, okAsync, makeCtx, registry, GUILD, pngPixels });
   await testZoneHudApply({ okAsync, GUILD });

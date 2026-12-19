@@ -70,6 +70,8 @@ export async function resetWipeCoordinateData({ guildId } = {}) {
     const tables = [
       ['kill zones', 'DELETE FROM kill_zones WHERE guild_id = ?'],
       ['player homes', 'DELETE FROM player_homes WHERE guild_id = ?'],
+      ['war map zones', 'DELETE FROM war_map_zones WHERE guild_id = ?'],
+      ['danger points', 'DELETE FROM danger_points WHERE guild_id = ?'],
     ];
     for (const [label, sql] of tables) {
       try {
@@ -91,6 +93,14 @@ export async function resetWipeCoordinateData({ guildId } = {}) {
     }
   } catch (error) {
     errors.push(`database: ${error.message}`);
+  }
+
+  try {
+    const { refundVisitContractsOnWipe } = await import('./contract-service.js');
+    const closed = refundVisitContractsOnWipe({ guildId: scope });
+    if (closed > 0) cleared['visit contracts'] = closed;
+  } catch (error) {
+    errors.push(`visit contracts: ${error.message}`);
   }
 
   try {

@@ -6,6 +6,7 @@ import { getGuildSettings } from '../db/repositories/guilds.js';
 import { rebuildSavedSigns } from './entity-signs.js';
 import { listSigns, rebuildNeonSign } from './zones/neon-signs.js';
 import { resetWipeCoordinateData } from './wipe-reset.js';
+import { saveGuildMapInfo } from './map-info-service.js';
 
 /**
  * Watches the game-server uptime and puts saved signs back after a restart.
@@ -108,6 +109,13 @@ export async function writeUptimeState(guildId, uptime, now = Date.now(), map = 
     seenAt: now,
   });
   await uptimeStore.write({ ...state, servers });
+  if (map?.worldsize != null || map?.seed != null) {
+    try {
+      saveGuildMapInfo({ guildId, worldSize: map.worldsize, seed: map.seed, now });
+    } catch (error) {
+      log.warn(`Saved map info failed for ${guildId}: ${error.message}`);
+    }
+  }
 }
 
 /**

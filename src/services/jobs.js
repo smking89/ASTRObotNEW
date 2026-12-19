@@ -12,6 +12,8 @@ import { checkPreviewHealth } from './preview-health.js';
 import { startPositionTracker } from './position-tracker.js';
 import { startQueueWatchdog } from './queue-watchdog.js';
 import { startEventSchedulerLoop } from './event-scheduler.js';
+import { startCommunityLoop } from './community-maintenance.js';
+import { startLiveMapLoop } from './live-map-service.js';
 import { startNodeSpawnerLoop } from './node-spawner-service.js';
 import { startRaidAlertLoops } from './raid-alert-service.js';
 import { startMintedVoteLoop } from './minted-vote-service.js';
@@ -311,6 +313,8 @@ export function startJobs(client) {
   const stopPositions = startPositionTracker({ rconManager });
   const stopQueueWatchdog = startQueueWatchdog(client, { rconManager });
   const stopCustomEvents = startEventSchedulerLoop({ client, rconManager, intervalMs: 60_000 });
+  const stopCommunityFeatures = startCommunityLoop({ client, rconManager, intervalMs: 60_000 });
+  const stopLiveMaps = startLiveMapLoop({ client });
   const stopNodeSpawners = startNodeSpawnerLoop({ rconManager });
   const stopRaidAlerts = startRaidAlertLoops({ client, rconManager });
   const stopMintedVotes = startMintedVoteLoop({ client });
@@ -634,6 +638,8 @@ export function startJobs(client) {
       stopPositions();
       stopQueueWatchdog();
       stopCustomEvents();
+      stopCommunityFeatures();
+      stopLiveMaps();
       stopNodeSpawners();
       stopRaidAlerts();
       stopMintedVotes();

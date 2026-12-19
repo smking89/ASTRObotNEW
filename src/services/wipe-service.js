@@ -20,6 +20,8 @@ import { htmlToMarkdown, htmlToPlainText } from '../utils/html.js';
 import { topPlayers } from '../db/repositories/players.js';
 import { listTeams } from '../db/repositories/teams.js';
 import { recordWipeSnapshot } from './history-service.js';
+import { buildWipeRecapEmbed } from './wipe-recap-service.js';
+import { saveGuildMapInfo } from './map-info-service.js';
 
 const log = createLogger('wipe');
 
@@ -712,6 +714,14 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
       : {}),
   });
 
+  if (!test && !(commandFailed && !test) && plan.map && (plan.map.worldsize || plan.map.seed)) {
+    try {
+      saveGuildMapInfo({ guildId: profile.guild_id, worldSize: plan.map.worldsize, seed: plan.map.seed, now });
+    } catch (error) {
+      log.warn(`Saved rotated map info failed for ${profile.id}: ${error.message}`);
+    }
+  }
+
   const board = topPlayers(profile.guild_id, 'astro_score', 5);
   // A test run must not appear in the public wipe history.
   if (!test && !(commandFailed && !test)) recordWipeSnapshot({
@@ -764,6 +774,12 @@ export async function executeWipe(profile, { client, rconManager, now = Date.now
   });
 
   await sendPayload(client, wipeChannelId(profile), { embeds: [embed], allowedMentions: { parse: [] } });
+  if (wipeExecuted) {
+    await sendPayload(client, wipeChannelId(profile), {
+      embeds: [buildWipeRecapEmbed(profile.guild_id, { now })],
+      allowedMentions: { parse: [] },
+    });
+  }
   return { commands, errors, next, awaitingOnline, test, reset };
 }
 

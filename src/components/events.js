@@ -1,6 +1,8 @@
 import { ValidationError } from '../core/errors.js';
 import {
   activeCustomEvent,
+  advanceRallyCheckpoint,
+  claimTreasureEvent,
   eventDef,
   finishBridgeEvent,
   finishCustomEvent,
@@ -84,6 +86,36 @@ export default {
           result.paid > 0 ? `You won **${result.paid}** coins.` : 'You won the event.'
         }`,
       });
+    }
+
+    if (action === 'claim') {
+      await acknowledge(ctx);
+      const result = await claimTreasureEvent({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        client: ctx.client,
+      });
+      return ctx.panel('events', {
+        event: 'treasure_hunt',
+        notice: `🗺️ Treasure claimed (${Math.round(result.distance)} m away). ${
+          result.paid > 0 ? `You won **${result.paid}** coins.` : 'You won the Treasure Hunt.'
+        }`,
+      });
+    }
+
+    if (action === 'checkpoint') {
+      await acknowledge(ctx);
+      const result = await advanceRallyCheckpoint({
+        guildId: ctx.guildId,
+        userId: ctx.userId,
+        client: ctx.client,
+      });
+      const notice = result.eventEnded
+        ? `🏁 Rally finished! Winner: <@${result.winnerId}>${result.paid > 0 ? ` won **${result.paid}** coins.` : '.'}`
+        : result.finished
+          ? `🏁 You finished the rally in **${(Number(result.elapsedMs) / 1000).toFixed(1)}s**. Waiting for other players.`
+          : `📍 Checkpoint **${result.checkpoint}/${result.total}** reached (${Math.round(result.distance)} m away).`;
+      return ctx.panel('events', { event: 'vehicle_rally', notice });
     }
 
     if (action === 'config') {

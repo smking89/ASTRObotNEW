@@ -154,7 +154,7 @@ The scheduler writes `lastAutoRunAt` (last run timestamp) and `lastRunCooldownMi
 
 ### Allowed spawn shortnames
 
-`testridablehorse`, `bear`, `boar`, `chicken`, `simpleshark`, `stag`, `wolf`, `minicopter.entity`, `scraptransporthelicopter`, `rhib`, `rowboat`, `bradleyapc`, `patrolhelicopter`, `cargoshiptest` (and `cargoshipdynamic2` for the verified cargo ship), `codelockedhackablecrate`, `supply_drop`, `stone-ore`, `metal-ore`, `sulfur-ore`.
+`testridablehorse`, `bear`, `boar`, `chicken`, `simpleshark`, `stag`, `wolf`, `minicopter.entity`, `scraptransporthelicopter`, `rhib`, `rowboat`, `motorbike`, `motorbike_sidecar`, `pedalbike`, `pedaltrike`, `kayak`, `hotairballoon`, `bradleyapc`, `patrolhelicopter`, `cargoshiptest` (and `cargoshipdynamic2` for the verified cargo ship), `codelockedhackablecrate`, `supply_drop`, `stone-ore`, `metal-ore`, `sulfur-ore`.
 
 ## 8. Event types
 
@@ -170,8 +170,48 @@ The scheduler writes `lastAutoRunAt` (last run timestamp) and `lastRunCooldownMi
 | `boss_madness` | Spawns multiple Bradley APCs / Patrol Helicopters; killer gets a coin reward. |
 | `most_wanted` | Grants a kit to a random online player, broadcasts their grid, pays survivor or killer. |
 | `fallout_nuke` | Countdown alerts and crates/supply drops for a timed fallout event. |
+| `shrinking_ring` | Moves a native Rust custom zone with `zones.editcustomzone` and shrinks its radius on a timer. Warnings, radiation damage, position-based elimination and last-alive winner. |
+| `timed_modifiers` | Snapshots `modifiers.listallmodifiers`, applies a preset or custom `modifiers.setmodifier` list, and restores the exact previous modifiers on finish. |
+| `hot_zone` | Rotates a native Rust custom zone between saved points, pays and scores kills inside the zone, then pays the top scorer. |
+| `treasure_hunt` | Spawns a hidden crate, posts grid riddles, and pays the first participant inside the reach radius who presses **Claim Treasure** in `/events` or types `treasure claim` in chat. |
+| `vehicle_rally` | Spawns one allowed vehicle per player at Start and checks saved checkpoints plus Finish in order. Fastest recorded time wins. |
+| `wipe_eve` | Runs a wipe-eve timetable with `events.triggerevent` (`event_airdrop`, `event_cargoheli`, `event_cargoship`, `event_helicopter`), optional temporary modifiers and warnings. Optionally follows the next saved wipe time. |
 | `booth` | Existing colour booth game. |
+
+### Extra event settings
+
+- **Shrinking Radiation Ring**: `minRadius`, `shrinkStep`, `shrinkIntervalMinutes`, `radiationDamage`, `warningMinutes`.
+- **Timed Modifier Event** / **Wipe Eve Director**: `modifierPreset` (`scrap_rush`, `hqm_fever`, `furnace_frenzy`, `custom`, and `none` for Wipe Eve), `customModifiers` (`item:modifier:scale` list), `warningMinutes`. Wipe Eve also has `timetable` (`minutes:event,...`) and `followWipeSchedule`.
+- **Rotating Hot Zone**: `rotateMinutes`, `rewardPerKill`, `hotZones` saved points, `alertMessage`.
+- **Treasure Hunt**: `crateShortname`, `hintMinutes`, `riddle`, `riddleMessage`, `treasurePoints`.
+- **Vehicle Rally**: `vehicleShortname`, `checkpoints`, `winnerMessage`.
+
+### Restore safety
+
+Temporary modifiers and event zones are tracked in `custom_events.state_json`. Finish/stop deletes the event zone and restores modifiers with `modifiers.clearmodifiers` followed by the saved `modifiers.setmodifier` snapshot. If the bot restarts or crashes before cleanup, `tickCustomEvents()` runs `recoverEventEffects()` and restores any ended event's zone/modifiers when the server is connected. An unreadable modifier snapshot blocks the start so existing server modifiers are never overwritten blindly.
 
 ## 9. Zones
 
 `/events-config` → **Create Rust zone** saves the event area as a real `kill_zones` record (Sphere per Node House or event center) with mode `pvp`, so it appears in `/zone list`. It also sends native Rust `zones.createcustomzone` Sphere commands (gold color, area and chat message on) through the 200ms RCON queue when the server is connected. Failed in-game zone commands are counted in the panel notice.
+
+## 10. Live RCON notes and ring fallback
+
+- `parseModifierList()` reads the live grouped format from `modifiers.listallmodifiers` (for example `wood|gather = 3|collection = 3|`) and the older one-entry-per-line format. A snapshot that cannot be parsed blocks temporary modifier starts.
+- **Shrinking Radiation Ring** tracks ring kills with `handleEventKill()`. A kill inside the ring marks the victim eliminated. When live position checks cannot pick a survivor, the winner is the unique participant with the most ring kills. A tie with no live positions cancels without a payout.
+- Restore commands report failures. A zone delete, modifier clear or modifier restore that fails (or cannot reach RCON) keeps `zoneActive` / `modifierApplied` true so the recovery loop tries again on a later tick. `zones.deletecustomzone` that reports the zone is not found counts as a successful delete.
+
+## 11. Community features (`/community`)
+
+One `/community` command opens eight sections. Migration `103_community_features.sql` stores the state.
+
+- **Player Contract Board**: bounty and visit contracts with coin escrow. Completion and credit run in one transaction, and cancel, expire and wipe refunds do the same. Visit contracts check the distance in the service. Unlinked bounty targets match by gamertag from the kill log.
+- **Faction War Map**: teams create zones, capture them with a live position check, hold them for passive tax and tick control every minute.
+- **Event Passport / Season Journey**: monthly missions track event joins, wins, treasure claims, rally finishes, Hot Zone kills and boss kills. Claiming runs in one transaction with the coin credit.
+- **Player-Started Event Queue**: players pay an escrow to request an event; staff pick any pending request from a select menu, then approve or deny and refund. Expired requests refund automatically.
+- **Adaptive Event Director**: picks the next ready event type from population, recent kills and raids, and avoids repeating the last type. A forced guild tick only checks that guild.
+- **Wipe Story Recap**: after a successful wipe, posts a recap built from the previous wipe to the current wipe. Wipe reset clears war map zones and danger points, and cancels and refunds visit contracts.
+- **Danger Heatmap**: stores kill, raid and event points, including NPC kill coordinates from the killer's tracked position, and renders a summary and PNG. Retention prunes old danger points. The map draws a red overlay for the top PvP cells and a yellow overlay for lower active PvP cells. Claimed war zones are drawn in each clan's own colour with the clan tag in the centre. Migration `104_live_maps.sql` stores posted live map messages; `startLiveMapLoop()` edits each live map every 10 seconds with fresh heat and clan data. Each guild map is rendered once per refresh and reused for all of that guild's live maps. A guild can have at most 3 live maps and a channel at most 1. Staff press **Post Live Map** in the War Map or Heatmap section, and **Stop Live Map** on the posted message to stop it. Another **Post Live Map** press in the same channel edits the existing live map; if that edit fails, the bot deletes the old row and posts a replacement.
+- **Map Maker**: staff describe a map in words (biomes, terrain, rivers, lakes, roads, island shape and coast) and pick a world size, seed and monuments. `map-maker-service.js` parses the description into safe Rust Console world-generation boot commands (`--biome.percentage_*`, `--terrain.noise_*`, `--terrain.elevation_*`, `--river.enable_river`, `--road.enable_road`, `--decor.place_cliffs`), a setup text file and an approximate preview PNG with the real Rust grid. World size and seed are host map settings, not boot commands. Monuments are grouped as Major, Small, Caves, Lakes/wells/canyons/oases and Bunkers, and the list exports for G-Portal/Nitrado Land and Offshore Monuments; the bot cannot read monument lists from RCON. Use Server Map copies world size and seed from `map-info-service.js`. Migration `106_map_maker.sql` stores up to 10 plans per guild with their monument list. The preview terrain is schematic; the real map layout and monument positions come from Rust.
+- **Rust world size and grid**: migration `105_guild_map_info.sql` stores the server world size and seed. `map-info-service.js` reads it from saved map info, the wipe profile map rotation, or the saved `serverinfo` state. `sign-rebuild-watch.js` and `wipe-service.js` update it from live `server.worldsize` / `server.seed` data. The map uses Rust grid cells (150 m base, 3.5k -> `A0-W22`, 4k -> `A0-Z25`, 4.5k -> `A0-AD29`), labels every cell, and uses the real world size for all coordinates and hotspot grids. The island terrain is a schematic drawing; the grid and coordinates are real.
+
+Smoke coverage is in `scripts/test-community-features.js` (called by `scripts/smoke.js`).

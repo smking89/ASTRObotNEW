@@ -31,6 +31,8 @@ import { relayNoteToGameChat } from '../note-chat-service.js';
 import { flagCombatFromDamage, flagCombatFromKill } from '../combat-service.js';
 import { handleUnifiedChat } from '../action-engine.js';
 import { handleEventChat, handleEventKill } from '../custom-event-service.js';
+import { handleContractKill } from '../contract-service.js';
+import { recordDangerPoint } from '../danger-heatmap-service.js';
 import { handleRaidAlertChat } from '../raid-alert-service.js';
 import { ingestConsoleLine, ingestParsedEvent, resolveWeapon } from '../game-intelligence/index.js';
 import { extractRawWeapon } from '../game-intelligence/rce-weapons.js';
@@ -240,11 +242,57 @@ export class TelemetryRouter {
       }
     }
 
+    // NPC kills have no victim position, so use the killer's tracked spot for
+    // the danger heatmap when player tracking is on.
+    if (!event.coordinates && event.npc && settings.killfeed.playerTracking) {
+      const killerPos =
+        trackedPosition(event.guildId, event.killer?.name) ?? this.trackedCoords(event.guildId, event.killer?.name);
+      if (killerPos && Number.isFinite(Number(killerPos.x)) && Number.isFinite(Number(killerPos.z))) {
+        event.coordinates = {
+          x: Number(killerPos.x),
+          y: Number(killerPos.y ?? 0),
+          z: Number(killerPos.z),
+          grid: killerPos.grid ?? gridRef(Number(killerPos.x), Number(killerPos.z)),
+        };
+      }
+    }
+
     // Kill coordinates belong to the victim, so the killer's last known spot is
     // used for {Distance}. Without one the placeholder says "Mystery Box".
     const coords = event.coordinates ?? null;
     const killerCoords = this.trackedCoords(event.guildId, event.killer?.name);
     if (coords) this.rememberCoords(event.guildId, event.victim?.name, coords);
+    if (coords) {
+      try {
+        recordDangerPoint({
+          guildId: event.guildId,
+          kind: event.npc ? 'npc_kill' : 'pvp_kill',
+          x: coords.x,
+          y: coords.y,
+          z: coords.z,
+          now: Number(event.at) || Date.now(),
+        });
+      } catch (error) {
+        log.warn(`Danger heatmap hook failed for ${event.guildId}: ${error.message}`);
+      }
+    }
+    if (!event.npc && !event.suicide && killer?.userId) {
+      try {
+        const completed = handleContractKill({
+          guildId: event.guildId,
+          killerId: killer.userId,
+          killerGamertag: killer.gamertag ?? event.killer?.name ?? null,
+          victimId: victim?.userId ?? null,
+          victimGamertag: victim?.gamertag ?? event.victim?.name ?? null,
+          now: Number(event.at) || Date.now(),
+        });
+        if (completed.length > 0) {
+          log.info(`Paid ${completed.length} bounty contract(s) to ${killer.userId} in ${event.guildId}.`);
+        }
+      } catch (error) {
+        log.warn(`Contract kill hook failed for ${event.guildId}: ${error.message}`);
+      }
+    }
 
     // The feed renders before settlement, so snapshot the wallet amount this
     // kill is about to take and persist it for the delayed global feed.

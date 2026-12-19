@@ -20,6 +20,12 @@ const SETTINGS_TYPES = new Set([
   'most_wanted',
   'docked_cargo',
   'fallout_nuke',
+  'shrinking_ring',
+  'timed_modifiers',
+  'hot_zone',
+  'treasure_hunt',
+  'vehicle_rally',
+  'wipe_eve',
 ]);
 
 /** Admin configuration for one custom event type. */
@@ -183,6 +189,18 @@ export default {
         button({
           id: customId('events-config', 'housepos', type),
           label: 'Add Node House POS',
+          emoji: icon('templates'),
+          style: ButtonStyle.Success,
+        }),
+      );
+    }
+    if (type === 'hot_zone' || type === 'treasure_hunt' || type === 'vehicle_rally') {
+      const extraLabel =
+        type === 'hot_zone' ? 'Add Hot Zone POS' : type === 'treasure_hunt' ? 'Add Treasure POS' : 'Add Checkpoint POS';
+      pointRow.push(
+        button({
+          id: customId('events-config', 'zonepos', type),
+          label: extraLabel,
           emoji: icon('templates'),
           style: ButtonStyle.Success,
         }),

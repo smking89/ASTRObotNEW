@@ -26,6 +26,36 @@ function optionalInt(value, { min, max, label }) {
   return parseIntStrict(raw, { min, max, label });
 }
 
+function optionalNumber(value, { min, max, label }) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const number = Number(raw);
+  if (!Number.isFinite(number) || number < min || number > max) {
+    throw new ValidationError(`${label} must be a number from ${min} to ${max}.`);
+  }
+  return number;
+}
+
+function parseCustomModifiers(raw, current) {
+  const text = String(raw ?? '').trim();
+  if (!text) return current ?? [];
+  const allowed = ['collection', 'cookamount', 'cookspeed', 'craftspeed', 'crafttime', 'gather', 'loot', 'tool', 'workbenchlevel'];
+  const result = [];
+  for (const token of text.split(/[;\n,]+/).map((value) => value.trim()).filter(Boolean)) {
+    const [item, modifier, scale] = token.split(':').map((value) => value.trim());
+    if (!item || !allowed.includes(String(modifier ?? '').toLowerCase())) {
+      throw new ValidationError('Use modifiers like scrap:loot:2, metal.refined:gather:2.');
+    }
+    const value = Number(scale ?? 1);
+    if (!Number.isFinite(value) || value < 0.1 || value > 10) {
+      throw new ValidationError('Modifier scale must be from 0.1 to 10.');
+    }
+    result.push({ item: item.slice(0, 80), modifier: modifier.toLowerCase(), scale: value });
+  }
+  if (result.length === 0) throw new ValidationError('Add at least one modifier as item:type:scale.');
+  return result.slice(0, 30);
+}
+
 function parseRatio(raw, current) {
   const text = String(raw ?? '').trim();
   if (!text) return current;
@@ -232,6 +262,88 @@ function eventSettingsFields(def, config) {
       { id: 'warning', label: 'Countdown warnings minutes', value: String(options.warningMinutes ?? 2), maxLength: 3 },
     ];
   }
+  if (def.id === 'shrinking_ring') {
+    return [
+      { id: 'minradius', label: 'Final radius in metres (2-50)', value: String(options.minRadius ?? 5), maxLength: 4 },
+      { id: 'shrinkstep', label: 'Shrink step in metres per tick', value: String(options.shrinkStep ?? 1), maxLength: 4 },
+      { id: 'shrinkinterval', label: 'Shrink every X minutes', value: String(options.shrinkIntervalMinutes ?? 2), maxLength: 3 },
+      { id: 'radiation', label: 'Radiation damage (0-100)', value: String(options.radiationDamage ?? 10), maxLength: 3 },
+      { id: 'warning', label: 'Warning minutes before end', value: String(options.warningMinutes ?? 1), maxLength: 3 },
+    ];
+  }
+  if (def.id === 'timed_modifiers' || def.id === 'wipe_eve') {
+    const presets = def.id === 'timed_modifiers'
+      ? [
+          ['scrap_rush', 'Scrap Rush (scrap loot x2)'],
+          ['hqm_fever', 'HQM Fever (HQM gather x2)'],
+          ['furnace_frenzy', 'Furnace Frenzy (cook amount x2)'],
+          ['custom', 'Custom modifier list'],
+        ]
+      : [
+          ['none', 'No modifiers'],
+          ['scrap_rush', 'Scrap Rush (scrap loot x2)'],
+          ['hqm_fever', 'HQM Fever (HQM gather x2)'],
+          ['furnace_frenzy', 'Furnace Frenzy (cook amount x2)'],
+          ['custom', 'Custom modifier list'],
+        ];
+    const base = [
+      selectField('preset', 'Modifier preset', presets, options.modifierPreset ?? (def.id === 'timed_modifiers' ? 'scrap_rush' : 'none')),
+      {
+        id: 'custommods',
+        label: 'Custom modifiers item:type:scale, comma separated',
+        value: (options.customModifiers ?? []).map((entry) => `${entry.item}:${entry.modifier}:${entry.scale}`).join(', '),
+        maxLength: 300,
+      },
+    ];
+    if (def.id === 'timed_modifiers') {
+      return [
+        ...base,
+        { id: 'warning', label: 'Warning minutes before end', value: String(options.warningMinutes ?? 1), maxLength: 3 },
+      ];
+    }
+    return [
+      { id: 'timetable', label: 'Timetable minutes:event, comma separated', value: options.timetable ?? '', maxLength: 300 },
+      ...base,
+      { id: 'warning', label: 'Warning minutes before wipe', value: String(options.warningMinutes ?? 5), maxLength: 3 },
+      selectField('followwipe', 'Follow the next saved wipe schedule time?', [['no', 'No'], ['yes', 'Yes']], options.followWipeSchedule ? 'yes' : 'no'),
+    ];
+  }
+  if (def.id === 'hot_zone') {
+    return [
+      { id: 'rotate', label: 'Rotate zone every X minutes', value: String(options.rotateMinutes ?? 5), maxLength: 3 },
+      { id: 'reward', label: 'Coins per hot zone kill', value: String(options.rewardPerKill ?? 100), maxLength: 9 },
+      { id: 'alert', label: 'Kill message ({player} {prize} {score})', value: options.alertMessage ?? '{player} scored a Hot Zone kill for {prize}!', maxLength: 220 },
+    ];
+  }
+  if (def.id === 'treasure_hunt') {
+    return [
+      selectField('crate', 'Crate to spawn', [['codelockedhackablecrate', 'Code Locked Hackable Crate'], ['supply_drop', 'Supply Drop']], options.crateShortname ?? 'codelockedhackablecrate'),
+      { id: 'hint', label: 'Hint repeat every X minutes (0 = once)', value: String(options.hintMinutes ?? 1), maxLength: 3 },
+      { id: 'riddle', label: 'Riddle text', value: options.riddle ?? '', maxLength: 200 },
+      { id: 'riddlemessage', label: 'Hint message ({riddle} {grid} {radius})', value: options.riddleMessage ?? '', maxLength: 240 },
+    ];
+  }
+  if (def.id === 'vehicle_rally') {
+    return [
+      selectField(
+        'vehicle',
+        'Vehicle to spawn per player',
+        [
+          ['minicopter.entity', 'Minicopter'],
+          ['scraptransporthelicopter', 'Scrap Transport Helicopter'],
+          ['motorbike', 'Motorbike'],
+          ['motorbike_sidecar', 'Motorbike with Sidecar'],
+          ['pedalbike', 'Pedal Bike'],
+          ['rhib', 'RHIB'],
+          ['rowboat', 'Rowboat'],
+          ['kayak', 'Kayak'],
+          ['hotairballoon', 'Hot Air Balloon'],
+        ],
+        options.vehicleShortname ?? 'minicopter.entity',
+      ),
+      { id: 'winner', label: 'Win message ({player} {event} {time})', value: options.winnerMessage ?? '{player} won {event} in {time}!', maxLength: 220 },
+    ];
+  }
   return [];
 }
 
@@ -298,6 +410,33 @@ function saveEventSettings(ctx, def, config) {
     options.crateShortname = String(ctx.option('crate') ?? config.options.crateShortname);
     options.supplyDrops = optionalInt(ctx.option('drops'), { min: 0, max: 10, label: 'supply drops' }) ?? 0;
     options.warningMinutes = optionalInt(ctx.option('warning'), { min: 0, max: 120, label: 'warning minutes' }) ?? 2;
+  } else if (def.id === 'shrinking_ring') {
+    options.minRadius = optionalNumber(ctx.option('minradius'), { min: 2, max: 50, label: 'final radius' }) ?? config.options.minRadius ?? 5;
+    options.shrinkStep = optionalNumber(ctx.option('shrinkstep'), { min: 0.5, max: 20, label: 'shrink step' }) ?? config.options.shrinkStep ?? 1;
+    options.shrinkIntervalMinutes = optionalInt(ctx.option('shrinkinterval'), { min: 1, max: 60, label: 'shrink interval' }) ?? config.options.shrinkIntervalMinutes ?? 2;
+    options.radiationDamage = optionalNumber(ctx.option('radiation'), { min: 0, max: 100, label: 'radiation damage' }) ?? config.options.radiationDamage ?? 10;
+    options.warningMinutes = optionalInt(ctx.option('warning'), { min: 0, max: 120, label: 'warning minutes' }) ?? config.options.warningMinutes ?? 1;
+  } else if (def.id === 'timed_modifiers' || def.id === 'wipe_eve') {
+    options.modifierPreset = String(ctx.option('preset') ?? config.options.modifierPreset ?? 'none');
+    const customRaw = String(ctx.option('custommods') ?? '').trim();
+    if (customRaw) options.customModifiers = parseCustomModifiers(customRaw, config.options.customModifiers);
+    options.warningMinutes = optionalInt(ctx.option('warning'), { min: 0, max: 120, label: 'warning minutes' }) ?? config.options.warningMinutes ?? 0;
+    if (def.id === 'wipe_eve') {
+      options.timetable = String(ctx.option('timetable') ?? config.options.timetable ?? '').trim() || config.options.timetable;
+      options.followWipeSchedule = String(ctx.option('followwipe') ?? (config.options.followWipeSchedule ? 'yes' : 'no')) === 'yes';
+    }
+  } else if (def.id === 'hot_zone') {
+    options.rotateMinutes = optionalInt(ctx.option('rotate'), { min: 1, max: 60, label: 'rotate minutes' }) ?? config.options.rotateMinutes ?? 5;
+    options.rewardPerKill = optionalInt(ctx.option('reward'), { min: 0, max: 100_000_000, label: 'kill reward' }) ?? config.options.rewardPerKill ?? 100;
+    options.alertMessage = String(ctx.option('alert') ?? '').trim() || config.options.alertMessage || '{player} scored a Hot Zone kill for {prize}!';
+  } else if (def.id === 'treasure_hunt') {
+    options.crateShortname = String(ctx.option('crate') ?? config.options.crateShortname);
+    options.hintMinutes = optionalInt(ctx.option('hint'), { min: 0, max: 60, label: 'hint minutes' }) ?? config.options.hintMinutes ?? 1;
+    options.riddle = String(ctx.option('riddle') ?? '').trim() || config.options.riddle;
+    options.riddleMessage = String(ctx.option('riddlemessage') ?? '').trim() || config.options.riddleMessage;
+  } else if (def.id === 'vehicle_rally') {
+    options.vehicleShortname = String(ctx.option('vehicle') ?? config.options.vehicleShortname);
+    options.winnerMessage = String(ctx.option('winner') ?? '').trim() || config.options.winnerMessage || '{player} won {event} in {time}!';
   }
   return options;
 }
@@ -479,7 +618,7 @@ export default {
           modal({
             id: customId('events-config', 'settings', def.id),
             title: `${def.label} settings`,
-            fields: fields.map((field) => (field.type === 'select' ? field : { ...field, style: TextInputStyle.Short })),
+            fields: fields.map((field) => (field.type === 'select' ? field : { ...field, style: field.style ?? TextInputStyle.Short })),
           }),
         );
       }
@@ -566,8 +705,37 @@ export default {
       });
     }
 
+    if (action === 'zonepos') {
+      const optionKey = def.id === 'hot_zone' ? 'hotZones' : def.id === 'treasure_hunt' ? 'treasurePoints' : def.id === 'vehicle_rally' ? 'checkpoints' : null;
+      if (!optionKey) throw new ValidationError('That event has no extra points.');
+      const connection = runtime.rconManager?.connectionFor(ctx.guildId) ?? null;
+      if (!connection?.connected) throw new ValidationError('The Rust server is not connected right now.');
+      await acknowledge(ctx);
+      const pose = await positionForUser({ guildId: ctx.guildId, userId: ctx.userId, connection });
+      const config = getCustomEventConfig(ctx.guildId, def.id);
+      const points = [...(config.options?.[optionKey] ?? [])];
+      if (points.length >= 20) throw new ValidationError('This event can store up to 20 extra points.');
+      const { position } = pose;
+      const entry = {
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        label: `${optionKey === 'hotZones' ? 'Hot Zone' : optionKey === 'treasurePoints' ? 'Treasure' : 'Checkpoint'} ${points.length + 1}`,
+      };
+      points.push(entry);
+      saveCustomEventConfig(ctx.guildId, def.id, { options: { [optionKey]: points } });
+      const label = optionKey === 'hotZones' ? 'Hot Zone' : optionKey === 'treasurePoints' ? 'Treasure' : 'Checkpoint';
+      return ctx.panel('events-config', {
+        event: def.id,
+        notice: `📍 ${label} ${points.length} saved for **${pose.gamertag}** at (${Math.round(entry.x * 100) / 100}, ${Math.round(entry.y * 100) / 100}, ${Math.round(entry.z * 100) / 100}).`,
+      });
+    }
+
     if (action === 'clearpos') {
       for (const point of def.points) clearEventPoint({ guildId: ctx.guildId, type: def.id, point: point.key });
+      if (def.id === 'hot_zone') saveCustomEventConfig(ctx.guildId, def.id, { options: { hotZones: [] } });
+      if (def.id === 'treasure_hunt') saveCustomEventConfig(ctx.guildId, def.id, { options: { treasurePoints: [] } });
+      if (def.id === 'vehicle_rally') saveCustomEventConfig(ctx.guildId, def.id, { options: { checkpoints: [] } });
       return ctx.panel('events-config', { event: def.id, notice: 'Event points cleared.' });
     }
 

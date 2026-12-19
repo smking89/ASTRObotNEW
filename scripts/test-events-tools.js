@@ -9,9 +9,15 @@ import {
   activeCustomEvent,
   activeCustomEvents,
   addNodeHousePoint,
+  advanceRallyCheckpoint,
+  buildEventSpawnCommands,
+  buildEventZoneCommands,
   buildNodeHouseCommands,
   buildNodePyramidCommands,
+  claimTreasureEvent,
   createEventZone,
+  parseModifierList,
+  parseWipeTimetable,
   customEventProblems,
   eventDef,
   finishBridgeEvent,
@@ -1151,6 +1157,234 @@ export async function testEventsTools({ ok, okAsync, registry }) {
       member: { roles: { cache: new Map([[ROLE_ID, {}]]) } },
       grants: new Set(['player']),
     });
+  });
+
+  await okAsync('shrinking ring, modifiers, hot zone, treasure, rally and wipe eve events work and restore safely', async () => {
+    const NEW_GUILD = '920000000000000120';
+    ensureGuild({ id: NEW_GUILD, name: 'New Events Smoke' });
+    upsertLink({ guildId: NEW_GUILD, userId: ALICE, platform: 'xbox', gamertag: 'EventSmokePlayer' });
+    upsertLink({ guildId: NEW_GUILD, userId: BOB, platform: 'xbox', gamertag: 'EventSmokeBob' });
+    const required = ['shrinking_ring', 'timed_modifiers', 'hot_zone', 'treasure_hunt', 'vehicle_rally', 'wipe_eve'];
+    if (required.some((type) => !CUSTOM_EVENT_TYPES.includes(type) || !eventDef(type))) {
+      throw new Error('new event types are missing from the catalogue');
+    }
+    if (parseWipeTimetable('10:event_airdrop, 5:event_cargoheli, 1:event_cargoship, bad').length !== 3) {
+      throw new Error('wipe timetable parser is wrong');
+    }
+    if (!parseModifierList('rock collection 2').ok || parseModifierList('rock collection 2').modifiers[0].scale !== 2) {
+      throw new Error('modifier list parser did not read a valid modifier');
+    }
+    if (parseModifierList('unreadable console noise').ok) throw new Error('modifier parser accepted unreadable output');
+    const zoneCommands = buildEventZoneCommands({
+      type: 'shrinking_ring',
+      eventId: 'cevent_ring',
+      point: { x: 1, y: 2, z: 3 },
+      radius: 20,
+      radiationDamage: 10,
+    });
+    if (!zoneCommands.zoneName || !zoneCommands.commands[0].startsWith('zones.createcustomzone "Astro Ring')) {
+      throw new Error('event zone command builder is wrong');
+    }
+
+    const commands = [];
+    let printPos = '(100, 20, 100)';
+    let modifierList = 'rock collection 2';
+    const fake = {
+      connected: true,
+      request: async (command) => {
+        commands.push(command);
+        if (command === 'playerlist') return JSON.stringify([{ displayname: 'EventSmokePlayer' }, { displayname: 'EventSmokeBob' }]);
+        if (command.startsWith('server.printpos')) return printPos;
+        if (command.startsWith('entity.spawn ')) return 'server spawned minicopter.entity[9001] at (0, 0, 0)';
+        if (command === 'modifiers.listallmodifiers') return modifierList;
+        if (command.startsWith('say ') || command.startsWith('global.say ')) return '';
+        return 'Command executed';
+      },
+      send: async (command) => {
+        commands.push(command);
+      },
+    };
+
+    // Shrinking Radiation Ring: create zone, shrink on tick, delete on finish.
+    saveCustomEventConfig(NEW_GUILD, 'shrinking_ring', {
+      enabled: true,
+      prize: 200,
+      durationMinutes: 15,
+      radius: 30,
+      center: { x: 100, y: 20, z: 100 },
+      options: { minRadius: 5, shrinkStep: 5, shrinkIntervalMinutes: 2, radiationDamage: 15, quickChatJoin: 'Ring Join', quickChatLeave: 'Ring Leave' },
+    });
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'shrinking_ring', actorId: ALICE, connection: fake, now: 1000 });
+    if (!commands.some((c) => c.startsWith('zones.createcustomzone "Astro Ring'))) throw new Error('shrinking ring zone was not created');
+    await tickCustomEvents({ rconManager: { connectionFor: () => fake }, now: 1000 + 2 * 60_000 + 1000 });
+    if (!commands.some((c) => c.includes('size 25'))) throw new Error('shrinking ring did not shrink the zone');
+    const ringActive = activeCustomEvent(NEW_GUILD, 'shrinking_ring');
+    if (ringActive?.state?.radius !== 25) throw new Error(`shrinking ring radius is wrong: ${ringActive?.state?.radius}`);
+    await finishCustomEvent({ guildId: NEW_GUILD, type: 'shrinking_ring', actorId: ALICE, connection: fake, now: 2000 });
+    if (!commands.some((c) => c.startsWith('zones.deletecustomzone "Astro Ring'))) throw new Error('shrinking ring zone was not deleted');
+
+    // Timed modifiers: snapshot, apply, restore on finish; block unreadable snapshot.
+    saveCustomEventConfig(NEW_GUILD, 'timed_modifiers', {
+      enabled: true,
+      durationMinutes: 10,
+      options: { modifierPreset: 'custom', customModifiers: [{ item: 'scrap', modifier: 'loot', scale: 3 }], quickChatJoin: 'Mod Join', quickChatLeave: 'Mod Leave' },
+    });
+    modifierList = 'unreadable console noise';
+    let snapshotBlocked = '';
+    try {
+      await startCustomEvent({ guildId: NEW_GUILD, type: 'timed_modifiers', actorId: ALICE, connection: fake });
+    } catch (error) {
+      snapshotBlocked = error.message;
+    }
+    if (!/Could not read existing server modifiers/.test(snapshotBlocked) || activeCustomEvent(NEW_GUILD, 'timed_modifiers')) {
+      throw new Error(`unreadable modifier snapshot was not blocked: ${snapshotBlocked}`);
+    }
+    modifierList = 'rock collection 2';
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'timed_modifiers', actorId: ALICE, connection: fake, now: 3000 });
+    if (!commands.some((c) => c === 'modifiers.setmodifier "scrap" loot "3"')) throw new Error('timed modifier was not applied');
+    await finishCustomEvent({ guildId: NEW_GUILD, type: 'timed_modifiers', actorId: ALICE, connection: fake, now: 4000 });
+    if (
+      !commands.some((c) => c === 'modifiers.clearmodifiers') ||
+      !commands.some((c) => c === 'modifiers.setmodifier "rock" collection "2"')
+    ) {
+      throw new Error('existing modifiers were not restored on finish');
+    }
+
+    // Rotating Hot Zone: zone created, kill scores and pays, tick rotates, finish pays winner.
+    saveCustomEventConfig(NEW_GUILD, 'hot_zone', {
+      enabled: true,
+      prize: 500,
+      durationMinutes: 30,
+      radius: 20,
+      center: { x: 100, y: 20, z: 100 },
+      options: { rotateMinutes: 5, rewardPerKill: 75, hotZones: [{ x: 100, y: 20, z: 100 }, { x: 200, y: 20, z: 200 }], quickChatJoin: 'Hot Join', quickChatLeave: 'Hot Leave' },
+    });
+    joinCustomEvent({ guildId: NEW_GUILD, type: 'hot_zone', userId: ALICE });
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'hot_zone', actorId: ALICE, connection: fake, now: 10_000 });
+    const hotBefore = balances(NEW_GUILD, ALICE).wallet;
+    const hotKill = await handleEventKill({
+      guildId: NEW_GUILD,
+      event: { npc: false, weapon: 'AK-47', coordinates: { x: 100, y: 20, z: 100 }, killer: { name: 'EventSmokePlayer' }, victim: { name: 'EventSmokeBob' } },
+      killer: { userId: ALICE, gamertag: 'EventSmokePlayer' },
+      victim: { userId: BOB, gamertag: 'EventSmokeBob' },
+      connection: fake,
+      now: 11_000,
+    });
+    if (hotKill?.action !== 'hot_zone_kill' || hotKill.reward !== 75 || balances(NEW_GUILD, ALICE).wallet !== hotBefore + 75) {
+      throw new Error(`Hot Zone kill was not scored or paid: ${JSON.stringify(hotKill)}`);
+    }
+    const noCoordsBefore = balances(NEW_GUILD, ALICE).wallet;
+    const noCoordsKill = await handleEventKill({
+      guildId: NEW_GUILD,
+      event: { npc: false, weapon: 'AK-47', coordinates: null, killer: { name: 'EventSmokePlayer' }, victim: { name: 'EventSmokeBob' } },
+      killer: { userId: ALICE, gamertag: 'EventSmokePlayer' },
+      victim: { userId: BOB, gamertag: 'EventSmokeBob' },
+      connection: fake,
+      now: 11_500,
+    });
+    if (noCoordsKill?.action === 'hot_zone_kill' || balances(NEW_GUILD, ALICE).wallet !== noCoordsBefore) {
+      throw new Error(`Hot Zone paid a kill without coordinates: ${JSON.stringify(noCoordsKill)}`);
+    }
+    await tickCustomEvents({ rconManager: { connectionFor: () => fake }, now: 10_000 + 5 * 60_000 + 1000 });
+    if (!commands.some((c) => c.includes('position (200,20,200)'))) throw new Error('Hot Zone did not rotate');
+    const hotActive = activeCustomEvent(NEW_GUILD, 'hot_zone');
+    const hotPrizeBefore = balances(NEW_GUILD, ALICE).wallet;
+    await finishCustomEvent({ guildId: NEW_GUILD, type: 'hot_zone', actorId: ALICE, connection: fake, now: 20_000 });
+    if (hotActive?.participants?.length !== 1) throw new Error('Hot Zone participant missing');
+    if (balances(NEW_GUILD, ALICE).wallet !== hotPrizeBefore + 500) throw new Error('Hot Zone top scorer was not paid');
+
+    // Treasure Hunt: hidden crate spawn, claim checks position and pays.
+    saveCustomEventConfig(NEW_GUILD, 'treasure_hunt', {
+      enabled: true,
+      prize: 350,
+      durationMinutes: 20,
+      radius: 15,
+      center: { x: 300, y: 30, z: 300 },
+      options: { crateShortname: 'codelockedhackablecrate', hintMinutes: 1, treasurePoints: [{ x: 320, y: 30, z: 320 }], quickChatJoin: 'Tre Join', quickChatLeave: 'Tre Leave' },
+    });
+    joinCustomEvent({ guildId: NEW_GUILD, type: 'treasure_hunt', userId: ALICE });
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'treasure_hunt', actorId: ALICE, connection: fake, now: 30_000 });
+    const treasureActive = activeCustomEvent(NEW_GUILD, 'treasure_hunt');
+    if (!treasureActive?.state?.treasurePoint || treasureActive.state.treasurePoint.x !== 320) {
+      throw new Error(`treasure point was not selected: ${JSON.stringify(treasureActive?.state)}`);
+    }
+    if (!commands.some((c) => c.startsWith('entity.spawn codelockedhackablecrate 320,31,320'))) {
+      throw new Error('treasure crate was not spawned at the hidden point');
+    }
+    printPos = '(322, 30, 321)';
+    const treBefore = balances(NEW_GUILD, ALICE).wallet;
+    const claimed = await claimTreasureEvent({ guildId: NEW_GUILD, userId: ALICE, connection: fake, now: 31_000 });
+    if (!claimed.claimed || claimed.paid !== 350 || balances(NEW_GUILD, ALICE).wallet !== treBefore + 350) {
+      throw new Error(`treasure claim payout is wrong: ${JSON.stringify(claimed)}`);
+    }
+
+    // Vehicle Rally: spawns a vehicle per player and finishes with fastest time.
+    saveCustomEventConfig(NEW_GUILD, 'vehicle_rally', {
+      enabled: true,
+      prize: 450,
+      durationMinutes: 20,
+      radius: 12,
+      start: { x: 400, y: 20, z: 400 },
+      finish: { x: 500, y: 20, z: 500 },
+      options: { vehicleShortname: 'minicopter.entity', quickChatJoin: 'Rally Join', quickChatLeave: 'Rally Leave' },
+    });
+    joinCustomEvent({ guildId: NEW_GUILD, type: 'vehicle_rally', userId: ALICE });
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'vehicle_rally', actorId: ALICE, connection: fake, now: 40_000 });
+    if (!commands.some((c) => c.startsWith('entity.spawn minicopter.entity '))) throw new Error('rally vehicle was not spawned');
+    printPos = '(501, 20, 500)';
+    const rallyBefore = balances(NEW_GUILD, ALICE).wallet;
+    const rallyDone = await advanceRallyCheckpoint({ guildId: NEW_GUILD, userId: ALICE, connection: fake, now: 55_000 });
+    if (!rallyDone.finished || !rallyDone.eventEnded || rallyDone.paid !== 450 || balances(NEW_GUILD, ALICE).wallet !== rallyBefore + 450) {
+      throw new Error(`rally checkpoint finish is wrong: ${JSON.stringify(rallyDone)}`);
+    }
+    if (activeCustomEvent(NEW_GUILD, 'vehicle_rally')) throw new Error('rally did not end after the last player finished');
+
+    // Wipe Eve Director: timetable triggers events, modifier restore, countdown.
+    saveCustomEventConfig(NEW_GUILD, 'wipe_eve', {
+      enabled: true,
+      durationMinutes: 20,
+      options: { timetable: '10:event_airdrop,5:event_cargoheli,1:event_cargoship', warningMinutes: 5, modifierPreset: 'hqm_fever', quickChatJoin: 'Wipe Join', quickChatLeave: 'Wipe Leave' },
+    });
+    modifierList = 'rock collection 2';
+    joinCustomEvent({ guildId: NEW_GUILD, type: 'wipe_eve', userId: ALICE });
+    await startCustomEvent({ guildId: NEW_GUILD, type: 'wipe_eve', actorId: ALICE, connection: fake, now: 60_000 });
+    if (!commands.some((c) => c === 'modifiers.setmodifier "metal.refined" gather "2"')) {
+      throw new Error('wipe eve modifier was not applied');
+    }
+    await tickCustomEvents({ rconManager: { connectionFor: () => fake }, now: 60_000 + 11 * 60_000 });
+    if (!commands.some((c) => c === 'events.triggerevent "event_airdrop"')) throw new Error('wipe eve did not trigger the air drop');
+    await tickCustomEvents({ rconManager: { connectionFor: () => fake }, now: 60_000 + 16 * 60_000 });
+    if (!commands.some((c) => c === 'events.triggerevent "event_cargoheli"')) throw new Error('wipe eve did not trigger the cargo heli');
+    await finishCustomEvent({ guildId: NEW_GUILD, type: 'wipe_eve', actorId: ALICE, connection: fake, now: 200_000 });
+    if (!commands.some((c) => c === 'modifiers.clearmodifiers')) throw new Error('wipe eve did not restore modifiers');
+
+    // Panel buttons and settings fields for the new events.
+    const panelCtx = {
+      guildId: NEW_GUILD,
+      userId: ALICE,
+      guild: { name: 'New Events Smoke', ownerId: ALICE, channels: {} },
+      guildConfig: getGuildSettings(NEW_GUILD),
+      grants: new Set(['admin']),
+    };
+    for (const type of required) {
+      const view = await eventsConfigPanel.render({ ctx: panelCtx, params: { event: type } });
+      const labels = view.components.flatMap((r) => r.toJSON().components ?? []).map((part) => part.label ?? '');
+      if (!labels.includes('Game settings')) throw new Error(`${type} settings button is missing: ${labels.join(', ')}`);
+      const settingsCtx = {
+        ...panelCtx,
+        args: ['settings', type],
+        isModal: true,
+        option: () => '',
+        panel: () => null,
+      };
+      let opened = null;
+      const modalComp = eventsConfigComponent;
+      await modalComp.execute({ ...settingsCtx, isModal: false, modal: (m) => { opened = m; return m; } });
+      if (!opened) throw new Error(`${type} settings modal did not open`);
+    }
+    const hotPanel = await eventsConfigPanel.render({ ctx: panelCtx, params: { event: 'hot_zone' } });
+    const hotLabels = hotPanel.components.flatMap((r) => r.toJSON().components ?? []).map((part) => part.label ?? '');
+    if (!hotLabels.includes('Add Hot Zone POS')) throw new Error('Hot Zone extra point button is missing');
   });
 
   ok('custom event panel and commands are registered', Boolean(registry.commands.get('events')) && Boolean(registry.commands.get('event-config')) && Boolean(registry.panels.get('events')) && !registry.commands.get('the-booth'));

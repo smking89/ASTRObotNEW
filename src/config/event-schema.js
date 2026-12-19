@@ -24,6 +24,12 @@ export const ALLOWED_EVENT_ENTITIES = Object.freeze([
   'scraptransporthelicopter',
   'rhib',
   'rowboat',
+  'motorbike',
+  'motorbike_sidecar',
+  'pedalbike',
+  'pedaltrike',
+  'kayak',
+  'hotairballoon',
   'bradleyapc',
   'patrolhelicopter',
   'cargoshiptest',
@@ -43,6 +49,12 @@ export const EVENT_ENTITIES = Object.freeze({
     'scraptransporthelicopter',
     'rhib',
     'rowboat',
+    'motorbike',
+    'motorbike_sidecar',
+    'pedalbike',
+    'pedaltrike',
+    'kayak',
+    'hotairballoon',
     'bradleyapc',
     'patrolhelicopter',
     'cargoshiptest',
@@ -63,6 +75,33 @@ export const DEFAULT_GUN_LADDER = Object.freeze([
 ]);
 
 export const DEFAULT_ORE_RATIO = Object.freeze({ stone: 50, metal: 30, sulfur: 20 });
+
+export const DEFAULT_MODIFIER_PRESETS = Object.freeze({
+  scrap_rush: Object.freeze([
+    Object.freeze({ item: 'scrap', modifier: 'loot', scale: 2 }),
+  ]),
+  hqm_fever: Object.freeze([
+    Object.freeze({ item: 'metal.refined', modifier: 'gather', scale: 2 }),
+  ]),
+  furnace_frenzy: Object.freeze([
+    Object.freeze({ item: 'metal.refined', modifier: 'cookamount', scale: 2 }),
+    Object.freeze({ item: 'sulfur.ore', modifier: 'cookamount', scale: 2 }),
+  ]),
+  custom: Object.freeze([]),
+  none: Object.freeze([]),
+});
+
+export const ALLOWED_MODIFIER_TYPES = Object.freeze([
+  'collection',
+  'cookamount',
+  'cookspeed',
+  'craftspeed',
+  'crafttime',
+  'gather',
+  'loot',
+  'tool',
+  'workbenchlevel',
+]);
 
 export const DEFAULT_MOST_WANTED_ITEMS = Object.freeze([
   Object.freeze({ shortname: 'rifle.ak', quantity: 1 }),
@@ -171,6 +210,42 @@ export const EVENT_TYPE_DEFAULTS = Object.freeze({
     alertMessage: 'FALLOUT WARNING: radiation storm inbound in {minutes} minute(s).',
     impactMessage: 'FALLOUT: the nuke has landed. Loot the crates before the storm clears!',
   }),
+  shrinking_ring: Object.freeze({
+    minRadius: 5,
+    shrinkStep: 1,
+    shrinkIntervalMinutes: 2,
+    radiationDamage: 10,
+    warningMinutes: 1,
+  }),
+  timed_modifiers: Object.freeze({
+    modifierPreset: 'scrap_rush',
+    customModifiers: [],
+    warningMinutes: 1,
+  }),
+  hot_zone: Object.freeze({
+    rotateMinutes: 5,
+    rewardPerKill: 100,
+    hotZones: [],
+  }),
+  treasure_hunt: Object.freeze({
+    crateShortname: 'codelockedhackablecrate',
+    hintMinutes: 1,
+    riddle: 'Look where the old roads bend and the grid meets the sea.',
+    riddleMessage: 'Treasure Hunt: {riddle} Grid {grid}. Claim the treasure in /events within {radius} m!',
+    treasurePoints: [],
+  }),
+  vehicle_rally: Object.freeze({
+    vehicleShortname: 'minicopter.entity',
+    checkpoints: [],
+  }),
+  wipe_eve: Object.freeze({
+    timetable: '10:event_airdrop,5:event_cargoheli,1:event_cargoship',
+    warningMinutes: 5,
+    modifierPreset: 'none',
+    customModifiers: [],
+    followWipeSchedule: false,
+    alertMessage: 'WIPE EVE: {event} in {minutes} minute(s).',
+  }),
 });
 
 /** JSON-Schema-style description shown in docs and reusable for validation. */
@@ -264,6 +339,23 @@ export const EVENT_ENGINE_SCHEMA = Object.freeze({
         bossType: { enum: ['bradleyapc', 'patrolhelicopter', 'mixed'] },
         bossRewardPerKill: { type: 'integer', minimum: 0 },
         broadcastMinutes: { type: 'integer', minimum: 1, maximum: 60 },
+        minRadius: { type: 'number', minimum: 2, maximum: 50 },
+        shrinkStep: { type: 'number', minimum: 0.5, maximum: 20 },
+        shrinkIntervalMinutes: { type: 'integer', minimum: 1, maximum: 60 },
+        radiationDamage: { type: 'number', minimum: 0, maximum: 100 },
+        modifierPreset: { enum: ['scrap_rush', 'hqm_fever', 'furnace_frenzy', 'custom', 'none'] },
+        customModifiers: { type: 'array', items: { type: 'string' } },
+        rotateMinutes: { type: 'integer', minimum: 1, maximum: 60 },
+        rewardPerKill: { type: 'integer', minimum: 0 },
+        hotZones: { type: 'array', maxItems: 20, items: { $ref: '#/$defs/point' } },
+        hintMinutes: { type: 'integer', minimum: 0, maximum: 60 },
+        riddle: { type: 'string' },
+        riddleMessage: { type: 'string' },
+        treasurePoints: { type: 'array', maxItems: 20, items: { $ref: '#/$defs/point' } },
+        vehicleShortname: { type: 'string' },
+        checkpoints: { type: 'array', maxItems: 20, items: { $ref: '#/$defs/point' } },
+        timetable: { type: 'string' },
+        followWipeSchedule: { type: 'boolean' },
       },
     },
   },
@@ -329,6 +421,34 @@ export function normalizeOreRatio(raw) {
     metal: Math.max(0, Number(source.metal ?? source['metal-ore'] ?? DEFAULT_ORE_RATIO.metal) || 0),
     sulfur: Math.max(0, Number(source.sulfur ?? source['sulfur-ore'] ?? DEFAULT_ORE_RATIO.sulfur) || 0),
   };
+}
+
+export function normalizeModifierList(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[;\n]+/) : [];
+  const result = [];
+  for (const entry of list.slice(0, 30)) {
+    if (typeof entry === 'string') {
+      const [item, modifier, scale] = entry.split(/[:|]/).map((part) => part.trim());
+      const type = String(modifier ?? '').toLowerCase();
+      if (!item || !ALLOWED_MODIFIER_TYPES.includes(type)) continue;
+      result.push({
+        item: item.slice(0, 80),
+        modifier: type,
+        scale: Math.max(0.1, Math.min(10, Number(scale) || 1)),
+      });
+      continue;
+    }
+    if (!entry || typeof entry !== 'object') continue;
+    const item = String(entry.item ?? entry.shortname ?? '').trim();
+    const type = String(entry.modifier ?? entry.type ?? '').toLowerCase();
+    if (!item || !ALLOWED_MODIFIER_TYPES.includes(type)) continue;
+    result.push({
+      item: item.slice(0, 80),
+      modifier: type,
+      scale: Math.max(0.1, Math.min(10, Number(entry.scale ?? entry.value) || 1)),
+    });
+  }
+  return result;
 }
 
 export function normalizeMostWantedItems(raw) {
@@ -413,6 +533,24 @@ const CANONICAL_OPTION_KEYS = new Set([
   'supplyDrops',
   'alertMessage',
   'impactMessage',
+  'minRadius',
+  'shrinkStep',
+  'shrinkIntervalMinutes',
+  'radiationDamage',
+  'modifierPreset',
+  'customModifiers',
+  'modifiers',
+  'rotateMinutes',
+  'rewardPerKill',
+  'hotZones',
+  'hintMinutes',
+  'riddle',
+  'riddleMessage',
+  'treasurePoints',
+  'vehicleShortname',
+  'checkpoints',
+  'timetable',
+  'followWipeSchedule',
 ]);
 
 const OPTION_ALIASES = Object.freeze({
@@ -482,6 +620,20 @@ const OPTION_ALIASES = Object.freeze({
   supply_drops: 'supplyDrops',
   alert_message: 'alertMessage',
   impact_message: 'impactMessage',
+  min_radius: 'minRadius',
+  shrink_step: 'shrinkStep',
+  shrink_interval_minutes: 'shrinkIntervalMinutes',
+  radiation_damage: 'radiationDamage',
+  modifier_preset: 'modifierPreset',
+  custom_modifiers: 'customModifiers',
+  rotate_minutes: 'rotateMinutes',
+  reward_per_kill: 'rewardPerKill',
+  hot_zones: 'hotZones',
+  hint_minutes: 'hintMinutes',
+  riddle_message: 'riddleMessage',
+  treasure_points: 'treasurePoints',
+  vehicle_shortname: 'vehicleShortname',
+  follow_wipe_schedule: 'followWipeSchedule',
 });
 
 const NESTED_GROUP_ALIASES = Object.freeze({
@@ -876,6 +1028,71 @@ export function normalizeEventOptions(type, raw, previous = {}) {
       : 'codelockedhackablecrate';
     result.alertMessage = String(source.alertMessage || EVENT_TYPE_DEFAULTS.fallout_nuke.alertMessage).slice(0, 220);
     result.impactMessage = String(source.impactMessage || EVENT_TYPE_DEFAULTS.fallout_nuke.impactMessage).slice(0, 220);
+  }
+
+  if (type === 'shrinking_ring') {
+    result.minRadius = clamp(source.minRadius, 2, 50, 5);
+    result.shrinkStep = clamp(source.shrinkStep, 0.5, 20, 1);
+    result.shrinkIntervalMinutes = Math.trunc(clamp(source.shrinkIntervalMinutes, 1, 60, 2));
+    result.radiationDamage = clamp(source.radiationDamage, 0, 100, 10);
+    result.warningMinutes = Math.trunc(clamp(source.warningMinutes, 0, 120, 1));
+  }
+
+  if (type === 'timed_modifiers') {
+    const preset = Object.prototype.hasOwnProperty.call(DEFAULT_MODIFIER_PRESETS, String(source.modifierPreset))
+      ? String(source.modifierPreset)
+      : 'scrap_rush';
+    result.modifierPreset = preset;
+    result.customModifiers = normalizeModifierList(source.customModifiers ?? source.modifiers);
+    result.modifiers = preset === 'custom'
+      ? result.customModifiers.map((entry) => ({ ...entry }))
+      : (DEFAULT_MODIFIER_PRESETS[preset] ?? []).map((entry) => ({ ...entry }));
+    result.warningMinutes = Math.trunc(clamp(source.warningMinutes, 0, 120, 1));
+  }
+
+  if (type === 'hot_zone') {
+    result.rotateMinutes = Math.trunc(clamp(source.rotateMinutes, 1, 60, 5));
+    result.rewardPerKill = Math.trunc(clamp(source.rewardPerKill, 0, 100_000_000, 100));
+    result.hotZones = (Array.isArray(source.hotZones) ? source.hotZones : []).map(normalizePoint).filter(Boolean).slice(0, 20);
+  }
+
+  if (type === 'treasure_hunt') {
+    result.crateShortname = ['codelockedhackablecrate', 'supply_drop'].includes(source.crateShortname)
+      ? source.crateShortname
+      : 'codelockedhackablecrate';
+    result.hintMinutes = Math.trunc(clamp(source.hintMinutes, 0, 60, 1));
+    result.riddle = String(source.riddle || EVENT_TYPE_DEFAULTS.treasure_hunt.riddle).slice(0, 200);
+    result.riddleMessage = String(source.riddleMessage || EVENT_TYPE_DEFAULTS.treasure_hunt.riddleMessage).slice(0, 240);
+    result.treasurePoints = (Array.isArray(source.treasurePoints) ? source.treasurePoints : [])
+      .map(normalizePoint)
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+
+  if (type === 'vehicle_rally') {
+    const vehicles = ['minicopter.entity', 'scraptransporthelicopter', 'rhib', 'rowboat', 'motorbike', 'motorbike_sidecar', 'pedalbike', 'pedaltrike', 'kayak', 'hotairballoon'];
+    result.vehicleShortname = vehicles.includes(source.vehicleShortname) ? source.vehicleShortname : 'minicopter.entity';
+    result.checkpoints = (Array.isArray(source.checkpoints) ? source.checkpoints : [])
+      .map(normalizePoint)
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+
+  if (type === 'wipe_eve') {
+    result.timetable = String(source.timetable || EVENT_TYPE_DEFAULTS.wipe_eve.timetable).slice(0, 300);
+    result.warningMinutes = Math.trunc(clamp(source.warningMinutes, 0, 120, 5));
+    result.followWipeSchedule = Boolean(source.followWipeSchedule);
+    const preset = Object.prototype.hasOwnProperty.call(DEFAULT_MODIFIER_PRESETS, String(source.modifierPreset))
+      ? String(source.modifierPreset)
+      : 'none';
+    result.modifierPreset = preset;
+    result.customModifiers = normalizeModifierList(source.customModifiers ?? source.modifiers);
+    result.modifiers = preset === 'none'
+      ? []
+      : preset === 'custom'
+        ? result.customModifiers.map((entry) => ({ ...entry }))
+        : (DEFAULT_MODIFIER_PRESETS[preset] ?? []).map((entry) => ({ ...entry }));
+    result.alertMessage = String(source.alertMessage || EVENT_TYPE_DEFAULTS.wipe_eve.alertMessage).slice(0, 220);
   }
 
   // Store one canonical flat shape so nested aliases cannot override later edits.

@@ -203,6 +203,26 @@ export default {
         }),
       );
     }
+    if (selectedActiveEvent?.event_type === 'treasure_hunt' && participant) {
+      playerButtons.push(
+        button({
+          id: customId('events', 'claim', 'treasure_hunt'),
+          label: 'Claim Treasure',
+          emoji: icon('trophy'),
+          style: ButtonStyle.Primary,
+        }),
+      );
+    }
+    if (selectedActiveEvent?.event_type === 'vehicle_rally' && participant) {
+      playerButtons.push(
+        button({
+          id: customId('events', 'checkpoint', 'vehicle_rally'),
+          label: 'Rally Checkpoint',
+          emoji: icon('map'),
+          style: ButtonStyle.Primary,
+        }),
+      );
+    }
 
     playerButtons.push(
       button({ id: customId('events', 'refresh', selected), label: 'Refresh', emoji: icon('refresh') }),
