@@ -462,9 +462,9 @@ async function handleChallenge(ctx, gameId, config, serverId = '') {
   });
 }
 
-/** Modal submits cannot call update(); edit the panel message instead. */
+/** Modal submits must reply directly; component clicks edit the panel message. */
 function respond(ctx, payload) {
-  return ctx.isModal ? ctx.edit(payload) : ctx.update(payload);
+  return ctx.isModal ? ctx.reply(payload, { ephemeral: true }) : ctx.update(payload);
 }
 
 export { buildEmbed, MessageFlags, TextInputStyle, COLORS };

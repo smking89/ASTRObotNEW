@@ -146,7 +146,7 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('shopadm', 'quick'), label: 'Quick setup', emoji: icon('config'), style: ButtonStyle.Primary }),
+        button({ id: customId('shopadm', 'quick'), label: 'Quick', emoji: icon('config'), style: ButtonStyle.Primary }),
         button({ id: customId('shopadm', 'add'), label: 'Add item', emoji: icon('plus'), style: ButtonStyle.Success }),
         button({
           id: customId('shopadm', 'remove'),
@@ -155,15 +155,15 @@ export default {
           style: ButtonStyle.Danger,
           disabled: products.length === 0,
         }),
+      ),
+      row(
         button({
           id: customId('shopadm', 'roleall'),
-          label: 'Role for all',
+          label: 'Role all',
           emoji: icon('lock'),
           disabled: products.length === 0,
         }),
         button({ id: customId('shopadm', 'advanced'), label: 'Advanced', emoji: icon('config') }),
-      ),
-      row(
         button({ id: customId('nav', 'back', 'auction-admin'), label: 'Auctions', emoji: icon('mod') }),
       ),
       row(

@@ -106,16 +106,24 @@ export default {
         row(
           button({ id: customId('play', 'mode', 'multiplayer'), label: '1v1', emoji: icon('battle') }),
           jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('vip') }) : null,
-          isAdmin ? button({ id: customId('setup', 'open'), label: 'Configure', emoji: icon('config') }) : null,
-          isAdmin
-            ? button({ id: customId('setup', 'quick'), label: 'Quick Setup', emoji: icon('config'), style: ButtonStyle.Primary })
-            : null,
-          isAdmin
-            ? button({ id: customId('setup', 'reset'), label: 'Reset', emoji: icon('refresh'), style: ButtonStyle.Danger })
-            : null,
         ),
       );
-      controls.push(navRow({ refreshArgs: ['play'] }));
+      if (isAdmin) {
+        controls.push(
+          row(
+            button({ id: customId('setup', 'open'), label: 'Setup', emoji: icon('config') }),
+            button({ id: customId('setup', 'quick'), label: 'Quick', emoji: icon('config'), style: ButtonStyle.Primary }),
+          ),
+        );
+      }
+      controls.push(
+        navRow({
+          refreshArgs: ['play'],
+          extra: isAdmin
+            ? [button({ id: customId('setup', 'reset'), label: 'Reset', emoji: icon('refresh'), style: ButtonStyle.Danger })]
+            : [],
+        }),
+      );
 
       return {
         embeds: [
@@ -123,7 +131,7 @@ export default {
             title: `${icon('games')} Games & Casino`,
             color: config.enabled ? COLORS.brand : COLORS.warning,
             description:
-              'Choose a game from the menu to open its wager prompt. Solo games settle instantly or keep their controls in the game message. Staff can use **Configure** for game and prize-pool settings, or **Quick Setup** to enable every game with the default wager range.',
+              'Choose a game from the menu to open its wager prompt. Solo games settle instantly or keep their controls in the game message. Staff can use **Game Setup** for limits and prize pools, or **Quick Setup** to set up the shop, every game, coins, bets and kits in one place.',
             fields: [
               {
                 name: 'Game access',
@@ -181,10 +189,12 @@ export default {
             }),
           ),
           row(
-            button({ id: customId('play', 'reset'), label: 'Change mode', emoji: icon('back') }),
+            button({ id: customId('play', 'reset'), label: 'Mode', emoji: icon('back') }),
             jackpotEnabled ? button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot') }) : null,
-            isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: icon('game_setup') }) : null,
           ),
+          ...(isAdmin
+            ? [row(button({ id: customId('setup', 'open'), label: 'Setup', emoji: icon('game_setup') }))]
+            : []),
           navRow({ refreshArgs: ['play'] }),
         ].filter((entry) => entry.components.length > 0),
       };
@@ -236,10 +246,12 @@ export default {
 
     controls.push(
       row(
-        button({ id: customId('play', 'change-server', mode), label: 'Change server', emoji: icon('server') }),
+        button({ id: customId('play', 'change-server', mode), label: 'Server', emoji: icon('server') }),
+        button({ id: customId('play', 'reset'), label: 'Mode', emoji: icon('back') }),
+      ),
+      row(
         button({ id: customId('play', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot') }),
-        button({ id: customId('play', 'reset'), label: 'Change mode', emoji: icon('back') }),
-        isAdmin ? button({ id: customId('setup', 'open'), label: 'Game Setup', emoji: icon('game_setup') }) : null,
+        isAdmin ? button({ id: customId('setup', 'open'), label: 'Setup', emoji: icon('game_setup') }) : null,
       ),
       navRow({ refreshArgs: ['play'] }),
     );

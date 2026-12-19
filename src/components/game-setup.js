@@ -16,12 +16,10 @@ export default {
 
     if (action === 'open') return ctx.panel('game-setup');
 
-    if (action === 'quick' || action === 'reset') {
+    if (action === 'quick') return ctx.panel('quick-config');
+
+    if (action === 'reset') {
       const games = structuredClone(DEFAULT_GUILD_SETTINGS.games);
-      if (action === 'quick') {
-        const current = rawGames(ctx);
-        games.jackpot = current.jackpot ?? games.jackpot;
-      }
       await save(ctx, games);
       return ctx.panel('play');
     }

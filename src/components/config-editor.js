@@ -30,13 +30,16 @@ export default {
     const [action, panelId = 'config', sectionId, pathArg] = ctx.args;
 
     if (action === 'section') {
-      return ctx.panel(panelId === 'set' ? 'set' : 'config', { section: sectionId });
+      const chosen = String(ctx.values?.[0] ?? sectionId ?? '').trim();
+      return ctx.panel(panelId === 'set' ? 'set' : 'config', { section: chosen || undefined });
     }
 
     if (action === 'page') {
       const page = parseIntStrict(sectionId ?? 1, { min: 1, max: 999, label: 'page' });
       return ctx.panel(panelId === 'set' ? 'set' : 'config', { page });
     }
+
+    if (action === 'quick-config') return ctx.panel('quick-config');
 
     if (action === 'vehicles') return ctx.panel('vehicle-settings', { vehicleId: pathArg ?? null });
 

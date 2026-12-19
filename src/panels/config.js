@@ -1,5 +1,7 @@
+import { ButtonStyle } from 'discord.js';
 import { CONFIG_SECTIONS, sectionById } from '../config/settings-schema.js';
 import { settingsPanelPayload, sectionListPayload } from '../ui/settings-view.js';
+import { button, customId, row } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import nodeSpawnersPanel from './node-spawners.js';
 import featureSwitchesPanel from './feature-switches.js';
@@ -21,7 +23,7 @@ export default {
     }
     if (params.section) {
       const section = sectionById(params.section);
-      if (!section) return sectionListPayload(rootPayload(ctx, params.page));
+      if (!section) return rootList(ctx, params.page);
       return settingsPanelPayload({
         ctx,
         panelId: 'config',
@@ -31,9 +33,25 @@ export default {
         roleField: params.roleField ?? null,
       });
     }
-    return sectionListPayload(rootPayload(ctx, params.page));
+    return rootList(ctx, params.page);
   },
 };
+
+function rootList(ctx, page) {
+  return sectionListPayload({
+    ...rootPayload(ctx, page),
+    extraRows: [
+      row(
+        button({
+          id: customId('cfg', 'quick-config'),
+          label: 'Quick Setup',
+          emoji: icon('config'),
+          style: ButtonStyle.Primary,
+        }),
+      ),
+    ],
+  });
+}
 
 function rootPayload(ctx, rawPage = 1) {
   const all = Object.entries(CONFIG_SECTIONS).map(([id, section]) => ({ id, ...section }));

@@ -2,7 +2,7 @@ import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS, EMOJI } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { button, customId, navRow, roleSelect, row, stringSelect } from '../ui/components.js';
+import { button, customId, roleSelect, row, stringSelect } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 import { defaultStockValue } from '../services/shop-stock.js';
 import {
@@ -106,18 +106,29 @@ export default {
       row(
         button({
           id: customId('shopqs', 'tier3'),
-          label: state.tier3 ? 'Hide Tier 3' : 'Include Tier 3',
+          label: 'Tier 3',
           emoji: icon('check'),
+          style: state.tier3 ? ButtonStyle.Success : ButtonStyle.Secondary,
         }),
         button({
           id: customId('shopqs', 'explosives'),
-          label: state.explosives ? 'Hide explosives' : 'Include explosives',
+          label: 'Explosives',
           emoji: icon('fire'),
+          style: state.explosives ? ButtonStyle.Success : ButtonStyle.Secondary,
         }),
         button({
           id: customId('shopqs', 'mode'),
-          label: state.mode === 'auction' ? 'Use buy now' : 'Use auctions',
+          label: state.mode === 'auction' ? 'Buy now' : 'Auctions',
           emoji: icon('gavel'),
+        }),
+      ),
+      row(
+        button({
+          id: customId('shopqs', 'create'),
+          label: 'Create',
+          emoji: icon('config'),
+          style: ButtonStyle.Success,
+          disabled: itemCount === 0,
         }),
         button({
           id: customId('shopqs', 'clearrole'),
@@ -125,15 +136,8 @@ export default {
           emoji: icon('ban'),
           disabled: !state.roleId,
         }),
-        button({
-          id: customId('shopqs', 'create'),
-          label: 'Create shop',
-          emoji: icon('config'),
-          style: ButtonStyle.Success,
-          disabled: itemCount === 0,
-        }),
+        button({ id: customId('nav', 'back', 'shop-admin'), label: 'Back', emoji: icon('back') }),
       ),
-      navRow({ backPanel: 'shop-admin' }),
     ];
 
     return { embeds: [embed], components: controls };

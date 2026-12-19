@@ -1,8 +1,11 @@
 import { MessageFlags } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
+import { getLink } from '../db/repositories/links.js';
+import { runtime } from '../core/runtime.js';
 import { balances, credit, debit } from '../services/economy-service.js';
 import { addItem } from '../db/repositories/inventory.js';
 import { deliverItemProduct, itemProductTarget } from '../services/shop-delivery.js';
+import { provideKit } from '../services/kit-service.js';
 import { combatLockFor } from '../services/combat-service.js';
 import { adjustStock, applyRestock, isSoldOut } from '../services/shop-stock.js';
 import { countPurchasesSince, recordPurchase } from '../db/repositories/shop.js';
@@ -223,8 +226,45 @@ export default {
       }
 
       if (product.kit) {
-        addItem({ guildId: ctx.guildId, userId: ctx.userId, itemKey: `kit:${product.kit}`, quantity: 1, metadata: { productId: product.id } });
-        delivered.push(`kit \`${product.kit}\``);
+        const kit = (settings.misc.kits ?? []).find(
+          (entry) => String(entry.name).toLowerCase() === String(product.kit).toLowerCase(),
+        );
+        if (kit) {
+          let result;
+          try {
+            result = await provideKit({
+              guildId: ctx.guildId,
+              userId: ctx.userId,
+              kit: { ...kit, price: 0 },
+              gamertag: getLink(ctx.guildId, ctx.userId)?.gamertag ?? null,
+              connection: runtime.rconManager?.connectionFor?.(ctx.guildId) ?? null,
+              actorId: ctx.userId,
+              actorMember: ctx.member ?? null,
+              actorGrants: ctx.grants ?? null,
+              guild: ctx.guild ?? null,
+              client: ctx.client ?? null,
+              source: 'Shop purchase',
+            });
+          } catch (error) {
+            purchasesInFlight.delete(purchaseKey);
+            if (price > 0) {
+              credit({ guildId: ctx.guildId, userId: ctx.userId, amount: price, kind: 'shop_refund', respectCap: false });
+            }
+            log.warn(`Kit delivery failed for ${ctx.userId}; refunded ${price}`, error);
+            throw new ValidationError('The kit could not be delivered, so your purchase was refunded.');
+          }
+          if (result.refused) {
+            purchasesInFlight.delete(purchaseKey);
+            if (price > 0) {
+              credit({ guildId: ctx.guildId, userId: ctx.userId, amount: price, kind: 'shop_refund', respectCap: false });
+            }
+            throw new ValidationError('The server refused the kit delivery, so your purchase was refunded.');
+          }
+          delivered.push(result.delivered ? `kit \`${kit.name}\` in game` : `kit \`${kit.name}\` queued`);
+        } else {
+          addItem({ guildId: ctx.guildId, userId: ctx.userId, itemKey: `kit:${product.kit}`, quantity: 1, metadata: { productId: product.id } });
+          delivered.push(`kit \`${product.kit}\``);
+        }
       }
 
       if (product.roleId) {

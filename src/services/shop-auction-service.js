@@ -3,7 +3,10 @@ import { uniqueId } from '../utils/random.js';
 import { credit, debit } from './economy-service.js';
 import { addItem } from '../db/repositories/inventory.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
+import { getLink } from '../db/repositories/links.js';
+import { runtime } from '../core/runtime.js';
 import { deliverItemProduct } from './shop-delivery.js';
+import { provideKit } from './kit-service.js';
 import { adjustStock, isSoldOut } from './shop-stock.js';
 import { recordPurchase } from '../db/repositories/shop.js';
 import { createLogger } from '../core/logger.js';
@@ -187,15 +190,24 @@ export async function recoverStaleSettlingAuctions({ client = null, now = Date.n
     const settings = getGuildSettings(auction.guild_id);
     const product = (settings.shop.products ?? []).find((entry) => String(entry.id) === String(auction.product_id));
 
-    const delivered = product?.shortname
-      ? getDb()
-          .prepare(
-            `SELECT id FROM delivery_log
-              WHERE guild_id = ? AND user_id = ? AND created_at >= ? AND command LIKE ?
-              LIMIT 1`,
-          )
-          .get(auction.guild_id, auction.high_bidder, auction.settling_at ?? auction.created_at, `%${product.shortname}%`)
-      : null;
+    // Item gives log the shortname; kit gives log the kit name. Check both so
+    // a kit auction that was cut off is not refunded after the kit was sent.
+    const deliveryPatterns = [product?.shortname, product?.kit].filter(Boolean).map((value) => `%${value}%`);
+    const delivered =
+      deliveryPatterns.length > 0
+        ? getDb()
+            .prepare(
+              `SELECT id FROM delivery_log
+                WHERE guild_id = ? AND user_id = ? AND created_at >= ? AND (${deliveryPatterns.map(() => 'command LIKE ?').join(' OR ')})
+                LIMIT 1`,
+            )
+            .get(
+              auction.guild_id,
+              auction.high_bidder,
+              auction.settling_at ?? auction.created_at,
+              ...deliveryPatterns,
+            ) ?? null
+        : null;
 
     if (delivered) {
       closeAuction(auction.id, 'won');
@@ -305,6 +317,66 @@ export async function settleShopAuctions({ client = null, now = Date.now() } = {
       continue;
     }
 
+    // A registered kit goes out through the kit service, like a buy-now kit
+    // purchase. A refusal means nothing reached the game, so the bid goes back.
+    let auctionKit = null;
+    let kitNote = null;
+    if (product.kit) {
+      const kit = (settings.misc.kits ?? []).find(
+        (entry) => String(entry.name).toLowerCase() === String(product.kit).toLowerCase(),
+      );
+      if (kit) {
+        try {
+          const kitResult = await provideKit({
+            guildId: auction.guild_id,
+            userId: auction.high_bidder,
+            kit: { ...kit, price: 0 },
+            gamertag: getLink(auction.guild_id, auction.high_bidder)?.gamertag ?? null,
+            connection: runtime.rconManager?.connectionFor?.(auction.guild_id) ?? null,
+            actorId: auction.high_bidder,
+            guild: client?.guilds?.cache?.get?.(auction.guild_id) ?? null,
+            client,
+            source: 'Shop auction win',
+          });
+          if (kitResult.refused) {
+            credit({ guildId: auction.guild_id, userId: auction.high_bidder, amount: auction.high_bid, kind: 'shop_bid_refund', respectCap: false });
+            closeAuction(auction.id, 'failed');
+            result.failed += 1;
+            log.warn(`Auction kit refused for ${product.name}; bid refunded`);
+            await notifyRefund({
+              client,
+              guildId: auction.guild_id,
+              userId: auction.high_bidder,
+              productName: product.name,
+              amount: auction.high_bid,
+              reason: 'the server refused the kit delivery',
+              currency,
+            });
+            continue;
+          }
+          auctionKit = kit;
+          kitNote = kitResult.delivered
+            ? `The kit **${kit.name}** was sent to your gamertag.`
+            : `The kit **${kit.name}** is queued and will arrive when the server is online.`;
+        } catch (error) {
+          credit({ guildId: auction.guild_id, userId: auction.high_bidder, amount: auction.high_bid, kind: 'shop_bid_refund', respectCap: false });
+          closeAuction(auction.id, 'failed');
+          result.failed += 1;
+          log.warn(`Auction kit failed for ${product.name}; bid refunded`, error);
+          await notifyRefund({
+            client,
+            guildId: auction.guild_id,
+            userId: auction.high_bidder,
+            productName: product.name,
+            amount: auction.high_bid,
+            reason: 'the kit could not be delivered',
+            currency,
+          });
+          continue;
+        }
+      }
+    }
+
     // The item is out of the server now. Stock and the purchase row are
     // bookkeeping: a failure here must not refund a delivered auction.
     closeAuction(auction.id, 'won');
@@ -315,7 +387,7 @@ export async function settleShopAuctions({ client = null, now = Date.now() } = {
       if (product.coins) {
         credit({ guildId: auction.guild_id, userId: auction.high_bidder, amount: Number(product.coins), kind: 'shop_coins', respectCap: false });
       }
-      if (product.kit) {
+      if (product.kit && !auctionKit) {
         addItem({ guildId: auction.guild_id, userId: auction.high_bidder, itemKey: `kit:${product.kit}`, quantity: 1, metadata: { auctionId: auction.id } });
       }
       if (product.roleId && client?.guilds?.cache) {
@@ -347,7 +419,8 @@ export async function settleShopAuctions({ client = null, now = Date.now() } = {
       productName: product.name,
       amount: auction.high_bid,
       currency,
-      note: product.shortname ? 'The item was sent to your linked gamertag.' : null,
+      note:
+        [product.shortname ? 'The item was sent to your linked gamertag.' : null, kitNote].filter(Boolean).join(' ') || null,
     });
   }
 

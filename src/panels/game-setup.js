@@ -77,26 +77,25 @@ export default {
         }),
       ),
       row(
-        button({ id: customId('setup', 'all', 'on'), label: 'Enable all', emoji: icon('check'), style: ButtonStyle.Success }),
-        button({ id: customId('setup', 'all', 'off'), label: 'Disable all', emoji: icon('ban'), style: ButtonStyle.Danger }),
+        button({ id: customId('setup', 'all', 'on'), label: 'All on', emoji: icon('check'), style: ButtonStyle.Success }),
+        button({ id: customId('setup', 'all', 'off'), label: 'All off', emoji: icon('ban'), style: ButtonStyle.Danger }),
         button({
           id: customId('setup', 'casino', config.enabled ? 'close' : 'open'),
-          label: config.enabled ? 'Close casino' : 'Open casino',
+          label: config.enabled ? 'Turn off' : 'Turn on',
           emoji: icon('back'),
           style: config.enabled ? ButtonStyle.Danger : ButtonStyle.Success,
         }),
-        button({ id: customId('setup', 'limits'), label: 'Wager limits', emoji: icon('wallet'), style: ButtonStyle.Secondary }),
-        button({ id: customId('setup', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot'), style: ButtonStyle.Secondary }),
       ),
       row(
-        button({ id: customId('nav', 'back', 'quick-config'), label: 'Quick presets', emoji: icon('config') }),
-        button({ id: customId('setup', 'all', 'on'), label: 'Enable all games', emoji: icon('games') }),
+        button({ id: customId('setup', 'limits'), label: 'Limits', emoji: icon('wallet'), style: ButtonStyle.Secondary }),
+        button({ id: customId('setup', 'jackpot'), label: 'Jackpot', emoji: icon('jackpot'), style: ButtonStyle.Secondary }),
+        button({ id: customId('setup', 'prize-pools'), label: 'Prizes', emoji: icon('rewards'), style: ButtonStyle.Secondary }),
       ),
       navRow({
         backPanel: 'play',
-        showRefresh: true,
+        showRefresh: false,
         showClose: true,
-        extra: [button({ id: customId('setup', 'prize-pools'), label: 'Prize pools', emoji: icon('rewards') })],
+        extra: [button({ id: customId('nav', 'back', 'quick-config'), label: 'Presets', emoji: icon('config') })],
       }),
     ];
 

@@ -387,6 +387,7 @@ import { cardBackPath } from '../src/services/blackjack-image.js';
 import { getPref } from '../src/db/repositories/prefs.js';
 import { recordKillStats, recordPveDeath, recordPveKill } from '../src/db/repositories/players.js';
 import { deliverPurchase } from '../src/services/purchase-delivery-service.js';
+import { recoverStaleSettlingAuctions, settleShopAuctions } from '../src/services/shop-auction-service.js';
 import { testEventsTools } from './test-events-tools.js';
 import { testCommunityFeatures } from './test-community-features.js';
 import { testRaidAndNodes } from './test-raid-nodes.js';
@@ -5737,6 +5738,212 @@ async function main() {
     patchGuildSetting(GUILD, 'shop.priceTiers', {}, { actorId: ALICE });
   });
 
+  await okAsync('config category select opens the chosen section', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['section', 'config'];
+    ctx.values = ['games'];
+    await registry.components.get('cfg').execute(ctx);
+    const call = ctx.panelCalls.at(-1);
+    if (call?.id !== 'config' || call.params?.section !== 'games') throw new Error(JSON.stringify(call));
+
+    const setCtx = makeCtx();
+    setCtx.isComponent = true;
+    setCtx.args = ['section', 'set'];
+    setCtx.values = ['pricing'];
+    await registry.components.get('cfg').execute(setCtx);
+    if (setCtx.panelCalls.at(-1)?.params?.section !== 'pricing') throw new Error('quick setting select failed');
+  });
+
+  await okAsync('game wager modal submits with a direct ephemeral reply', async () => {
+    const quickGuild = `${GUILD}game`;
+    ensureGuild({ id: quickGuild, name: 'Game modal guild' });
+    credit({ guildId: quickGuild, userId: ALICE, amount: 1000, kind: 'mint' });
+
+    const ctx = makeCtx();
+    ctx.guildId = quickGuild;
+    ctx.userId = ALICE;
+    ctx.guildConfig = getGuildSettings(quickGuild);
+    ctx.isComponent = false;
+    ctx.isModal = true;
+    ctx.args = ['open', 'wheel', 'none'];
+    ctx.fields = { fields: new Map([['wager', {}]]), getTextInputValue: (name) => (name === 'wager' ? '10' : null) };
+    const replies = [];
+    let edited = false;
+    ctx.reply = async (payload, options) => { replies.push({ payload, options }); };
+    ctx.edit = async () => { edited = true; };
+    ctx.update = async () => { edited = true; };
+
+    await registry.components.get('play').execute(ctx);
+    if (edited || replies.length !== 1 || replies[0].options?.ephemeral !== true) {
+      throw new Error(JSON.stringify({ edited, replies: replies.length, options: replies[0]?.options }));
+    }
+  });
+
+  await okAsync('quick setup panels keep button rows short and labels clear', async () => {
+    const checks = [
+      ['play', {}],
+      ['play', { mode: 'multiplayer' }],
+      ['play', { mode: 'solo', serverId: 'none' }],
+      ['game-setup', {}],
+      ['shop-admin', {}],
+      ['shop-quick-setup', {}],
+      ['quick-config', {}],
+      ['quick-config', { fullPreview: true }],
+      ['config', {}],
+    ];
+    for (const [panelId, params] of checks) {
+      const ctx = makeCtx();
+      ctx.grants = new Set(['player', 'admin', 'restricted']);
+      const payload = await registry.panels.get(panelId).render({ ctx, params });
+      for (const [rowIndex, actionRow] of (payload.components ?? []).entries()) {
+        const json = actionRow.toJSON?.() ?? actionRow;
+        const buttons = (json.components ?? []).filter((component) => component.type === 2);
+        if (buttons.length > 3) throw new Error(`${panelId} row ${rowIndex} has ${buttons.length} buttons`);
+        if (buttons.length > 1) {
+          for (const entry of buttons) {
+            if (String(entry.label ?? '').length > 10) {
+              throw new Error(`${panelId} row ${rowIndex} label is too long: ${entry.label}`);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await okAsync('full quick setup writes shop, games, coins, loot tables and optional kits', async () => {
+    const quickGuild = `${GUILD}quick`;
+    ensureGuild({ id: quickGuild, name: 'Quick setup guild' });
+    patchGuildSetting(
+      quickGuild,
+      'misc.kits',
+      [
+        { name: 'Starter', price: 0, items: [{ shortname: 'rifle.ak', amount: 1, name: 'Assault Rifle' }], roleId: null },
+        { name: 'VIP', price: 500, items: [], roleId: null },
+      ],
+      { actorId: ALICE },
+    );
+
+    const ctx = makeCtx();
+    ctx.guildId = quickGuild;
+    ctx.userId = ALICE;
+    ctx.guildConfig = getGuildSettings(quickGuild);
+    ctx.isComponent = true;
+    const quickset = registry.components.get('quickset');
+
+    ctx.args = ['tier'];
+    ctx.values = ['expensive'];
+    await quickset.execute(ctx);
+    ctx.args = ['wager'];
+    ctx.values = ['highroller'];
+    await quickset.execute(ctx);
+    ctx.args = ['kits'];
+    ctx.values = [];
+    await quickset.execute(ctx);
+
+    const preview = await registry.panels.get('quick-config').render({ ctx, params: { fullPreview: true } });
+    if (payloadLimitIssues(preview).length > 0) throw new Error('full preview exceeded Discord limits');
+    const previewText = JSON.stringify(preview.embeds);
+    if (!previewText.includes('High roller') || !previewText.includes('Starter')) throw new Error('preview misses kits or wager preset');
+
+    ctx.args = ['apply-full'];
+    ctx.values = [];
+    ctx.panelCalls = [];
+    await quickset.execute(ctx);
+    const settings = getGuildSettings(quickGuild);
+    const products = settings.shop.products ?? [];
+    const starter = products.find((product) => product.kit === 'Starter');
+    const vip = products.find((product) => product.kit === 'VIP');
+    if (products.length < 1000 || starter?.price <= 0 || vip?.price !== 500) {
+      throw new Error(JSON.stringify({ count: products.length, starter, vip }));
+    }
+    if (
+      !settings.shop.enabled ||
+      !settings.games.enabled ||
+      settings.games.minWager !== 250 ||
+      settings.games.maxWager !== 500000 ||
+      settings.games.jackpot?.seed !== 25000 ||
+      settings.games.prizePools?.dice?.prizes?.join(',') !== '1250,2500,6250' ||
+      settings.economy.dailyStreakBase !== 250 ||
+      settings.economy.killRewardPlayer !== 100 ||
+      settings.economy.playtimeReward !== 100 ||
+      settings.economy.transferFeePercent !== 5
+    ) {
+      throw new Error('full quick setup values are wrong');
+    }
+    const notice = ctx.panelCalls.at(-1)?.params?.notice ?? '';
+    if (!notice.includes('2') || !notice.includes('High roller') && !notice.includes('1250')) {
+      throw new Error(`notice: ${notice}`);
+    }
+
+    const noKitGuild = `${GUILD}quicknokit`;
+    ensureGuild({ id: noKitGuild, name: 'Quick setup no kit guild' });
+    patchGuildSetting(noKitGuild, 'misc.kits', [{ name: 'Only Kit', price: 10, items: [], roleId: null }], { actorId: ALICE });
+    const noKitCtx = makeCtx();
+    noKitCtx.guildId = noKitGuild;
+    noKitCtx.userId = ALICE;
+    noKitCtx.isComponent = true;
+    noKitCtx.args = ['apply-full'];
+    noKitCtx.values = [];
+    await quickset.execute(noKitCtx);
+    if ((getGuildSettings(noKitGuild).shop.products ?? []).some((product) => product.kit)) {
+      throw new Error('kits were added while the kits toggle was off');
+    }
+  });
+
+  await okAsync('full quick setup reprices existing shop and keeps kits in auction mode', async () => {
+    const quickGuild = `${GUILD}quickrep`;
+    ensureGuild({ id: quickGuild, name: 'Quick setup repricing guild' });
+    patchGuildSetting(quickGuild, 'shop.auctionMode', true, { actorId: ALICE });
+    patchGuildSetting(
+      quickGuild,
+      'misc.kits',
+      [{ name: 'Starter', price: 0, items: [{ shortname: 'rifle.ak', amount: 1, name: 'Assault Rifle' }], roleId: null }],
+      { actorId: ALICE },
+    );
+    const ctx = makeCtx();
+    ctx.guildId = quickGuild;
+    ctx.userId = ALICE;
+    ctx.isComponent = true;
+    const quickset = registry.components.get('quickset');
+
+    ctx.args = ['kits'];
+    ctx.values = [];
+    await quickset.execute(ctx);
+    ctx.args = ['tier'];
+    ctx.values = ['cheap'];
+    await quickset.execute(ctx);
+    ctx.args = ['apply-full'];
+    ctx.values = [];
+    await quickset.execute(ctx);
+
+    const first = getGuildSettings(quickGuild);
+    const item1 = (first.shop.products ?? []).find((product) => product.shortname && product.mode === 'auction');
+    const kit1 = (first.shop.products ?? []).find((product) => product.kit === 'Starter');
+    if (!item1 || !kit1 || kit1.mode !== 'auction' || !(kit1.minBid >= 1)) {
+      throw new Error(JSON.stringify({ item1, kit1 }));
+    }
+    const count = first.shop.products.length;
+
+    ctx.args = ['tier'];
+    ctx.values = ['expensive'];
+    await quickset.execute(ctx);
+    ctx.args = ['apply-full'];
+    ctx.values = [];
+    await quickset.execute(ctx);
+
+    const second = getGuildSettings(quickGuild);
+    const item2 = second.shop.products.find((product) => product.shortname === item1.shortname);
+    const kit2 = second.shop.products.find((product) => product.kit === 'Starter');
+    if (second.shop.products.length !== count) throw new Error('quick setup added duplicate products');
+    if (!(item2.price > item1.price) || !(kit2.price > kit1.price)) {
+      throw new Error(JSON.stringify({ itemPrice: [item1.price, item2.price], kitPrice: [kit1.price, kit2.price] }));
+    }
+    if (kit2.mode !== 'auction' || !(kit2.minBid > kit1.minBid)) {
+      throw new Error(JSON.stringify({ kitBefore: kit1, kitAfter: kit2 }));
+    }
+  });
+
   ok('bare /play routes as a standalone command', isStandaloneCommand(registry.commands.get('play')));
   ok('bare /give routes as a standalone command', isStandaloneCommand(registry.commands.get('give')));
   ok('parent /config still routes through subcommands', !isStandaloneCommand(registry.commands.get('config')));
@@ -5771,7 +5978,7 @@ async function main() {
   const PANEL_PARAM_VARIANTS = {
     automations: [{ rule: 'killstreak' }],
     'login-streak': [{ days: '7', tab: 'extras' }, { days: '7', tab: 'failed' }],
-    'quick-config': [{ preview: 'balanced' }],
+    'quick-config': [{ preview: 'balanced' }, { fullPreview: true }],
     plan: [{ transferPicker: true }],
     'streak-admin': [{ day: '3', tab: 'access' }],
     'setup-wizard': [
@@ -6051,6 +6258,194 @@ async function main() {
 
     if (!message?.includes('/link')) throw new Error(`message: ${message}`);
     if (balances(GUILD, BOB).wallet !== before) throw new Error('charged an unlinked buyer');
+  });
+
+  await okAsync('shop kit purchase delivers in game and refunds a refused kit', async () => {
+    const kitGuild = `${GUILD}shopkit`;
+    ensureGuild({ id: kitGuild, name: 'Shop kit guild' });
+    upsertLink({ guildId: kitGuild, userId: BOB, platform: 'xbox', gamertag: 'ShopKitBob' });
+    credit({ guildId: kitGuild, userId: BOB, amount: 1000, kind: 'mint', respectCap: false });
+    patchGuildSetting(
+      kitGuild,
+      'misc.kits',
+      [{ name: 'ShopKit', price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }],
+      { actorId: ALICE },
+    );
+    patchGuildSetting(
+      kitGuild,
+      'shop.products',
+      [{ id: 'shop-kit', name: 'Shop Kit', kit: 'ShopKit', price: 200, stock: null }],
+      { actorId: ALICE },
+    );
+    const commands = [];
+    let reply = 'Command executed';
+    const previous = runtime.rconManager;
+    runtime.rconManager = {
+      connectionFor: () => ({
+        connected: true,
+        request: async (command) => {
+          commands.push(command);
+          return reply;
+        },
+      }),
+    };
+    try {
+      const ctx = makeCtx();
+      ctx.guildId = kitGuild;
+      ctx.userId = BOB;
+      ctx.guild = { ...ctx.guild, id: kitGuild };
+      ctx.guildConfig = getGuildSettings(kitGuild);
+      ctx.isComponent = true;
+      ctx.args = ['buy', 'shop-kit'];
+      await registry.components.get('shop').execute(ctx);
+      if (!commands.includes('kit givetoplayer "ShopKit" "ShopKitBob"')) throw new Error(`commands: ${commands.join('|')}`);
+      if (balances(kitGuild, BOB).wallet !== 800) throw new Error('kit purchase did not charge once');
+
+      reply = '[KITMANAGER] The Kit with the name [ShopKit] does not exist!';
+      let message = null;
+      try {
+        await registry.components.get('shop').execute(ctx);
+      } catch (error) {
+        message = error.message;
+      }
+      if (!message?.includes('refunded')) throw new Error(`message: ${message}`);
+      if (balances(kitGuild, BOB).wallet !== 800) throw new Error('refused kit purchase was not refunded');
+    } finally {
+      runtime.rconManager = previous;
+    }
+  });
+
+  await okAsync('auction kit win delivers the kit in game through the kit service', async () => {
+    const auctionGuild = `${GUILD}auctionkit`;
+    ensureGuild({ id: auctionGuild, name: 'Auction kit guild' });
+    upsertLink({ guildId: auctionGuild, userId: BOB, platform: 'xbox', gamertag: 'AuctionBob' });
+    credit({ guildId: auctionGuild, userId: BOB, amount: 1000, kind: 'mint', respectCap: false });
+    debit({ guildId: auctionGuild, userId: BOB, amount: 750, kind: 'shop_bid' });
+    patchGuildSetting(
+      auctionGuild,
+      'misc.kits',
+      [{ name: 'AuctionKit', price: 999, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }],
+      { actorId: ALICE },
+    );
+    patchGuildSetting(
+      auctionGuild,
+      'shop.products',
+      [{ id: 'kit-auction', name: 'Auction Kit', kit: 'AuctionKit', price: 500, mode: 'auction', minBid: 500, stock: null }],
+      { actorId: ALICE },
+    );
+    const commands = [];
+    const previous = runtime.rconManager;
+    runtime.rconManager = {
+      connectionFor: () => ({
+        connected: true,
+        request: async (command) => {
+          commands.push(command);
+          return 'Command executed';
+        },
+      }),
+    };
+    const now = Date.now();
+    getDb()
+      .prepare(
+        `INSERT INTO shop_auctions (id, guild_id, product_id, min_bid, high_bid, high_bidder, closes_at, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      )
+      .run('auction-kit-win', auctionGuild, 'kit-auction', 500, 750, BOB, now - 1000, now - 5000);
+    try {
+      const settled = await settleShopAuctions({ client: null, now });
+      const auction = getDb().prepare('SELECT status FROM shop_auctions WHERE id = ?').get('auction-kit-win');
+      const item = getDb()
+        .prepare('SELECT quantity FROM inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+        .get(auctionGuild, BOB, 'kit:AuctionKit');
+      const wallet = balances(auctionGuild, BOB).wallet;
+      if (settled.won !== 1 || auction?.status !== 'won') throw new Error(JSON.stringify({ settled, auction }));
+      if (!commands.includes('kit givetoplayer "AuctionKit" "AuctionBob"')) throw new Error(`commands: ${commands.join('|')}`);
+      if (item?.quantity !== 1) throw new Error(`inventory: ${JSON.stringify(item)}`);
+      if (wallet !== 250) throw new Error(`wallet after win: ${wallet}`);
+    } finally {
+      runtime.rconManager = previous;
+    }
+  });
+
+  await okAsync('auction kit refused by the server refunds the bid and removes the copy', async () => {
+    const auctionGuild = `${GUILD}auctionkitrefuse`;
+    ensureGuild({ id: auctionGuild, name: 'Auction kit refusal guild' });
+    upsertLink({ guildId: auctionGuild, userId: BOB, platform: 'xbox', gamertag: 'AuctionBob' });
+    credit({ guildId: auctionGuild, userId: BOB, amount: 1000, kind: 'mint', respectCap: false });
+    debit({ guildId: auctionGuild, userId: BOB, amount: 750, kind: 'shop_bid' });
+    patchGuildSetting(
+      auctionGuild,
+      'misc.kits',
+      [{ name: 'AuctionKit', price: 999, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }],
+      { actorId: ALICE },
+    );
+    patchGuildSetting(
+      auctionGuild,
+      'shop.products',
+      [{ id: 'kit-auction', name: 'Auction Kit', kit: 'AuctionKit', price: 500, mode: 'auction', minBid: 500, stock: null }],
+      { actorId: ALICE },
+    );
+    const previous = runtime.rconManager;
+    runtime.rconManager = {
+      connectionFor: () => ({
+        connected: true,
+        request: async () => '[KITMANAGER] The Kit with the name [AuctionKit] does not exist!',
+      }),
+    };
+    const now = Date.now();
+    getDb()
+      .prepare(
+        `INSERT INTO shop_auctions (id, guild_id, product_id, min_bid, high_bid, high_bidder, closes_at, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      )
+      .run('auction-kit-refused', auctionGuild, 'kit-auction', 500, 750, BOB, now - 1000, now - 5000);
+    try {
+      const settled = await settleShopAuctions({ client: null, now });
+      const auction = getDb().prepare('SELECT status FROM shop_auctions WHERE id = ?').get('auction-kit-refused');
+      const item = getDb()
+        .prepare('SELECT quantity FROM inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+        .get(auctionGuild, BOB, 'kit:AuctionKit');
+      const wallet = balances(auctionGuild, BOB).wallet;
+      if (settled.failed !== 1 || auction?.status !== 'failed') throw new Error(JSON.stringify({ settled, auction }));
+      if ((item?.quantity ?? 0) !== 0) throw new Error(`inventory: ${JSON.stringify(item)}`);
+      if (wallet !== 1000) throw new Error(`wallet after refund: ${wallet}`);
+    } finally {
+      runtime.rconManager = previous;
+    }
+  });
+
+  await okAsync('stale auction recovery treats a logged kit give as delivered', async () => {
+    const auctionGuild = `${GUILD}auctionkitrecover`;
+    ensureGuild({ id: auctionGuild, name: 'Auction kit recovery guild' });
+    patchGuildSetting(
+      auctionGuild,
+      'misc.kits',
+      [{ name: 'AuctionKit', price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"' }],
+      { actorId: ALICE },
+    );
+    patchGuildSetting(
+      auctionGuild,
+      'shop.products',
+      [{ id: 'kit-auction', name: 'Auction Kit', kit: 'AuctionKit', price: 500, mode: 'auction', minBid: 500, stock: null }],
+      { actorId: ALICE },
+    );
+    const now = Date.now();
+    const settledAt = now - 11 * 60_000;
+    getDb()
+      .prepare(
+        `INSERT INTO shop_auctions (id, guild_id, product_id, min_bid, high_bid, high_bidder, closes_at, status, created_at, settling_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'settling', ?, ?)`,
+      )
+      .run('auction-kit-recover', auctionGuild, 'kit-auction', 500, 750, BOB, now - 12 * 60_000, now - 13 * 60_000, settledAt);
+    getDb()
+      .prepare(
+        `INSERT INTO delivery_log (guild_id, user_id, kind, target, command, status, created_at, updated_at)
+         VALUES (?, ?, 'kit', ?, ?, 'confirmed', ?, ?)`,
+      )
+      .run(auctionGuild, BOB, 'AuctionBob', 'kit givetoplayer "AuctionKit" "AuctionBob"', settledAt + 1000, settledAt + 1000);
+    const recovered = await recoverStaleSettlingAuctions({ client: null, now });
+    const auction = getDb().prepare('SELECT status FROM shop_auctions WHERE id = ?').get('auction-kit-recover');
+    if (recovered !== 1 || auction?.status !== 'won') throw new Error(JSON.stringify({ recovered, auction }));
   });
 
   await okAsync('shop admin adds a catalog item by display name', async () => {
