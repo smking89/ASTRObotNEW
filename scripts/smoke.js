@@ -868,6 +868,16 @@ async function main() {
     revokeUserLicense({ licenseId: issued.id, actorId: owner });
     if (getMembership(newOwner)) throw new Error('revoked license left a membership behind');
     if (guildPlan(targetGuild).id !== 'basic') throw new Error('revoked license left a server plan behind');
+
+    let missingKeyError = null;
+    try {
+      activateUserLicense({ key: 'AB-NOT-A-REAL-KEY', userId: owner });
+    } catch (error) {
+      missingKeyError = error;
+    }
+    if (missingKeyError?.name !== 'ValidationError' || !/License not found/.test(missingKeyError.message)) {
+      throw new Error(`missing license key did not give a clear user error: ${missingKeyError?.name} ${missingKeyError?.message}`);
+    }
   });
 
   // --- game configuration ------------------------------------------------
@@ -1845,6 +1855,38 @@ async function main() {
     if (again.played) throw new Error('a player must roll once per round');
     endTheBoothRound(GUILD);
     if (activeTheBoothRound(GUILD)) throw new Error('round did not stop');
+  });
+
+  await okAsync('the booth panel clamps select limits to its options', async () => {
+    const previousFile = process.env.BOOTHS_FILE;
+    const file = pathJoin(tmpdir(), `astro-the-booth-panel-smoke-${process.pid}.json`);
+    process.env.BOOTHS_FILE = file;
+    const previousKits = getGuildSettings(GUILD).misc.kits ?? [];
+    try {
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          booths: [
+            { guildId: GUILD, name: 'red', color: '#ff0000' },
+            { guildId: GUILD, name: 'blue', color: '#0000ff' },
+          ],
+        }),
+      );
+      patchGuildSetting(GUILD, 'misc.kits', [{ name: 'kit-a' }, { name: 'kit-b' }], { actorId: ALICE });
+      const panel = (await import('../src/panels/the-booth.js')).default;
+      const view = await panel.render({ ctx: { guildId: GUILD }, params: {} });
+      const issues = payloadLimitIssues(view);
+      if (issues.length > 0) throw new Error(issues.join('; '));
+      const selects = view.components.flatMap((element) => element.toJSON().components).filter((part) => part.type === 3);
+      if (selects.length !== 2 || selects.some((part) => part.max_values !== 2)) {
+        throw new Error(`select max_values: ${selects.map((part) => part.max_values).join(',')}`);
+      }
+    } finally {
+      patchGuildSetting(GUILD, 'misc.kits', previousKits, { actorId: ALICE });
+      if (previousFile === undefined) delete process.env.BOOTHS_FILE;
+      else process.env.BOOTHS_FILE = previousFile;
+      fs.rmSync(file, { force: true });
+    }
   });
 
   await okAsync('spawn panel can pick a linked member as the target', async () => {
@@ -3696,31 +3738,18 @@ async function main() {
 
   let smokeDetail = '';
   ok(
-    'every template panel card uses SVG icons, not raw emoji',
+    'every template panel card keeps embed text free of custom emoji ids',
     (() => {
-      const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu;
-      // Walk both builder objects and their toJSON() form, so emoji inside
-      // select options are seen as well as embed text.
-      const collect = (value, out = new Set()) => {
-        if (typeof value === 'string') {
-          for (const emoji of value.match(emojiRe) ?? []) out.add(emoji);
-          return out;
-        }
-        if (Array.isArray(value)) {
-          for (const entry of value) collect(entry, out);
-          return out;
-        }
-        if (value && typeof value === 'object') {
-          if (typeof value.toJSON === 'function') collect(value.toJSON(), out);
-          else for (const entry of Object.values(value)) collect(entry, out);
-        }
-        return out;
-      };
       const offenders = [];
       for (const [type, definition] of Object.entries(PANEL_DEFINITIONS)) {
-        for (const emoji of collect(definition.payload())) {
-          offenders.push(`${type}:${emoji}`);
-        }
+        const payload = definition.payload();
+        const text = (payload.embeds ?? [])
+          .map((embed) => (typeof embed.toJSON === 'function' ? embed.toJSON() : embed))
+          .map((embed) =>
+            [embed.author?.name, embed.title, embed.description, embed.footer?.text, ...(embed.fields ?? []).flatMap((field) => [field.name, field.value])].join('\n'),
+          )
+          .join('\n');
+        if (/<a?:[A-Za-z0-9_]+:\d+>/.test(text)) offenders.push(`${type}:custom emoji id`);
       }
       smokeDetail = offenders.join(' ');
       return offenders.length === 0;
@@ -5190,9 +5219,9 @@ async function main() {
       options.includes('OPEN TICKET') &&
       !options.includes('Closed Tickets') &&
       String(embed.footer?.text ?? '').includes('can see your ticket.') &&
-      /<:astro_ticket:\d+>/.test(embedText) &&
-      /<:astro_warning:\d+>/.test(options) &&
-      !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u.test(embedText) &&
+      /🎫 OPEN TICKET/.test(options) &&
+      /⚠️/.test(options) &&
+      !/<a?:[A-Za-z0-9_]+:\d+>/.test(embedText) &&
       buttons.every((component) => component.data.emoji?.id && component.data.emoji.name.startsWith('astro_'))
     );
   });
@@ -5947,6 +5976,22 @@ async function main() {
   ok('bare /play routes as a standalone command', isStandaloneCommand(registry.commands.get('play')));
   ok('bare /give routes as a standalone command', isStandaloneCommand(registry.commands.get('give')));
   ok('parent /config still routes through subcommands', !isStandaloneCommand(registry.commands.get('config')));
+  ok('panel-only /mod routes to its panel', !isStandaloneCommand(registry.commands.get('mod')));
+  const checkerIssues = payloadLimitIssues({
+    embeds: [],
+    components: [
+      { components: [{ type: 2, style: 2, custom_id: 'ab:same', label: 'One' }, { type: 2, style: 2, custom_id: 'ab:same', label: 'Two' }] },
+      { components: [] },
+      { components: [{ type: 3, custom_id: 'ab:min', min_values: 3, max_values: 2, options: [{ label: 'One', value: 'one' }, { label: 'Two', value: 'two' }] }] },
+      { components: [{ type: 3, custom_id: 'ab:max', max_values: 10, options: [{ label: 'One', value: 'one' }] }] },
+    ],
+  });
+  ok(
+    'payload checker catches duplicate ids, empty rows and select limits',
+    ['duplicate custom id', 'action row is empty', 'min_values 3 is larger than max_values 2', 'max_values 10 is larger than 1 options'].every(
+      (text) => checkerIssues.some((entry) => entry.includes(text)),
+    ),
+  );
 
   await okAsync('play panel renders 1v1 mode', async () => {
     const payload = await registry.panels.get('play').render({ ctx: makeCtx(), params: { mode: 'multiplayer' } });
@@ -6565,6 +6610,10 @@ async function main() {
     if (!products.some((product) => product.shortname === 'rifle.ak')) throw new Error('catalog weapons missing');
     if (!products.every((product) => product.requiredRoleId === ROLE)) throw new Error('role requirement missing');
     if (settings.economy.currency !== 'scrap') throw new Error(`currency: ${settings.economy.currency}`);
+
+    const admin = await registry.panels.get('shop-admin').render({ ctx: makeCtx(), params: {} });
+    const issues = payloadLimitIssues(admin);
+    if (issues.length > 0) throw new Error(issues.join('; '));
   });
 
   await okAsync('shop manager applies a role to every product', async () => {
@@ -6823,6 +6872,22 @@ async function main() {
     ctx.args = ['casino', 'open'];
     await registry.components.get('setup').execute(ctx);
     if (getGameConfig(GUILD).enabled !== true) throw new Error('casino was not reopened');
+  });
+
+  await okAsync('game setup opens prize pools modal', async () => {
+    const ctx = makeCtx();
+    ctx.isComponent = true;
+    ctx.args = ['prize-pools'];
+    let shown = null;
+    ctx.modal = async (payload) => {
+      shown = payload;
+    };
+
+    await registry.components.get('setup').execute(ctx);
+    const data = shown?.toJSON?.() ?? shown;
+    if (data?.custom_id !== 'ab:setup:save-prize-pools') {
+      throw new Error(`wrong modal: ${JSON.stringify(data?.custom_id)}`);
+    }
   });
 
   await okAsync('game setup saves per-server jackpot controls', async () => {
@@ -8115,8 +8180,9 @@ async function main() {
     const data = body.embeds[0].toJSON();
     return (
       String(data.title).includes('1 of 2 failed') &&
-      String(data.description).includes('<:astro_close:') &&
-      String(data.description).includes('<:astro_check:')
+      String(data.description).includes('✅') &&
+      String(data.description).includes('❌') &&
+      !/<a?:[A-Za-z0-9_]+:\d+>/.test(String(data.description))
     );
   });
   ok(
@@ -8603,20 +8669,22 @@ async function main() {
     featureText.slice(0, 300),
   );
   ok(
-    'embed text uses uploaded SVG icons instead of raw emoji',
+    'embed text uses plain emoji and never custom emoji ids in notifications',
     (() => {
       const embed = buildEmbed({
-        title: '🛠️ Title',
-        description: '🎟️ Ticket and ⚙️ settings',
+        title: '📣 Announcements',
+        description: '🎟️ Ticket and ⚙️ settings <:astro_analytics:123>',
         fields: [{ name: '✨ Feature', value: '📸 Previews' }],
       });
       const data = embed.toJSON();
       const text = [data.title, data.description, ...(data.fields ?? []).map((field) => `${field.name}\n${field.value}`)].join('\n');
       return (
-        /<:astro_dev:\d+>/.test(text) &&
-        /<:astro_ticket:\d+>/.test(text) &&
-        /<:astro_config:\d+>/.test(text) &&
-        !/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u.test(text)
+        !/<a?:[A-Za-z0-9_]+:\d+>/.test(text) &&
+        /📣/.test(text) &&
+        /🎟️/.test(text) &&
+        /📉/.test(text) &&
+        /⚙️/.test(text) &&
+        /📸/.test(text)
       );
     })(),
   );

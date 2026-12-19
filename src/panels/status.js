@@ -3,7 +3,7 @@ import { listStatusEvents } from '../db/repositories/status.js';
 import { computeUptime } from '../services/status-service.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { navRow, row } from '../ui/components.js';
+import { navRow } from '../ui/components.js';
 import { truncate } from '../utils/format.js';
 
 /** Public-facing server status and uptime view built from RCON events. */
@@ -44,7 +44,7 @@ export default {
 
     return {
       embeds: [embed],
-      components: [row(), navRow({ backPanel: 'server' })],
+      components: [navRow({ backPanel: 'server' })],
     };
   },
 };

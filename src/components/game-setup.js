@@ -1,5 +1,5 @@
 import { TextInputStyle } from 'discord.js';
-import { MAX_WAGER, SOLO_GAME_IDS, MULTIPLAYER_GAME_IDS, PRIZE_POOL_GAME_IDS } from '../services/games/game-config.js';
+import { MAX_WAGER, SOLO_GAME_IDS, MULTIPLAYER_GAME_IDS, PRIZE_POOL_GAME_IDS, getGameConfig } from '../services/games/game-config.js';
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { DEFAULT_GUILD_SETTINGS } from '../config/defaults.js';
 import { modal, customId } from '../ui/components.js';

@@ -201,7 +201,7 @@ export default {
               : [
                   row(
                     button({
-                      id: customId('login-streak', 'retry'),
+                      id: customId('login-streak', 'retry-none'),
                       label: 'Nothing is stuck',
                       emoji: icon('check'),
                       disabled: true,

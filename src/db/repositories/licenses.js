@@ -1,4 +1,5 @@
 import { getDb, transaction } from '../index.js';
+import { ValidationError } from '../../core/errors.js';
 import { uniqueId } from '../../utils/random.js';
 
 export const LICENSE_TIERS = Object.freeze(['standard', 'pro', 'enterprise']);
@@ -61,13 +62,13 @@ export function listAllLicenses({ limit = 25 } = {}) {
 export function activateLicense({ key, ownerId }) {
   return transaction((db) => {
     const license = getLicenseByKey(key);
-    if (!license) throw new Error('License not found.');
-    if (license.status === 'revoked') throw new Error('That license has been revoked.');
+    if (!license) throw new ValidationError('License not found.');
+    if (license.status === 'revoked') throw new ValidationError('That license has been revoked.');
     if (license.expires_at && Number(license.expires_at) <= Date.now()) {
-      throw new Error('That license has expired.');
+      throw new ValidationError('That license has expired.');
     }
     if (license.status === 'active' && license.owner_id && license.owner_id !== ownerId) {
-      throw new Error('That license is already activated by another account.');
+      throw new ValidationError('That license is already activated by another account.');
     }
 
     db.prepare(
@@ -81,8 +82,8 @@ export function activateLicense({ key, ownerId }) {
 export function transferLicense({ licenseId, newOwnerId, actorId }) {
   return transaction((db) => {
     const license = getLicenseById(licenseId);
-    if (!license) throw new Error('License not found.');
-    if (license.status === 'revoked') throw new Error('That license has been revoked.');
+    if (!license) throw new ValidationError('License not found.');
+    if (license.status === 'revoked') throw new ValidationError('That license has been revoked.');
 
     db.prepare(
       `UPDATE licenses SET guild_id = NULL, owner_id = ?, status = 'active', transferred_from = ?, activated_at = ? WHERE id = ?`,

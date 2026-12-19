@@ -7,13 +7,14 @@ import { EMOJI_TO_ICON, ICON_ART } from './icon-art.js';
 /**
  * Icon resolver.
  *
- * Discord cannot show SVG in a button or an embed. The bot therefore uploads
- * the icon set as application emoji (`scripts/upload-app-icons.js`) and this
- * module swaps known unicode emoji for `<:astro_name:id>` while a panel renders.
+ * Discord cannot show SVG in a button or a select menu. The bot uploads the
+ * icon set as application emoji (`scripts/upload-app-icons.js`) and this module
+ * swaps known unicode emoji for `<:astro_name:id>` while a panel renders.
  *
- * Panels never fall back to unicode emoji. When an uploaded icon is missing, a
- * button or menu option keeps its label and no icon, and embed text drops the
- * old emoji. Nothing here throws for a missing upload.
+ * Embed text and plain message content never use custom emoji markup: mobile
+ * push notifications show it as raw names and ids. They use the plain unicode
+ * fallback instead. Buttons and menus keep the uploaded icons, and a missing
+ * upload leaves a button or option with its label and no icon.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -99,9 +100,9 @@ export function entryEmoji(entry) {
 }
 
 /**
- * Replaces known unicode emoji in embed text with uploaded icons. Custom emoji
- * strings and emoji after '#' stay untouched. If an upload is missing, the old
- * emoji is removed instead of falling back to unicode.
+ * Replaces known unicode emoji with uploaded icons. Custom emoji strings and
+ * emoji after '#' stay untouched. If an upload is missing, the old emoji is
+ * removed. Used for component labels and preview rendering, not embed text.
  */
 export function mapEmojiToIcons(text, resolve = icon) {
   if (text == null || text === '') return text;
@@ -130,9 +131,27 @@ export function mapEmojiToIcons(text, resolve = icon) {
   return output;
 }
 
-/** Replaces known unicode emoji in embed text with uploaded icons. */
+/** Replaces known unicode emoji with uploaded icons. */
 export function applyIcons(text) {
   return mapEmojiToIcons(text, icon);
+}
+
+/** Plain unicode fallback for message content and embed text. */
+export function iconText(key) {
+  return ICON_ART[key]?.fallback ?? '';
+}
+
+/**
+ * Replaces custom emoji markup in embed text and message content with plain
+ * unicode. Push notifications show `<:name:id>` as raw text, so bot text must
+ * never carry it. Unknown custom emoji become `:name:`.
+ */
+export function plainIcons(text) {
+  if (text == null || text === '') return text;
+  return String(text).replace(/<a?:([A-Za-z0-9_]+):(\d+)>/g, (match, name) => {
+    const key = name.startsWith('astro_') ? name.slice(6) : null;
+    return (key && iconText(key)) || `:${name}:`;
+  });
 }
 
 /** Maps one button or select emoji to our icon. Custom emoji pass through. */

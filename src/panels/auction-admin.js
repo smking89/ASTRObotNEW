@@ -133,7 +133,6 @@ export default {
           style: ButtonStyle.Danger,
           disabled: !selected,
         }),
-        button({ id: customId('nav', 'refresh', 'auction-admin'), label: 'Refresh', emoji: icon('refresh') }),
       ),
       navRow({ backPanel: 'shop-admin', refreshArgs: ['auction-admin'] }),
     );

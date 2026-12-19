@@ -16,15 +16,17 @@ import { icon } from '../ui/icons.js';
 const stepOf = (value) => Math.min(WIZARD_TOTAL, Math.max(1, Math.trunc(Number(value)) || 1));
 const onOff = (value) => (value === false ? 'Off' : 'On');
 
-const stepButton = (label, to, { emoji = icon('play'), style = ButtonStyle.Secondary } = {}) =>
-  button({ id: customId('setupwiz', 'step', String(to)), label, emoji, style });
+const stepButton = (label, to, { emoji = icon('play'), style = ButtonStyle.Secondary, action = 'step' } = {}) =>
+  button({ id: customId('setupwiz', action, String(to)), label, emoji, style });
 
 /** Staff hub, Back, Skip, Next and Close. Close uses the shared nav handler. */
 const navRow = (step) =>
   row(
     button({ id: customId('nav', 'back', 'staff-hub'), label: 'Staff hub', emoji: icon('hub') }),
     ...(step > 1 ? [stepButton('Back', step - 1, { emoji: icon('back') })] : []),
-    ...(step < WIZARD_TOTAL ? [stepButton('Skip', step + 1), stepButton('Next', step + 1, { style: ButtonStyle.Success })] : []),
+    ...(step < WIZARD_TOTAL
+      ? [stepButton('Skip', step + 1), stepButton('Next', step + 1, { action: 'next', style: ButtonStyle.Success })]
+      : []),
     button({ id: customId('nav', 'close'), label: 'Close', emoji: icon('close'), style: ButtonStyle.Danger }),
   );
 

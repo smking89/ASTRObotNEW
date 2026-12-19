@@ -6,6 +6,7 @@ import {
 } from '../db/repositories/licenses.js';
 import { getMembership, grantMembership, membershipSeatLimit, revokeMembership } from '../db/repositories/memberships.js';
 import { PLAN_CATALOG, normalizePlanId } from '../config/plans.js';
+import { ValidationError } from '../core/errors.js';
 import { syncOwnedGuildPlans } from './plan-service.js';
 
 /**
@@ -103,9 +104,9 @@ export function activateUserLicense({ key, userId }) {
 
 export function transferUserLicense({ licenseId, newOwnerId, actorId }) {
   const before = getLicenseById(licenseId);
-  if (!before) throw new Error('License not found.');
+  if (!before) throw new ValidationError('License not found.');
   if (String(before.owner_id) === String(newOwnerId)) {
-    throw new Error('That license already belongs to this account.');
+    throw new ValidationError('That license already belongs to this account.');
   }
 
   const license = transferLicense({ licenseId, newOwnerId, actorId });
@@ -116,7 +117,7 @@ export function transferUserLicense({ licenseId, newOwnerId, actorId }) {
 
 export function revokeUserLicense({ licenseId, actorId }) {
   const before = getLicenseById(licenseId);
-  if (!before) throw new Error('License not found.');
+  if (!before) throw new ValidationError('License not found.');
   const license = revokeLicense(licenseId, actorId);
   releaseLicenseEntitlement(before, before.owner_id);
   return license;

@@ -48,6 +48,10 @@ export function payloadLimitIssues(payload, label = 'payload') {
     if (String(embed.footer?.text ?? '').length > DISCORD_LIMITS.embedFooterMax) {
       issues.push(`${at}: footer is ${embed.footer.text.length} characters (max ${DISCORD_LIMITS.embedFooterMax}).`);
     }
+    const embedText = [embed.author?.name, embed.title, embed.description, embed.footer?.text, ...(embed.fields ?? []).flatMap((field) => [field.name, field.value])].join('\n');
+    if (/<a?:[A-Za-z0-9_]+:\d+>/.test(embedText)) {
+      issues.push(`${at}: embed text contains custom emoji ids; notifications show them as raw text.`);
+    }
     if ((embed.fields ?? []).length > DISCORD_LIMITS.embedFieldsMax) {
       issues.push(`${at}: ${embed.fields.length} fields (max ${DISCORD_LIMITS.embedFieldsMax}).`);
     }
@@ -65,8 +69,12 @@ export function payloadLimitIssues(payload, label = 'payload') {
     issues.push(`${label}: embeds use ${total} characters (max ${DISCORD_LIMITS.embedTotalMax}).`);
   }
 
+  const customIds = new Set();
   rows.forEach((actionRow, index) => {
     const components = actionRow.components ?? [];
+    if (components.length === 0) {
+      issues.push(`${label} row ${index + 1}: action row is empty.`);
+    }
     if (components.length > DISCORD_LIMITS.buttonsPerRowMax) {
       issues.push(`${label} row ${index + 1}: ${components.length} components (max ${DISCORD_LIMITS.buttonsPerRowMax}).`);
     }
@@ -80,11 +88,31 @@ export function payloadLimitIssues(payload, label = 'payload') {
       if (String(component.custom_id ?? '').length > DISCORD_LIMITS.customIdMax) {
         issues.push(`${label} row ${index + 1}: custom id is too long.`);
       }
+      if (component.custom_id) {
+        if (customIds.has(component.custom_id)) {
+          issues.push(`${label} row ${index + 1}: duplicate custom id ${component.custom_id}.`);
+        }
+        customIds.add(component.custom_id);
+      }
       if (component.type === 2 && String(component.label ?? '').length > DISCORD_LIMITS.buttonLabelMax) {
         issues.push(`${label} row ${index + 1}: button label is too long.`);
       }
-      if (component.type === 3 && (component.options ?? []).length > DISCORD_LIMITS.selectOptionsMax) {
-        issues.push(`${label} row ${index + 1}: select has ${component.options.length} options (max ${DISCORD_LIMITS.selectOptionsMax}).`);
+      if (component.type === 3) {
+        const options = component.options ?? [];
+        if (options.length === 0) {
+          issues.push(`${label} row ${index + 1}: select has no options.`);
+        }
+        if (options.length > DISCORD_LIMITS.selectOptionsMax) {
+          issues.push(`${label} row ${index + 1}: select has ${options.length} options (max ${DISCORD_LIMITS.selectOptionsMax}).`);
+        }
+        const minValues = Number(component.min_values ?? 1);
+        const maxValues = Number(component.max_values ?? 1);
+        if (minValues > maxValues) {
+          issues.push(`${label} row ${index + 1}: select min_values ${minValues} is larger than max_values ${maxValues}.`);
+        }
+        if (maxValues > options.length) {
+          issues.push(`${label} row ${index + 1}: select max_values ${maxValues} is larger than ${options.length} options.`);
+        }
       }
     }
   });

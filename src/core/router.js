@@ -44,6 +44,8 @@ export async function handleInteraction(client, interaction) {
 
 /** A root command with no subcommands is invoked directly, not treated as a parent. */
 export function isStandaloneCommand(command) {
+  // A panel-only parent such as /mod still needs the bare-command panel branch.
+  if (!command.subcommands?.size && command.panel && typeof command.execute !== 'function') return false;
   return command.standalone === true || !command.subcommands?.size;
 }
 

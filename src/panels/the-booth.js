@@ -94,19 +94,20 @@ export default {
       footer: 'Booth colours come from each booth panel',
     });
 
+    const boothChoices = booths.slice(0, 25);
+    const kitChoices = kits.slice(0, 25);
     const controls = [];
-    if (booths.length > 0) {
+    if (boothChoices.length > 0) {
       controls.push(
         row(
           stringSelect({
             id: customId('the-booth', 'booths'),
             placeholder: 'Pick the colour booths (at least 2)',
             min: 0,
-            max: 10,
-            options: booths.slice(0, 25).map((booth) => ({
+            max: Math.min(10, boothChoices.length),
+            options: boothChoices.map((booth) => ({
               label: `${booth.name} · ${colourLabel(booth.color)}`.slice(0, 100),
-              // Discord wants select values of 10 characters or more, so each
-              // value carries its kind in front of the name.
+              // The value carries its kind so the handler can tell booths from kits.
               value: `the-booth:booth:${booth.name}`.slice(0, 100),
               description: 'Step-in booth for The Booth',
               default: config.booths.some((name) => name.toLowerCase() === String(booth.name).toLowerCase()),
@@ -115,15 +116,15 @@ export default {
         ),
       );
     }
-    if (kits.length > 0) {
+    if (kitChoices.length > 0) {
       controls.push(
         row(
           stringSelect({
             id: customId('the-booth', 'loot'),
             placeholder: 'Pick the loot kits',
             min: 0,
-            max: 10,
-            options: kits.slice(0, 25).map((kit) => ({
+            max: Math.min(10, kitChoices.length),
+            options: kitChoices.map((kit) => ({
               label: String(kit.name).slice(0, 100),
               value: `the-booth:kit:${String(kit.name)}`.slice(0, 100),
               description: 'Prize kit from the game',

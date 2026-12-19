@@ -166,15 +166,17 @@ export default {
         button({ id: customId('shopadm', 'advanced'), label: 'Advanced', emoji: icon('config') }),
         button({ id: customId('nav', 'back', 'auction-admin'), label: 'Auctions', emoji: icon('mod') }),
       ),
-      row(
-        button({
-          id: customId('shopadm', 'deleteshop'),
-          label: 'Delete shop',
-          emoji: icon('wipe'),
-          style: ButtonStyle.Danger,
-        }),
-      ),
-      navRow({ backPanel: 'shop-admin' }),
+      navRow({
+        refreshArgs: ['shop-admin'],
+        extra: [
+          button({
+            id: customId('shopadm', 'deleteshop'),
+            label: 'Delete',
+            emoji: icon('wipe'),
+            style: ButtonStyle.Danger,
+          }),
+        ],
+      }),
     );
 
     return { embeds: [embed], components: controls };

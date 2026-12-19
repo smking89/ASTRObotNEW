@@ -21,7 +21,7 @@ export default {
       saveGuildSettings(ctx.guildId, patch, { actorId: ctx.userId });
     };
 
-    if (action === 'step') {
+    if (action === 'step' || action === 'next') {
       const step = stepOf(arg);
       // Read the audit log once, when the staff step opens, to name the
       // member who added the bot.

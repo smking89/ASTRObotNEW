@@ -2,7 +2,7 @@ import { EmbedBuilder } from 'discord.js';
 import { COLORS, DISCORD_LIMITS } from '../config/constants.js';
 import { brandFooter, getBrandColor, getBrandFooterIconUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
-import { applyIcons, currentGuildId } from './icons.js';
+import { currentGuildId, plainIcons } from './icons.js';
 import { encodeFooterNote } from './embed-markers.js';
 import { embedCharacterCount } from './limits.js';
 
@@ -48,10 +48,9 @@ export function formatEmbedText(text) {
   }
 
   return mapOutsideInlineCode(text, (chunk) => {
-    // Embed text uses the uploaded SVG icons too. Known emoji become icons;
-    // when an upload is missing, the emoji is removed instead of falling back
-    // to unicode. Unknown emoji stay as-is.
-    let output = applyIcons(chunk).replace(COMMAND_PATTERN, '`/$1`');
+    // Embed text keeps plain unicode emoji. Custom icon markup shows raw ids
+    // in mobile push notifications; buttons and menus still use our icons.
+    let output = plainIcons(chunk).replace(COMMAND_PATTERN, '`/$1`');
     if (channels?.size) {
       output = output.replace(CHANNEL_PATTERN, (match, name) => {
         const id = channels.get(name.slice(1).toLowerCase());
