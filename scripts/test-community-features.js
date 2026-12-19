@@ -1186,6 +1186,20 @@ export async function testCommunityFeatures({ ok, okAsync, payloadLimitIssues, r
       throw new Error('saved map plan list is missing the preset plan');
     }
     await communityComponent.execute({ ...adminCtx, args: ['mapdelete', presetPlan.id] });
+    if (!getMapPlan(MAP_GUILD, presetPlan.id) || panelCalls.at(-1)?.params?.confirmDelete !== presetPlan.id) {
+      throw new Error('Delete Plan did not ask for confirmation');
+    }
+    const mapConfirmView = await communityPanel.render({ ctx, params: { section: 'mapmaker', plan: presetPlan.id, confirmDelete: presetPlan.id } });
+    const mapConfirmText = JSON.stringify(mapConfirmView.components);
+    if (!mapConfirmText.includes('mapdeleteconfirm') || !mapConfirmText.includes('mapdeletecancel')) {
+      throw new Error('Delete Plan confirm buttons are missing');
+    }
+    await communityComponent.execute({ ...adminCtx, args: ['mapdeletecancel', presetPlan.id] });
+    if (panelCalls.at(-1)?.params?.confirmDelete || panelCalls.at(-1)?.params?.plan !== presetPlan.id) {
+      throw new Error('Delete Plan cancel did not return to the plan');
+    }
+    await communityComponent.execute({ ...adminCtx, args: ['mapdelete', presetPlan.id] });
+    await communityComponent.execute({ ...adminCtx, args: ['mapdeleteconfirm', presetPlan.id] });
     if (getMapPlan(MAP_GUILD, presetPlan.id) || !deleteMapPlan(MAP_GUILD, built.id)) {
       throw new Error('Delete Plan did not remove the plan');
     }

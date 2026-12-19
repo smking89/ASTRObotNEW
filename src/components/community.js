@@ -726,8 +726,20 @@ export default {
       requireAdmin(ctx);
       const plan = getMapPlan(ctx.guildId, arg);
       if (!plan) throw new ValidationError('That map plan does not exist.');
+      return ctx.panel('community', { section: 'mapmaker', plan: plan.id, confirmDelete: plan.id });
+    }
+
+    if (action === 'mapdeleteconfirm') {
+      requireAdmin(ctx);
+      const plan = getMapPlan(ctx.guildId, arg);
+      if (!plan) throw new ValidationError('That map plan does not exist.');
       deleteMapPlan(ctx.guildId, plan.id);
       return ctx.panel('community', { section: 'mapmaker', notice: `Deleted map plan **${plan.name}**.` });
+    }
+
+    if (action === 'mapdeletecancel') {
+      requireAdmin(ctx);
+      return ctx.panel('community', { section: 'mapmaker', ...(arg && arg !== 'none' ? { plan: arg } : {}) });
     }
 
     if (action === 'mapmon') {

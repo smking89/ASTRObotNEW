@@ -106,6 +106,7 @@ export default {
       seasons[0] ??
       null;
     const notice = params.notice ? [{ name: 'Notice', value: String(params.notice).slice(0, 1024), inline: false }] : [];
+    const confirmDelete = params.confirmDelete ? String(params.confirmDelete) : null;
     const components = [];
     let files = [];
     let image = null;
@@ -206,6 +207,7 @@ export default {
     if (view === 'missions') {
       const missions = season ? listJourneyMissions(ctx.guildId, { seasonId: season.id }) : [];
       const selected = missions.find((entry) => entry.id === params.mission) ?? missions[0] ?? null;
+      const confirmingDelete = Boolean(selected && confirmDelete === selected.id);
       const fields = [...notice];
       if (!season) {
         fields.push({ name: 'No season', value: 'Create a season before you add missions.', inline: false });
@@ -247,6 +249,13 @@ export default {
               inline: false,
             },
           );
+          if (confirmingDelete) {
+            fields.push({
+              name: 'Confirm delete',
+              value: `Delete mission **${selected.title}**? This cannot be undone. A mission with progress, stamps or a sequence link cannot be deleted.`,
+              inline: false,
+            });
+          }
           const png = renderMissionCard({
             mission: selected,
             progress: 0,
@@ -297,7 +306,9 @@ export default {
             emoji: icon('switches'),
             disabled: !selected,
           }),
-          button({ id: customId('journey', 'deletemission', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
+          confirmingDelete
+            ? button({ id: customId('journey', 'deletemissionconfirm', season?.id ?? 'none', selected.id), label: 'Confirm Delete', emoji: icon('trash'), style: ButtonStyle.Danger })
+            : button({ id: customId('journey', 'deletemission', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
         ),
       );
       components.push(
@@ -311,7 +322,15 @@ export default {
           button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back', emoji: icon('back') }),
         ),
       );
-      components.push(navRow({ refreshArgs: refreshArgsFor('missions', season?.id, selected?.id), showClose: true }));
+      components.push(
+        navRow({
+          refreshArgs: refreshArgsFor('missions', season?.id, selected?.id),
+          showClose: true,
+          extra: confirmingDelete
+            ? [button({ id: customId('journey', 'canceldelete', 'missions', season?.id ?? 'none', selected.id), label: 'Cancel', emoji: icon('back') })]
+            : [],
+        }),
+      );
       if (components.length > 5) components.length = 5;
       return { embeds: [embed], files, components };
     }
@@ -319,6 +338,7 @@ export default {
     if (view === 'rewards') {
       const rewards = season ? listJourneyRewards(ctx.guildId, season.id) : [];
       const selected = rewards.find((entry) => entry.id === params.reward) ?? rewards[0] ?? null;
+      const confirmingDelete = Boolean(selected && confirmDelete === selected.id);
       const claims = season ? listJourneyRewardClaims(ctx.guildId, { seasonId: season.id, limit: 100 }) : [];
       const pending = claims.filter((claim) => claim.status === 'pending');
       const failed = claims.filter((claim) => claim.status === 'failed');
@@ -343,6 +363,13 @@ export default {
           inline: false,
         },
       ];
+      if (confirmingDelete) {
+        fields.push({
+          name: 'Confirm delete',
+          value: `Delete reward **${selected.name}**? Pending and failed claims stay on record and can still deliver. Delivered claims stay in player passports.`,
+          inline: false,
+        });
+      }
       const stuck = [...failed, ...pending].slice(0, 10);
       if (stuck.length) {
         fields.push({
@@ -386,12 +413,22 @@ export default {
         row(
           button({ id: customId('journey', 'newreward', season?.id ?? 'none'), label: 'Add Reward', emoji: icon('plus'), style: ButtonStyle.Primary, disabled: !season }),
           button({ id: customId('journey', 'editreward', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Edit Reward', emoji: icon('edit'), disabled: !selected }),
-          button({ id: customId('journey', 'deletereward', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete Reward', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
+          confirmingDelete
+            ? button({ id: customId('journey', 'deleterewardconfirm', season?.id ?? 'none', selected.id), label: 'Confirm Delete', emoji: icon('trash'), style: ButtonStyle.Danger })
+            : button({ id: customId('journey', 'deletereward', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete Reward', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
           button({ id: customId('journey', 'retryclaims'), label: 'Retry Rewards', emoji: icon('refresh'), style: ButtonStyle.Success }),
           button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back', emoji: icon('back') }),
         ),
       );
-      components.push(navRow({ refreshArgs: refreshArgsFor('rewards', season?.id, selected?.id), showClose: true }));
+      components.push(
+        navRow({
+          refreshArgs: refreshArgsFor('rewards', season?.id, selected?.id),
+          showClose: true,
+          extra: confirmingDelete
+            ? [button({ id: customId('journey', 'canceldelete', 'rewards', season?.id ?? 'none', selected.id), label: 'Cancel', emoji: icon('back') })]
+            : [],
+        }),
+      );
       if (components.length > 5) components.length = 5;
       return { embeds: [embed], components };
     }
@@ -399,6 +436,7 @@ export default {
     if (view === 'community') {
       const milestones = season ? listJourneyCommunity(ctx.guildId, { seasonId: season.id }) : [];
       const selected = milestones.find((entry) => entry.id === params.milestone) ?? milestones[0] ?? null;
+      const confirmingDelete = Boolean(selected && confirmDelete === selected.id);
       const lines = milestones.length
         ? milestones
             .map(
@@ -422,6 +460,13 @@ export default {
           ]
             .filter(Boolean)
             .join('\n'),
+          inline: false,
+        });
+      }
+      if (confirmingDelete) {
+        fields.push({
+          name: 'Confirm delete',
+          value: `Delete community milestone **${selected.title}**? This cannot be undone. A milestone with contributions cannot be deleted.`,
           inline: false,
         });
       }
@@ -456,7 +501,9 @@ export default {
           button({ id: customId('journey', 'newcommunity', season?.id ?? 'none'), label: 'New Community', emoji: icon('plus'), style: ButtonStyle.Primary, disabled: !season }),
           button({ id: customId('journey', 'editcommunity', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Edit', emoji: icon('edit'), disabled: !selected }),
           button({ id: customId('journey', 'togglecommunity', season?.id ?? 'none', selected?.id ?? 'none'), label: selected?.enabled ? 'Disable' : 'Enable', emoji: icon('switches'), disabled: !selected }),
-          button({ id: customId('journey', 'deletecommunity', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
+          confirmingDelete
+            ? button({ id: customId('journey', 'deletecommunityconfirm', season?.id ?? 'none', selected.id), label: 'Confirm Delete', emoji: icon('trash'), style: ButtonStyle.Danger })
+            : button({ id: customId('journey', 'deletecommunity', season?.id ?? 'none', selected?.id ?? 'none'), label: 'Delete', emoji: icon('trash'), style: ButtonStyle.Danger, disabled: !selected }),
           button({ id: customId('journey', 'admin', 'seasons', season?.id ?? 'none'), label: 'Back', emoji: icon('back') }),
         ),
       );
@@ -471,6 +518,9 @@ export default {
               emoji: icon('clock'),
               disabled: !selected,
             }),
+            ...(confirmingDelete
+              ? [button({ id: customId('journey', 'canceldelete', 'community', season?.id ?? 'none', selected.id), label: 'Cancel', emoji: icon('back') })]
+              : []),
           ],
         }),
       );

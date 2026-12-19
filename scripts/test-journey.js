@@ -864,6 +864,85 @@ export async function testJourney() {
     'community limits editor did not save servers and dates',
   );
 
+  const deleteMission = createJourneyMission({
+    guildId: GUILD,
+    seasonId: draft.id,
+    title: 'Delete Check Mission',
+    category: 'event',
+    missionType: 'event_complete',
+    target: 1,
+    points: 5,
+    actorId: ADMIN,
+    now: NOW,
+  });
+  const deleteCtx = makeCtx({ userId: ADMIN, grants: new Set(['player', 'admin', 'restricted']) });
+  await journeyComponent.execute({ ...deleteCtx, args: ['deletemission', draft.id, deleteMission.id] });
+  ok(
+    deleteCtx.panelCalls.at(-1)?.params?.confirmDelete === deleteMission.id && Boolean(getJourneyMission(GUILD, deleteMission.id)),
+    'mission delete did not ask for confirmation',
+  );
+  const missionConfirmPanel = await journeyAdminPanel.render({ ctx: adminCtx, params: deleteCtx.panelCalls.at(-1).params });
+  const missionConfirmText = JSON.stringify(missionConfirmPanel.components);
+  ok(missionConfirmText.includes('deletemissionconfirm') && missionConfirmText.includes('canceldelete'), 'mission delete confirm buttons are missing');
+  await journeyComponent.execute({ ...deleteCtx, args: ['canceldelete', 'missions', draft.id, deleteMission.id] });
+  ok(
+    deleteCtx.panelCalls.at(-1)?.params?.mission === deleteMission.id &&
+      !deleteCtx.panelCalls.at(-1)?.params?.confirmDelete &&
+      Boolean(getJourneyMission(GUILD, deleteMission.id)),
+    'mission delete cancel did not keep the mission',
+  );
+  await journeyComponent.execute({ ...deleteCtx, args: ['deletemissionconfirm', draft.id, deleteMission.id] });
+  ok(!getJourneyMission(GUILD, deleteMission.id), 'confirmed mission delete did not remove the mission');
+
+  const deleteReward = addJourneyReward({
+    guildId: GUILD,
+    seasonId: draft.id,
+    level: 1,
+    name: 'Delete Check Reward',
+    rewardType: 'cosmetic',
+    rewardValue: 'delete-key',
+    actorId: ADMIN,
+    now: NOW,
+  });
+  await journeyComponent.execute({ ...deleteCtx, args: ['deletereward', draft.id, deleteReward.id] });
+  ok(
+    deleteCtx.panelCalls.at(-1)?.params?.confirmDelete === deleteReward.id &&
+      listJourneyRewards(GUILD, draft.id).some((entry) => entry.id === deleteReward.id),
+    'reward delete did not ask for confirmation',
+  );
+  const rewardConfirmPanel = await journeyAdminPanel.render({ ctx: adminCtx, params: deleteCtx.panelCalls.at(-1).params });
+  const rewardConfirmText = JSON.stringify(rewardConfirmPanel.components);
+  ok(rewardConfirmText.includes('deleterewardconfirm') && rewardConfirmText.includes('canceldelete'), 'reward delete confirm buttons are missing');
+  await journeyComponent.execute({ ...deleteCtx, args: ['deleterewardconfirm', draft.id, deleteReward.id] });
+  ok(
+    !listJourneyRewards(GUILD, draft.id).some((entry) => entry.id === deleteReward.id) &&
+      /stay on record/.test(deleteCtx.panelCalls.at(-1)?.params?.notice ?? ''),
+    'confirmed reward delete did not remove the reward or show the claim notice',
+  );
+
+  const deleteCommunity = createJourneyCommunity({
+    guildId: GUILD,
+    seasonId: draft.id,
+    title: 'Delete Check Community',
+    eventType: 'rally_join',
+    target: 5,
+    rewardType: 'cosmetic',
+    rewardName: 'Delete Patron',
+    actorId: ADMIN,
+    now: NOW,
+  });
+  await journeyComponent.execute({ ...deleteCtx, args: ['deletecommunity', draft.id, deleteCommunity.id] });
+  ok(
+    deleteCtx.panelCalls.at(-1)?.params?.confirmDelete === deleteCommunity.id &&
+      listJourneyCommunity(GUILD, { seasonId: draft.id }).some((entry) => entry.id === deleteCommunity.id),
+    'community delete did not ask for confirmation',
+  );
+  const communityConfirmPanel = await journeyAdminPanel.render({ ctx: adminCtx, params: deleteCtx.panelCalls.at(-1).params });
+  const communityConfirmText = JSON.stringify(communityConfirmPanel.components);
+  ok(communityConfirmText.includes('deletecommunityconfirm') && communityConfirmText.includes('canceldelete'), 'community delete confirm buttons are missing');
+  await journeyComponent.execute({ ...deleteCtx, args: ['deletecommunityconfirm', draft.id, deleteCommunity.id] });
+  ok(!listJourneyCommunity(GUILD, { seasonId: draft.id }).some((entry) => entry.id === deleteCommunity.id), 'confirmed community delete did not remove the milestone');
+
   const settingsBeforeToggle = getJourneySettings(GUILD);
   await journeyComponent.execute({ ...adminCtx, args: ['togglesettings'] });
   const settingsAfterToggle = getJourneySettings(GUILD);

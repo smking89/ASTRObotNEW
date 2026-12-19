@@ -753,6 +753,7 @@ function mapMakerView(ctx, params = {}) {
   if (!selected) return mapMakerIntro(params);
   if (params.cat) return mapMakerMonumentsView(selected, params);
 
+  const confirmingDelete = Boolean(params.confirmDelete && String(params.confirmDelete) === String(selected.id));
   const view = buildMapPlanView(selected);
   const settings = view.settings;
   const onOff = (value) => (value ? 'on' : 'off');
@@ -763,6 +764,13 @@ function mapMakerView(ctx, params = {}) {
       value: 'Rust world-generation commands can break a map if a value is wrong or an old command stays in place. Test on a test server first. If you use a live server, make a full backup before you restart.',
       inline: false,
     },
+    ...(confirmingDelete
+      ? [{
+          name: 'Confirm delete',
+          value: `Delete map plan **${view.name}**? This cannot be undone.`,
+          inline: false,
+        }]
+      : []),
     {
       name: 'Map plan',
       value: `**${view.name}** · ${view.hostLabel}\n${view.description}\nWorld size **${view.worldSizeLabel}** (${view.worldSize} m) · grid **${view.gridMin}–${view.gridMax}** · seed **${view.seed}**`,
@@ -844,14 +852,27 @@ function mapMakerView(ctx, params = {}) {
         label: 'Use Server Map',
         emoji: icon('refresh'),
       }),
-      button({
-        id: customId('community', 'mapdelete', selected.id),
-        label: 'Delete Plan',
-        emoji: icon('close'),
-        style: ButtonStyle.Danger,
-      }),
+      confirmingDelete
+        ? button({
+            id: customId('community', 'mapdeleteconfirm', selected.id),
+            label: 'Confirm Delete',
+            emoji: icon('trash'),
+            style: ButtonStyle.Danger,
+          })
+        : button({
+            id: customId('community', 'mapdelete', selected.id),
+            label: 'Delete Plan',
+            emoji: icon('close'),
+            style: ButtonStyle.Danger,
+          }),
     ),
-    navRow({ backPanel: 'hub', refreshArgs: ['community', 'mapmaker'] }),
+    navRow({
+      backPanel: 'hub',
+      refreshArgs: ['community', 'mapmaker'],
+      extra: confirmingDelete
+        ? [button({ id: customId('community', 'mapdeletecancel', selected.id), label: 'Cancel', emoji: icon('back') })]
+        : [],
+    }),
   ];
   return { embeds: [embed], files: mapMakerAttachments(view), components };
 }

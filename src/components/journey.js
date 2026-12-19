@@ -64,15 +64,19 @@ const ADMIN_ACTIONS = new Set([
   'duplicatemission',
   'togglemission',
   'deletemission',
+  'deletemissionconfirm',
   'newreward',
   'editreward',
   'deletereward',
+  'deleterewardconfirm',
   'retryclaims',
   'newcommunity',
   'editcommunity',
   'communitylimits',
   'togglecommunity',
   'deletecommunity',
+  'deletecommunityconfirm',
+  'canceldelete',
   'correctuser',
   'correctmission',
   'adminsettings',
@@ -781,6 +785,20 @@ export default {
     }
 
     if (action === 'deletemission') {
+      const seasonId = rest[0];
+      const missionId = rest[1];
+      if (!missionId || missionId === 'none' || !getJourneyMission(ctx.guildId, missionId)) {
+        throw new ValidationError('Choose a mission first.');
+      }
+      return ctx.panel('journey-admin', {
+        view: 'missions',
+        season: seasonId,
+        mission: missionId,
+        confirmDelete: missionId,
+      });
+    }
+
+    if (action === 'deletemissionconfirm') {
       await acknowledge(ctx);
       const seasonId = rest[0];
       const missionId = rest[1];
@@ -871,6 +889,20 @@ export default {
     }
 
     if (action === 'deletereward') {
+      const seasonId = rest[0];
+      const rewardId = rest[1];
+      if (!rewardId || rewardId === 'none' || !listJourneyRewards(ctx.guildId, seasonId).some((entry) => entry.id === rewardId)) {
+        throw new ValidationError('Choose a reward first.');
+      }
+      return ctx.panel('journey-admin', {
+        view: 'rewards',
+        season: seasonId,
+        reward: rewardId,
+        confirmDelete: rewardId,
+      });
+    }
+
+    if (action === 'deleterewardconfirm') {
       await acknowledge(ctx);
       const seasonId = rest[0];
       const rewardId = rest[1];
@@ -1044,6 +1076,20 @@ export default {
     }
 
     if (action === 'deletecommunity') {
+      const seasonId = rest[0];
+      const milestoneId = rest[1];
+      if (!milestoneId || milestoneId === 'none' || !getJourneyCommunityMilestone(ctx.guildId, milestoneId)) {
+        throw new ValidationError('Choose a community milestone first.');
+      }
+      return ctx.panel('journey-admin', {
+        view: 'community',
+        season: seasonId,
+        milestone: milestoneId,
+        confirmDelete: milestoneId,
+      });
+    }
+
+    if (action === 'deletecommunityconfirm') {
       await acknowledge(ctx);
       const seasonId = rest[0];
       const milestoneId = rest[1];
@@ -1054,6 +1100,19 @@ export default {
         season: seasonId,
         notice: `Deleted community milestone **${removed.title}**.`,
       });
+    }
+
+    if (action === 'canceldelete') {
+      const view = ['missions', 'rewards', 'community'].includes(rest[0]) ? rest[0] : 'missions';
+      const season = rest[1] && rest[1] !== 'none' ? rest[1] : null;
+      const selected = rest[2] && rest[2] !== 'none' ? rest[2] : null;
+      const params = { view, ...(season ? { season } : {}) };
+      if (selected) {
+        if (view === 'missions') params.mission = selected;
+        else if (view === 'rewards') params.reward = selected;
+        else params.milestone = selected;
+      }
+      return ctx.panel('journey-admin', params);
     }
 
     /* ── Audited progress correction ────────────────────────────────────── */
